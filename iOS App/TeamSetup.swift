@@ -203,7 +203,7 @@ struct TeamCreateSheet: View {
             do {
                 let made = try await TeamService.create(name: name, idempotencyKey: key)
                 let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName)
-                environment.joinTeam(invite, as: playerName)
+                environment.joinTeam(invite, as: playerName, startedHere: true)
                 withAnimation { created = invite }
             } catch APIError.httpStatus(409) {
                 // The team made by an earlier try is gone: this is a new attempt.
