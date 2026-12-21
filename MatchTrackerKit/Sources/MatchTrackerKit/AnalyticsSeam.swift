@@ -14,8 +14,17 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case teamCreated
     case inviteSent
     case memberJoined
-    case teamPaywallViewed
+    /// How big the team is, and how many on it have recorded a match from a watch.
+    case teamPaywallViewed(rosterSize: Int, membersWithWatchMatches: Int)
     case teamPurchased
+    /// The post-match "Invite a teammate" link went out through the share sheet.
+    case inviteLinkShared
+    /// The last onboarding question: one of `AcquisitionSource`'s raw values.
+    case acquisitionAnswered(source: String)
+    /// Beta-only onboarding question: "yes", "no" or "notSure".
+    case watchAllowedAnswered(answer: String)
+    /// One per finished match, for the beta's reliability gate.
+    case matchFinished(MatchReliability)
     /// A crash or hang report from the system, reduced to coarse fields. `kind` is "crash" or "hang";
     /// `exceptionType` is the crash's exception or signal, "none" for a hang; `hangDurationBucket` is
     /// from `hangDurationBucket(seconds:)`, "none" for a crash. No call stacks.
@@ -36,6 +45,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memberJoined: "memberJoined"
         case .teamPaywallViewed: "teamPaywallViewed"
         case .teamPurchased: "teamPurchased"
+        case .inviteLinkShared: "inviteLinkShared"
+        case .acquisitionAnswered: "acquisitionAnswered"
+        case .watchAllowedAnswered: "watchAllowedAnswered"
+        case .matchFinished: "matchFinished"
         case .diagnosticReceived: "diagnosticReceived"
         }
     }
@@ -45,6 +58,14 @@ public enum AnalyticsEvent: Equatable, Sendable {
         switch self {
         case .matchShared(let format):
             ["format": format]
+        case .teamPaywallViewed(let rosterSize, let membersWithWatchMatches):
+            ["rosterSize": String(rosterSize), "membersWithWatchMatches": String(membersWithWatchMatches)]
+        case .acquisitionAnswered(let source):
+            ["source": source]
+        case .watchAllowedAnswered(let answer):
+            ["answer": answer]
+        case .matchFinished(let match):
+            match.parameters
         case .diagnosticReceived(let kind, let appVersion, let osVersion, let exceptionType, let hangDurationBucket):
             ["kind": kind, "appVersion": appVersion, "osVersion": osVersion,
              "exceptionType": exceptionType, "hangDurationBucket": hangDurationBucket]
@@ -102,5 +123,47 @@ public enum AnalyticsCenter {
         defaults.set(true, forKey: key)
         analytics.record(event)
         return true
+    }
+}
+
+/// Where someone first heard of the app, asked once at the end of onboarding.
+public enum AcquisitionSource: String, CaseIterable, Sendable {
+    case teammateInvite, sharedPicture, appStoreSearch, other
+}
+
+/// How one recorded match went, in coarse terms: no places, no times of day, no identifiers.
+/// The watch fills it in and the phone sends it once the match arrives.
+public struct MatchReliability: Codable, Equatable, Sendable {
+    public var durationMinutes: Int
+    /// Such as "Watch6,1"; the hardware model, never a name.
+    public var watchModel: String
+    public var watchOSVersion: String
+    /// Battery percent at start and end, rounded to the nearest 5.
+    public var batteryAtStart: Int?
+    public var batteryAtEnd: Int?
+    public var gpsComplete: Bool
+    public var heartRateComplete: Bool
+    public var recoveryRan: Bool
+
+    public init(durationMinutes: Int, watchModel: String, watchOSVersion: String, batteryAtStart: Int?,
+                batteryAtEnd: Int?, gpsComplete: Bool, heartRateComplete: Bool, recoveryRan: Bool) {
+        self.durationMinutes = durationMinutes
+        self.watchModel = watchModel
+        self.watchOSVersion = watchOSVersion
+        self.batteryAtStart = batteryAtStart.map(Self.roundedToFive)
+        self.batteryAtEnd = batteryAtEnd.map(Self.roundedToFive)
+        self.gpsComplete = gpsComplete
+        self.heartRateComplete = heartRateComplete
+        self.recoveryRan = recoveryRan
+    }
+
+    static func roundedToFive(_ percent: Int) -> Int { Int((Double(percent) / 5).rounded()) * 5 }
+
+    var parameters: [String: String] {
+        ["durationMinutes": String(durationMinutes), "watchModel": watchModel, "watchOSVersion": watchOSVersion,
+         "batteryAtStart": batteryAtStart.map(String.init) ?? "unknown",
+         "batteryAtEnd": batteryAtEnd.map(String.init) ?? "unknown",
+         "gpsComplete": String(gpsComplete), "heartRateComplete": String(heartRateComplete),
+         "recoveryRan": String(recoveryRan)]
     }
 }

@@ -33,7 +33,7 @@ struct PaywallView: View {
         }
         .tint(Theme.turf)
         .task {
-            AnalyticsCenter.shared.record(tier == .team ? .teamPaywallViewed : .paywallViewed)
+            AnalyticsCenter.shared.record(tier == .team ? .teamPaywallViewed(rosterSize: 0, membersWithWatchMatches: 0) : .paywallViewed)
             if products.isEmpty { await load() }
         }
         .onChange(of: entitlements.tier) { _, held in
