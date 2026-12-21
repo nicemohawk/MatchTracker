@@ -63,7 +63,7 @@ private struct PitchGlance: View {
 
     private func heartRate(size: CGFloat) -> some View {
         let bpm = Int(workoutManager.heartRate)
-        return GlanceMetric(value: bpm > 0 ? "\(bpm)" : "--", unit: "BPM", size: size,
+        return GlanceMetric(value: bpm > 0 ? "\(bpm)" : "--", unit: String(localized: "BPM"), size: size,
                             tint: WatchTheme.heart.opacity(isLuminanceReduced ? 0.65 : 1)) {
             Image(systemName: "heart.fill")
                 .foregroundStyle(WatchTheme.heart.opacity(isLuminanceReduced ? 0.65 : 1))
@@ -216,23 +216,23 @@ private struct LiveStatusLine: View {
 
     private var warning: Warning? {
         if workoutManager.sessionState == .paused {
-            return Warning(text: "Paused", systemImage: "pause.fill", isAlwaysSpelledOut: true)
+            return Warning(text: String(localized: "Paused"), systemImage: "pause.fill", isAlwaysSpelledOut: true)
         }
         if workoutManager.usesGPS, let problem = gpsProblem {
             return Warning(text: problem, systemImage: "location.slash.fill")
         }
         if workoutManager.healthCollectionStalled {
-            return Warning(text: "No heart rate", systemImage: "heart.slash.fill")
+            return Warning(text: String(localized: "No heart rate"), systemImage: "heart.slash.fill")
         }
         return nil
     }
 
     private var gpsProblem: String? {
         switch workoutManager.routeRecorder.signal {
-        case .acquiring: return "Finding GPS"
-        case .lost: return "GPS lost"
-        case .denied: return "Location is off"
-        case .imprecise: return "Precise Location off"
+        case .acquiring: return String(localized: "Finding GPS")
+        case .lost: return String(localized: "GPS lost")
+        case .denied: return String(localized: "Location is off")
+        case .imprecise: return String(localized: "Precise Location off")
         case .good, .off: return nil
         }
     }
@@ -308,7 +308,7 @@ private struct BenchView: View {
 
     private func benchTime(at date: Date) -> String {
         let seconds = date.timeIntervalSince(workoutManager.benchedSince ?? date)
-        return isLuminanceReduced ? "\(Int(seconds / 60)) min"
+        return isLuminanceReduced ? String(localized: "\(Int(seconds / 60)) min")
                                   : MatchTrackerFormat.hoursMinutesSeconds(max(0, seconds))
     }
 }
