@@ -243,7 +243,7 @@ struct MatchDetailView: View {
         case .share: ShareMatchSheet(detail: detail, summary: summary, teamName: teamName)
         case .map: MatchMapView(detail: detail)
         case .video:
-            NavigationStack { MatchVideoView(detail: detail) }
+            NavigationStack { MatchVideoView(detail: detail).gated(.videoClips) }
         }
     }
 }

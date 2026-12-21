@@ -277,6 +277,7 @@ struct TeamView: View {
             TeamSquadView(team: team, code: code)
         case .formation:
             FormationView(teamCode: code)
+                .gated(.formation, teamCode: code)
         case .matches:
             TeamMatchesView(teamCode: code)
         case .whosIn:

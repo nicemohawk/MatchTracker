@@ -1,38 +1,91 @@
 {
   "identifier" : "B31A4E62-0000-4000-8000-6D617463680A",
-  "nonRenewingSubscriptions" : [ ],
-  "products" : [ ],
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
   "settings" : {
     "_failTransactionsEnabled" : false,
     "_locale" : "en_US",
     "_storefront" : "USA",
-    "_storeKitErrors" : [ ]
+    "_storeKitErrors" : []
   },
   "subscriptionGroups" : [
     {
       "id" : "21500000",
-      "localizations" : [ ],
-      "name" : "Team",
+      "localizations" : [],
+      "name" : "Match Tracks Plus",
       "subscriptions" : [
         {
-          "adHocOffers" : [ ],
-          "codeOffers" : [ ],
-          "displayPrice" : "3.99",
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "29.99",
           "familyShareable" : false,
           "groupNumber" : 1,
-          "internalID" : "6743210001",
-          "introductoryOffer" : null,
+          "internalID" : "6743210010",
+          "introductoryOffer" : {
+            "internalID" : "6743210011",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1W"
+          },
           "localizations" : [
             {
-              "description" : "Notes on your team's moments",
-              "displayName" : "MatchTracker Team",
+              "description" : "Trends, training load, key runs, clips and exports",
+              "displayName" : "Match Tracks Plus Yearly",
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.nicemohawk.MatchTracker.team.monthly",
-          "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "Team Monthly",
+          "productID" : "com.nicemohawk.MatchTracker.plus.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Plus Yearly",
           "subscriptionGroupID" : "21500000",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "4.99",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6743210012",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Trends, training load, key runs, clips and exports",
+              "displayName" : "Match Tracks Plus Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.nicemohawk.MatchTracker.plus.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Plus Monthly",
+          "subscriptionGroupID" : "21500000",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    },
+    {
+      "id" : "21500001",
+      "localizations" : [],
+      "name" : "Match Tracks Team",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "59.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6743210013",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Live match, coach dashboard, formations and notes for your whole team",
+              "displayName" : "Match Tracks Team",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.nicemohawk.MatchTracker.team.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Team Yearly",
+          "subscriptionGroupID" : "21500001",
           "type" : "RecurringSubscription"
         }
       ]

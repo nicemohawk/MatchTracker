@@ -8,26 +8,48 @@ import Observation
 import StoreKit
 import MatchTrackerKit
 
-/// StoreKit 2 subscription state. Being on a team and seeing it is free; the subscription buys
-/// extras, so far notes on teammates' moments. Gate checks call `entitledToTeam`, which is also
-/// granted in DEBUG via `-MatchTrackerEntitleTeam` for tests.
+/// StoreKit 2 subscription state. Recording, the heat map, scores, history, sharing, Health import and
+/// being on a team are free; Plus and Team buy the extras listed in `GatedFeature`. Views ask
+/// `state(of:)` and never look at tiers themselves.
+///
+/// DEBUG launch arguments: `-MatchTrackerEntitleTeam` grants Team, `-MatchTrackerEntitlePlus` grants Plus,
+/// `-MatchTrackerEntitleNone` grants nothing. UI tests (which pass `-hasOnboarded`) get Team unless told otherwise.
 @Observable
 @MainActor
 final class EntitlementStore {
-    static let teamMonthlyProductID = "com.nicemohawk.MatchTracker.team.monthly"
-
-    private(set) var entitledToTeam = false
-    private(set) var teamProduct: Product?
+    private(set) var plusTier: EntitlementTier = .free
+    private(set) var plusProducts: [Product] = []
+    private(set) var teamProducts: [Product] = []
     private(set) var purchaseInFlight = false
     private(set) var lastError: String?
 
+    /// The team the payer has attached Team to.
+    private(set) var teamPlan: TeamSubscriptionPlan
+
+    /// SEAM: replace with the server's answer to "this team has Team" when the backend can say so.
+    @ObservationIgnored var teamCoverage: any TeamCoverage = LocalPayerOnlyTeamCoverage()
+    private(set) var coveredTeamCodes: Set<String> = []
+
     @ObservationIgnored private var transactionListener: Task<Void, Never>?
+    private static let teamPlanKey = "teamPlan"
+
+    #if DEBUG
+    private static var debugTier: EntitlementTier? {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-MatchTrackerEntitleNone") { return EntitlementTier.free }
+        if arguments.contains("-MatchTrackerEntitleTeam") { return .team }
+        if arguments.contains("-MatchTrackerEntitlePlus") { return .plus }
+        // Screenshot and UI-test runs keep showing everything.
+        if arguments.contains("-hasOnboarded") { return .team }
+        return nil
+    }
+    #endif
 
     init() {
+        teamPlan = UserDefaults.standard.data(forKey: Self.teamPlanKey)
+            .flatMap { try? JSONDecoder().decode(TeamSubscriptionPlan.self, from: $0) } ?? TeamSubscriptionPlan()
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-MatchTrackerEntitleTeam") {
-            entitledToTeam = true
-        }
+        if let tier = Self.debugTier { plusTier = tier }
         #endif
         transactionListener = Task { [weak self] in
             for await update in Transaction.updates {
@@ -47,9 +69,26 @@ final class EntitlementStore {
         transactionListener?.cancel()
     }
 
+    // MARK: Asking
+
+    /// What this person has paid for on this device.
+    var tier: EntitlementTier { plusTier }
+
+    /// What a view should do with `feature` right now. Team features also open for every member of a team
+    /// the server says has Team.
+    func state(of feature: GatedFeature, teamCode: String? = nil, hasRecordedMatch: Bool) -> GateState {
+        var heldTier = tier
+        if let teamCode, coveredTeamCodes.contains(teamCode) { heldTier = max(heldTier, .team) }
+        return PaywallPolicy.state(of: feature, tier: heldTier, hasRecordedMatch: hasRecordedMatch)
+    }
+
+    // MARK: Products
+
     func loadProducts() async {
         do {
-            teamProduct = try await Product.products(for: [Self.teamMonthlyProductID]).first
+            let products = try await Product.products(for: SubscriptionProduct.plusForSale + SubscriptionProduct.teamForSale)
+            plusProducts = SubscriptionProduct.plusForSale.compactMap { id in products.first { $0.id == id } }
+            teamProducts = SubscriptionProduct.teamForSale.compactMap { id in products.first { $0.id == id } }
         } catch {
             lastError = error.localizedDescription
         }
@@ -57,37 +96,65 @@ final class EntitlementStore {
 
     func refreshEntitlements() async {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-MatchTrackerEntitleTeam") { return }
+        if Self.debugTier != nil { return }
         #endif
-        var active = false
+        var held: [String] = []
         for await entitlement in Transaction.currentEntitlements {
-            if case .verified(let transaction) = entitlement,
-               transaction.productID == Self.teamMonthlyProductID,
-               transaction.revocationDate == nil {
-                active = true
-                // The server takes notes only from subscribers it has seen proof of. Nobody waits for it.
+            guard case .verified(let transaction) = entitlement, transaction.revocationDate == nil else { continue }
+            held.append(transaction.productID)
+            if SubscriptionProduct.tier(forProductID: transaction.productID) == .team {
+                // The server takes team extras only from payers it has seen proof of. Nobody waits for it.
                 let receipt = entitlement.jwsRepresentation
                 Task { await TeamService.sendReceipt(receipt) }
             }
         }
-        entitledToTeam = active
+        plusTier = SubscriptionProduct.tier(holding: held)
     }
 
-    func purchaseTeam() async {
-        guard let teamProduct, !purchaseInFlight else { return }
+    /// Asks the server which teams have Team. Until the backend can say, this changes nothing.
+    func refreshTeamCoverage(teamCode: String) async {
+        if await teamCoverage.teamHasTeamPlan(teamCode: teamCode) {
+            coveredTeamCodes.insert(teamCode)
+        } else {
+            coveredTeamCodes.remove(teamCode)
+        }
+    }
+
+    func purchase(_ product: Product) async {
+        guard !purchaseInFlight else { return }
         purchaseInFlight = true
         defer { purchaseInFlight = false }
         do {
-            let result = try await teamProduct.purchase()
+            let result = try await product.purchase()
             if case .success(let verification) = result,
                case .verified(let transaction) = verification {
                 await transaction.finish()
-                AnalyticsCenter.shared.record(Self.startedAsTrial(transaction) ? .trialStarted : .purchased)
+                record(transaction)
             }
             await refreshEntitlements()
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    /// Counts a purchase made in `SubscriptionStoreView` or by `purchase(_:)`.
+    func record(_ transaction: Transaction) {
+        switch SubscriptionProduct.tier(forProductID: transaction.productID) {
+        case .team:
+            AnalyticsCenter.shared.record(.teamPurchased)
+            let teamCode = SettingsStore.shared.teamCode
+            attachTeamPlan(to: teamCode.isEmpty ? nil : teamCode)
+        case .plus:
+            AnalyticsCenter.shared.record(Self.startedAsTrial(transaction) ? .trialStarted : .purchased)
+        case .free:
+            break
+        }
+    }
+
+    /// The payer's Team belongs to one team. Today that is the one they're looking at when they buy.
+    func attachTeamPlan(to teamCode: String?) {
+        teamPlan.attachedTeamCode = teamCode
+        UserDefaults.standard.set(try? JSONEncoder().encode(teamPlan), forKey: Self.teamPlanKey)
     }
 
     private static func startedAsTrial(_ transaction: Transaction) -> Bool {

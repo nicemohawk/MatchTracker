@@ -46,7 +46,7 @@ struct ShareMatchSheet: View {
                         }
                         switch kind {
                         case .picture: SharePictureView(match: match, showsFieldName: $showsFieldName)
-                        case .replay: ShareReplayView(match: match, showsFieldName: $showsFieldName)
+                        case .replay: ShareReplayView(match: match, showsFieldName: $showsFieldName).gated(.replayExport)
                         }
                     }
                 } else {
@@ -56,7 +56,7 @@ struct ShareMatchSheet: View {
             .navigationTitle("Share")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $showsExport) {
-                if let export { ExportDataView(export: export) }
+                if let export { ExportDataView(export: export).gated(.exports) }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

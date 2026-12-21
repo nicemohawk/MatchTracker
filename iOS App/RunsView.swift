@@ -265,31 +265,35 @@ struct RunsChapter: View {
                 HStack(alignment: .top, spacing: 16) { numbers.frame(maxWidth: .infinity, alignment: .leading) }
                 VStack(alignment: .leading, spacing: 12) { numbers }
             }
-            if let halves = report.halves { HalvesBars(first: halves.first, second: halves.second) }
-            if let busiest = report.busiest {
-                LabeledContent("Busiest spell") {
-                    Text("\(minutes.text(for: busiest.start))–\(minutes.text(for: busiest.end)), \(busiest.count) runs").foregroundStyle(.primary)
-                }
-            }
-            VStack(spacing: 0) {
-                ForEach(report.runs.filter { $0.title != nil }) { run in
-                    Button { onShow(run) } label: { RunRow(run: run, minutes: minutes, fastest: nil) }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Shows it on the pitch")
-                }
-                NavigationLink {
-                    AllRunsView(report: report, minutes: minutes, onShow: onShow)
-                } label: {
-                    HStack {
-                        Text("All \(report.runs.count) runs")
-                        Spacer()
-                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            // The numbers above are free; the breakdown and the key runs are previewed for Plus.
+            VStack(alignment: .leading, spacing: 16) {
+                if let halves = report.halves { HalvesBars(first: halves.first, second: halves.second) }
+                if let busiest = report.busiest {
+                    LabeledContent("Busiest spell") {
+                        Text("\(minutes.text(for: busiest.start))–\(minutes.text(for: busiest.end)), \(busiest.count) runs").foregroundStyle(.primary)
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                VStack(spacing: 0) {
+                    ForEach(report.runs.filter { $0.title != nil }) { run in
+                        Button { onShow(run) } label: { RunRow(run: run, minutes: minutes, fastest: nil) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Shows it on the pitch")
+                    }
+                    NavigationLink {
+                        AllRunsView(report: report, minutes: minutes, onShow: onShow)
+                    } label: {
+                        HStack {
+                            Text("All \(report.runs.count) runs")
+                            Spacer()
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .gated(.runBreakdown)
         }
     }
 

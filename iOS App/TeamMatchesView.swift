@@ -29,8 +29,8 @@ struct TeamMatchesView: View {
     var body: some View {
         Group {
             switch pane {
-            case .live: TeamLivePane(model: model)
-            case .minutes: TeamMinutesPane(model: model)
+            case .live: TeamLivePane(model: model).gated(.liveMatch, teamCode: teamCode)
+            case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode)
             case .events: TeamEventsPane(model: model)
             }
         }
@@ -352,6 +352,7 @@ private struct TeamEventsPane: View {
     let model: TeamMatchesModel
 
     @Environment(EntitlementStore.self) private var entitlements
+    @EnvironmentObject private var matches: MatchStore
     @State private var isShowingPlan = false
     @State private var labeling: TeamEvent?
     @State private var draft = ""
@@ -380,7 +381,7 @@ private struct TeamEventsPane: View {
                         Section(day.day.formatted(.dateTime.weekday(.wide).month().day())) {
                             ForEach(day.events) { event in
                                 Group {
-                                    if entitlements.entitledToTeam {
+                                    if !isNotesLocked {
                                         noteButton(event)
                                     } else {
                                         row(event)
@@ -392,7 +393,7 @@ private struct TeamEventsPane: View {
                             }
                         }
                     }
-                    if !entitlements.entitledToTeam {
+                    if isNotesLocked {
                         Section {
                             Button("Add Notes with Match Tracks Team") { isShowingPlan = true }
                         } footer: {
@@ -418,7 +419,7 @@ private struct TeamEventsPane: View {
                 }
             }
             .refreshable { await model.loadHistory() }
-            .sheet(isPresented: $isShowingPlan) { PaywallView(entitlements: entitlements) }
+            .paywall(isPresented: $isShowingPlan, tier: .team)
             .alert("Note", isPresented: Binding(get: { labeling != nil }, set: { if !$0 { labeling = nil } }),
                    presenting: labeling) { event in
                 TextField("Great finish", text: $draft)
@@ -433,6 +434,10 @@ private struct TeamEventsPane: View {
                 Text(model.noteProblem ?? "")
             }
         }
+    }
+
+    private var isNotesLocked: Bool {
+        entitlements.isLocked(.momentNotes, teamCode: model.teamCode, matches: matches)
     }
 
     private var days: [(day: Date, events: [TeamEvent])] {

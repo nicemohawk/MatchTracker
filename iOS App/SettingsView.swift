@@ -77,7 +77,7 @@ struct SettingsView: View {
             .onDisappear { commitProfile() }
             .task { await backlogImporter.scanIfNeeded() }
             .sheet(isPresented: $showingImport) { BacklogImportView() }
-            .sheet(isPresented: $showingPaywall) { PaywallView(entitlements: entitlements) }
+            .paywall(isPresented: $showingPaywall, tier: .plus)
             .sheet(isPresented: $showingConsentSheet) {
                 GuardianConsentSheet { guardianName in
                     Task { await recordConsent(guardianName: guardianName) }
@@ -115,12 +115,13 @@ struct SettingsView: View {
             NavigationLink { KitPickerView() } label: {
                 LabeledContent("Team Color", value: KitColors.title(of: settings.kitID))
             }
-            if entitlements.entitledToTeam {
+            if entitlements.tier >= .plus {
                 Button("Manage Subscription") { managingSubscription = true }
                     .manageSubscriptionsSheet(isPresented: $managingSubscription)
             } else {
-                DisclosureRow(title: String(localized: "Match Tracks Team"), value: String(localized: "Not subscribed")) { showingPaywall = true }
+                DisclosureRow(title: String(localized: "Match Tracks Plus"), value: String(localized: "Not subscribed")) { showingPaywall = true }
             }
+            Button("Restore Purchases") { Task { await entitlements.restorePurchases() } }
         } header: {
             Text("Profile")
         } footer: {
@@ -209,11 +210,15 @@ struct SettingsView: View {
                 showingImport = true
             }
             if !matches.matches.isEmpty {
-                ShareLink("Export Matches",
-                          item: MatchHistoryExport(matches: matches.matches, digests: matches.digests,
-                                                   fieldNames: fieldNames),
-                          preview: SharePreview("Match Tracks matches"))
-                    .labelStyle(.titleOnly)
+                if entitlements.isLocked(.exports, matches: matches) {
+                    Button("Export Matches") { showingPaywall = true }
+                } else {
+                    ShareLink("Export Matches",
+                              item: MatchHistoryExport(matches: matches.matches, digests: matches.digests,
+                                                       fieldNames: fieldNames),
+                              preview: SharePreview("Match Tracks matches"))
+                        .labelStyle(.titleOnly)
+                }
             }
             if uploads.pendingUploadCount > 0 {
                 LabeledContent {
