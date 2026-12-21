@@ -28,6 +28,8 @@ struct SettingsView: View {
     @State private var showingDeletionConfirmation = false
     @State private var managingSubscription = false
     @State private var privacyMessage: String?
+    @State private var isExporting = false
+    @State private var exportedFile: ExportedFile?
     /// Build the watch last reported over WatchConnectivity; empty until it does.
     @AppStorage(AppGroup.DefaultsKey.watchVersion, store: AppGroup.defaults) private var watchVersion = ""
 #if DEBUG
@@ -258,6 +260,14 @@ struct SettingsView: View {
                 Button("Record Guardian Consent") { showingConsentSheet = true }
             }
             Link("Privacy Policy", destination: LegalLinks.privacyPolicy)
+            Button { Task { await exportData() } } label: {
+                HStack {
+                    Text("Export My Data")
+                    if isExporting { Spacer(); ProgressView().accessibilityLabel("Exporting") }
+                }
+            }
+            .disabled(isExporting)
+            .sheet(item: $exportedFile) { ExportShareSheet(items: [$0.url]).ignoresSafeArea() }
             Button("Delete My Server Data", role: .destructive) { showingDeletionConfirmation = true }
                 .confirmationDialog("Delete everything this iPhone has uploaded?",
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
@@ -283,6 +293,22 @@ struct SettingsView: View {
             privacyMessage = nil
         } catch {
             privacyMessage = String(localized: "Couldn’t record consent. Check your connection and try again.")
+        }
+    }
+
+    /// Asks the server for everything it holds about this iPhone and offers it as a file.
+    private func exportData() async {
+        isExporting = true
+        privacyMessage = nil
+        defer { isExporting = false }
+        do {
+            let data = try await uploads.exportServerData()
+            let name = "MatchTracker data \(Date().formatted(.iso8601.year().month().day())).json"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            try data.write(to: url, options: .atomic)
+            exportedFile = ExportedFile(url: url)
+        } catch {
+            privacyMessage = String(localized: "Couldn’t export your data. Check your connection and try again.")
         }
     }
 

@@ -41,6 +41,7 @@ final class SettingsStore: ObservableObject {
         static let playHabits = "playHabits"
         static let units = "units"
         static let teamChosenAt = "teamChosenAt"
+        static let pendingTeamCodeChange = "pendingTeamCodeChange"
     }
 
     init(defaults: UserDefaults? = nil) {
@@ -164,6 +165,15 @@ final class SettingsStore: ObservableObject {
     var confirmedTeams: [String] {
         get { defaults.stringArray(forKey: Key.confirmedTeams) ?? [] }
         set { defaults.set(newValue, forKey: Key.confirmedTeams) }
+    }
+
+    /// A team's code the server changed, until the player has been told.
+    var pendingTeamCodeChange: TeamCodeChange? {
+        get { defaults.data(forKey: Key.pendingTeamCodeChange).flatMap { try? JSONDecoder().decode(TeamCodeChange.self, from: $0) } }
+        set {
+            defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.pendingTeamCodeChange)
+            bump()
+        }
     }
 
     var leftTeams: [String] {
