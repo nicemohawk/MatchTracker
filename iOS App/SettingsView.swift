@@ -119,7 +119,7 @@ struct SettingsView: View {
                 Button("Manage Subscription") { managingSubscription = true }
                     .manageSubscriptionsSheet(isPresented: $managingSubscription)
             } else {
-                DisclosureRow(title: String(localized: "MatchTracker Team"), value: String(localized: "Not subscribed")) { showingPaywall = true }
+                DisclosureRow(title: String(localized: "Match Tracks Team"), value: String(localized: "Not subscribed")) { showingPaywall = true }
             }
         } header: {
             Text("Profile")
@@ -178,7 +178,7 @@ struct SettingsView: View {
             }
             NavigationLink("Fixtures") { FixturesListView() }
         } footer: {
-            Text("Where you play. MatchTracker lines your heat map up with the field’s outline.")
+            Text("Where you play. Match Tracks lines your heat map up with the field’s outline.")
         }
     }
 
@@ -212,7 +212,7 @@ struct SettingsView: View {
                 ShareLink("Export Matches",
                           item: MatchHistoryExport(matches: matches.matches, digests: matches.digests,
                                                    fieldNames: fieldNames),
-                          preview: SharePreview("MatchTracker matches"))
+                          preview: SharePreview("Match Tracks matches"))
                     .labelStyle(.titleOnly)
             }
             if uploads.pendingUploadCount > 0 {
@@ -273,7 +273,7 @@ struct SettingsView: View {
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
                     Button("Delete Server Data", role: .destructive) { Task { await requestDeletion() } }
                 } message: {
-                    Text("Your matches, fields and live updates are removed from the MatchTracker server. You leave your teams. What’s on this iPhone stays.")
+                    Text("Your matches, fields and live updates are removed from the Match Tracks server. You leave your teams. What’s on this iPhone stays.")
                 }
             if let privacyMessage {
                 Text(privacyMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
@@ -303,7 +303,7 @@ struct SettingsView: View {
         defer { isExporting = false }
         do {
             let data = try await uploads.exportServerData()
-            let name = "MatchTracker data \(Date().formatted(.iso8601.year().month().day())).json"
+            let name = "Match Tracks data \(Date().formatted(.iso8601.year().month().day())).json"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try data.write(to: url, options: .atomic)
             exportedFile = ExportedFile(url: url)
@@ -340,7 +340,7 @@ struct SettingsView: View {
             // A watch build behind the phone's means the install didn't land, which has repeatedly
             // made a fix look like it didn't work.
             if !watchVersion.isEmpty, watchVersion != AppVersion.current {
-                Text("Your watch has a different build. Reinstall MatchTracker from the Watch app to match.")
+                Text("Your watch has a different build. Reinstall Match Tracks from the Watch app to match.")
             }
         }
     }
@@ -510,18 +510,18 @@ private struct HealthAccessView: View {
                 Section {
                     Button("Connect Health", action: connect)
                 } footer: {
-                    Text("MatchTracker hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record.")
+                    Text("Match Tracks hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record.")
                 }
             } else {
                 Section {
                     LabeledContent("Save matches", value: canSave ? "On" : "Off")
                     LabeledContent("Matches found", value: matches.matches.count.formatted())
                 } footer: {
-                    Text("iOS keeps reading permission private, so MatchTracker can’t tell whether it’s on. If matches are missing, it’s probably off.")
+                    Text("iOS keeps reading permission private, so Match Tracks can’t tell whether it’s on. If matches are missing, it’s probably off.")
                 }
                 Section("If matches are missing") {
                     Text("1. Open the Health app and tap your picture.")
-                    Text("2. Tap Apps, then MatchTracker.")
+                    Text("2. Tap Apps, then Match Tracks.")
                     Text("3. Tap Turn On All.")
                     Button("Open Health") {
                         if let url = URL(string: "x-apple-health://") { openURL(url) }

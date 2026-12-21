@@ -37,11 +37,11 @@ final class WatchSmokeTests: XCTestCase {
         }
 
         // The Start screen's primary control is a Label("Start Match", …) inside a Button, under the
-        // "MatchTracker" navigation title. Watch launches are slow, so use generous timeouts.
+        // "Match Tracks" navigation title. Watch launches are slow, so use generous timeouts.
         let startButton = app.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] 'Start Match'")).firstMatch
         let navTitle = app.staticTexts.matching(
-            NSPredicate(format: "label ==[c] 'MatchTracker'")).firstMatch
+            NSPredicate(format: "label ==[c] 'Match Tracks'")).firstMatch
 
         var startVisible = startButton.waitForExistence(timeout: 45)
 

@@ -53,7 +53,7 @@ struct StartView: View {
                 .scenePadding(.horizontal)
             }
             .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle(WatchSettings.refereeMode ? "Referee mode" : "MatchTracker")
+            .navigationTitle(WatchSettings.refereeMode ? "Referee mode" : "Match Tracks")
         }
         .onAppear { workoutManager.routeRecorder.warmUp() }
         .task(id: connectivity.fieldsRevision) {

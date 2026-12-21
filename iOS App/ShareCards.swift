@@ -367,7 +367,7 @@ struct ShareCard: View {
     /// The app's name and where to find it, small and quiet, on one line.
     private var wordmark: some View {
         HStack(spacing: 6) {
-            Text("MatchTracker").font(.system(size: 11, weight: .semibold))
+            Text("Match Tracks").font(.system(size: 11, weight: .semibold))
             Text(ShareCardLink.shortText).font(.system(size: 10, weight: .medium)).opacity(0.8)
         }
         .opacity(0.62)

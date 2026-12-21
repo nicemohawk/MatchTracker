@@ -166,7 +166,7 @@ struct FixturesListView: View {
                     if store.access == .denied {
                         Text("Calendar access is off for MatchTracker. Turn on full access in Settings to see your fixtures.")
                     } else {
-                        Text("Choose the calendar your matches are in. Teams on TeamSnap or Spond can add theirs to Calendar. MatchTracker only reads it, and nothing leaves this device.")
+                        Text("Choose the calendar your matches are in. Teams on TeamSnap or Spond can add theirs to Calendar. Match Tracks only reads it, and nothing leaves this device.")
                     }
                 } actions: {
                     ChooseCalendarButton(store: store)

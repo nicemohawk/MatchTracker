@@ -394,7 +394,7 @@ private struct TeamEventsPane: View {
                     }
                     if !entitlements.entitledToTeam {
                         Section {
-                            Button("Add Notes with MatchTracker Team") { isShowingPlan = true }
+                            Button("Add Notes with Match Tracks Team") { isShowingPlan = true }
                         } footer: {
                             Text("Reading the team's moments and notes is free. Writing notes is a paid extra.")
                         }
