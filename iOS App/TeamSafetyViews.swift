@@ -59,7 +59,7 @@ private struct TeamSafetyActions: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("You won't see their name, notes or matches in your teams on this iPhone. They aren't told.")
+                Text("You won't see their name or matches in your teams on this iPhone. They aren't told.")
             }
     }
 
@@ -202,7 +202,7 @@ struct TeamBlockedSection: View {
             } header: {
                 Text("Blocked")
             } footer: {
-                Text("You don't see their names, notes or matches in this team on this iPhone.")
+                Text("You don't see their names or matches in this team on this iPhone.")
             }
         }
     }

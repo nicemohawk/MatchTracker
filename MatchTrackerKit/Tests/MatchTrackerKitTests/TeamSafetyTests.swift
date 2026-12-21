@@ -3,8 +3,14 @@ import XCTest
 
 final class TeamSafetyTests: XCTestCase {
     private let deviceID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
-    private var client: TeamSafetyClient {
-        TeamSafetyClient(baseURL: URL(string: "https://example.test")!, deviceID: deviceID, secret: "s3cret")
+    private var client: APIClient {
+        APIClient(baseURL: URL(string: "https://example.test")!, deviceID: deviceID, deviceSecret: "s3cret", session: stubbedSession())
+    }
+
+    private func stubbedSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RoutedURLProtocol.self]
+        return URLSession(configuration: config)
     }
 
     private func json(_ request: URLRequest) throws -> [String: Any] {
@@ -69,15 +75,56 @@ final class TeamSafetyTests: XCTestCase {
         assertHeaders(list)
     }
 
-    func testNothingIsSentWithoutASecret() async {
-        let unsigned = TeamSafetyClient(baseURL: URL(string: "https://example.test")!, deviceID: deviceID, secret: nil)
-        do {
-            try await unsigned.block(memberID: "m-1")
-            XCTFail("Should not have been sent")
-        } catch TeamSafetyError.notReady {
-        } catch {
-            XCTFail("Unexpected \(error)")
+    func testRefusalsKeepTheirReasonAndOnlyTheMemberOnesDowngrade() async {
+        RoutedURLProtocol.reset { _, _ in .init(status: 404, body: #"{"reason":"member_not_found"}"#) }
+        do { try await client.block(memberID: "m-1"); XCTFail() } catch let error as APIError {
+            XCTAssertTrue(error.refusesMember)
+        } catch { XCTFail("\(error)") }
+        // A 404 with no reason (a server without the route) says nothing about the member.
+        RoutedURLProtocol.reset { _, _ in .init(status: 404, body: "<html>Not found</html>") }
+        do { try await client.block(memberID: "m-1"); XCTFail() } catch let error as APIError {
+            XCTAssertFalse(error.refusesMember)
+        } catch { XCTFail("\(error)") }
+        RoutedURLProtocol.reset { _, _ in .init(status: 400, body: #"{"reason":"cannot_block_self"}"#) }
+        do { try await client.block(memberID: "m-1"); XCTFail() } catch let error as APIError {
+            XCTAssertTrue(error.refusesMember)
+        } catch { XCTFail("\(error)") }
+    }
+
+    func testUnblockOnlyTreatsAnExplicitNoSuchBlockAsDone() async throws {
+        RoutedURLProtocol.reset { _, _ in .init(status: 404, body: #"{"reason":"block_not_found"}"#) }
+        try await client.unblock(memberID: "m-1")
+        RoutedURLProtocol.reset { _, _ in .init(status: 404, body: "<html></html>") }
+        do { try await client.unblock(memberID: "m-1"); XCTFail("an unreasoned 404 isn't proof the block is gone") } catch {}
+    }
+
+    func testARefusedSecretIsMendedLikeAnyOtherCall() async throws {
+        let rotated = Counter()
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/secret/rotate") { _ = rotated.next(); return .init(status: 200, body: #"{"secret":"new"}"#) }
+            return request.value(forHTTPHeaderField: "X-Device-Secret") == "new"
+                ? .init(status: 201, body: "{}") : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
         }
+        let store = MemoryCredentialStore()
+        store.secret = "stale"
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RoutedURLProtocol.self]
+        let registrar = DeviceRegistrar(baseURL: { URL(string: "https://example.test")! }, attestation: StubAttestation(), store: store,
+                                        session: URLSession(configuration: config), now: { Date() }, jitter: { 1 })
+        try await registrar.perform { try await $0.block(memberID: "m-1") }
+        XCTAssertEqual(rotated.value, 1)
+        XCTAssertEqual(store.secret, "new")
+    }
+
+    func testMemberIDsAreEncodedAsOnePathSegment() throws {
+        for unusable in ["", ".", ".."] {
+            XCTAssertThrowsError(try client.unblockRequest(memberID: unusable), unusable)
+        }
+        let base = "https://example.test/devices/\(deviceID.uuidString)/blocks/"
+        XCTAssertEqual(try client.unblockRequest(memberID: "../x").url?.absoluteString, base + "..%2Fx")
+        XCTAssertEqual(try client.unblockRequest(memberID: "a/b?c=1#d;e").url?.absoluteString, base + "a%2Fb%3Fc%3D1%23d%3Be")
+        XCTAssertEqual(try client.unblockRequest(memberID: "0d9b-4c_e.~").url?.absoluteString, base + "0d9b-4c_e.~")
     }
 
     func testMemberIDDecodesAndOldResponsesStillDo() throws {
@@ -117,20 +164,76 @@ final class TeamSafetyTests: XCTestCase {
         XCTAssertEqual(list.entries.count, 2)
     }
 
-    func testReconcileMakesTheServerTheTruthForMemberIDs() {
+    func testReconcileNeverDropsABlockTheServerLacks() {
         var list = BlockList()
         list.block(name: "Name only", memberID: nil, teamCode: "K7QM2P")
         list.block(name: "Waiting", memberID: "m-new", teamCode: "K7QM2P")
-        list.block(name: "Gone", memberID: "m-gone", teamCode: "K7QM2P")
+        list.block(name: "Forgotten", memberID: "m-gone", teamCode: "K7QM2P")
         list.didBlockOnServer(memberID: "m-gone")
 
         let toSend = list.reconcile(with: [RemoteBlock(memberID: "m-other", teamCode: "R0VERS")])
 
-        XCTAssertEqual(toSend, ["m-new"])
+        XCTAssertEqual(Set(toSend), ["m-new", "m-gone"], "what the server lacks is sent again")
         XCTAssertTrue(list.isBlocked(name: "Name only", memberID: nil, teamCode: "K7QM2P"))
         XCTAssertTrue(list.isBlocked(name: "x", memberID: "m-other", teamCode: "R0VERS"))
-        XCTAssertFalse(list.isBlocked(name: "Gone", memberID: "m-gone", teamCode: "K7QM2P"))
+        XCTAssertTrue(list.isBlocked(name: "Forgotten", memberID: "m-gone", teamCode: "K7QM2P"), "still hidden")
         XCTAssertTrue(list.isBlocked(name: "Waiting", memberID: "m-new", teamCode: "K7QM2P"))
+    }
+
+    func testAStaleListDoesNotMarkAFreshBlockAsMissing() {
+        var list = BlockList()
+        list.block(name: "Sam", memberID: "m-1", teamCode: "K7QM2P")
+        list.didBlockOnServer(memberID: "m-1")
+        XCTAssertEqual(list.reconcile(with: [], remoteIsCurrent: false), [])
+        XCTAssertTrue(list.entries[0].isOnServer)
+        XCTAssertEqual(list.reconcile(with: []), ["m-1"])
+    }
+
+    func testANewDeviceIDSendsEveryBlockAgain() {
+        var list = BlockList()
+        let first = UUID()
+        list.bindToServer(deviceID: first)
+        list.block(name: "Sam", memberID: "m-1", teamCode: "K7QM2P")
+        list.didBlockOnServer(memberID: "m-1")
+        list.bindToServer(deviceID: first)
+        XCTAssertTrue(list.entries[0].isOnServer)
+        list.bindToServer(deviceID: UUID())
+        XCTAssertFalse(list.entries[0].isOnServer)
+        XCTAssertTrue(list.isBlocked(name: "Sam", memberID: "m-1", teamCode: "K7QM2P"))
+    }
+
+    func testPeopleWithIDsAreNotBlockedTogetherForSharingAName() {
+        var list = BlockList()
+        list.block(name: "Sam", memberID: "m-1", teamCode: "K7QM2P")
+        XCTAssertTrue(list.isBlocked(name: "Sam", memberID: "m-1", teamCode: "K7QM2P"))
+        XCTAssertFalse(list.isBlocked(name: "Sam", memberID: "m-2", teamCode: "K7QM2P"))
+        // A second Sam gets a block of their own.
+        list.block(name: "Sam", memberID: "m-2", teamCode: "K7QM2P")
+        XCTAssertEqual(list.entries.count, 2)
+    }
+
+    func testNoNameIsNeverBlockedByName() {
+        var list = BlockList()
+        list.block(name: "No name", memberID: nil, teamCode: "K7QM2P")
+        XCTAssertFalse(list.isBlocked(name: "No name", memberID: nil, teamCode: "K7QM2P"))
+        list.block(name: "No name", memberID: "m-1", teamCode: "K7QM2P")
+        XCTAssertTrue(list.isBlocked(name: "No name", memberID: "m-1", teamCode: "K7QM2P"))
+        XCTAssertFalse(list.isBlocked(name: "No name", memberID: "m-2", teamCode: "K7QM2P"))
+        XCTAssertFalse(list.isBlocked(name: "No name", memberID: nil, teamCode: "K7QM2P"))
+    }
+
+    func testAListSavedBeforeAFieldWasAddedStillDecodes() throws {
+        // Only what an earlier build wrote: no serverDeviceID, no memberIDsToUnblock, no isOnServer.
+        let saved = Data(#"{"entries":[{"memberID":"m-1","teamCode":"K7QM2P","name":"Sam"},{"teamCode":"K7QM2P","name":"Maya","isOnServer":true}]}"#.utf8)
+        let list = try JSONDecoder().decode(BlockList.self, from: saved)
+        XCTAssertEqual(list.entries.count, 2)
+        XCTAssertFalse(list.entries[0].isOnServer)
+        XCTAssertTrue(list.isBlocked(name: "Maya", memberID: nil, teamCode: "K7QM2P"))
+        XCTAssertTrue(list.memberIDsToUnblock.isEmpty)
+        // And fields it doesn't know are ignored.
+        let newer = Data(#"{"entries":[{"memberID":"m-1","teamCode":"K7QM2P","somethingNew":3}],"somethingNew":[1]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(BlockList.self, from: newer).entries.count, 1)
+        XCTAssertEqual(try JSONDecoder().decode(BlockList.self, from: Data("{}".utf8)).entries.count, 0)
     }
 
     func testUnblockWaitsForTheServer() {

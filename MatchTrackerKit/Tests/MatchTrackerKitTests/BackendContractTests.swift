@@ -117,7 +117,7 @@ final class BackendContractTests: XCTestCase {
         let secondStatsMemberID = stats.players.first { $0.memberID == secondMemberID }
         XCTAssertNotNil(secondStatsMemberID, "events and stats name device 2 by the same member id")
 
-        let safety = TeamSafetyClient(baseURL: baseURL, deviceID: first.deviceID, secret: first.store.secret)
+        let safety = SafetyCalls(registrar: first.registrar)
         try await safety.report(.teamMember(memberID: secondMemberID, name: "Contract Tester"), teamCode: code,
                                 reason: .offensive, note: "contract test")
         try await safety.report(.coachAnnotation(goal.id), teamCode: code, reason: .spam, note: nil)
@@ -136,15 +136,15 @@ final class BackendContractTests: XCTestCase {
         try await safety.unblock(memberID: secondMemberID) // no such block is fine
         blocks = try await safety.blocks()
         XCTAssertTrue(blocks.isEmpty)
-        await expectError("block self", { if case TeamSafetyError.httpStatus(400) = $0 { return true } else { return false } }) {
+        await expectError("block self", { if case APIError.rejected(400, "cannot_block_self") = $0 { return true } else { return false } }) {
             let ownMemberID = try XCTUnwrap(stats.players.first { $0.memberID != secondMemberID }?.memberID)
             try await safety.block(memberID: ownMemberID)
         }
-        await expectError("block unknown member", { if case TeamSafetyError.httpStatus(404) = $0 { return true } else { return false } }) {
+        await expectError("block unknown member", { if case APIError.rejected(404, "member_not_found") = $0 { return true } else { return false } }) {
             try await safety.block(memberID: UUID().uuidString)
         }
-        await expectError("unsigned safety call", { if case TeamSafetyError.notReady = $0 { return true } else { return false } }) {
-            try await TeamSafetyClient(baseURL: baseURL, deviceID: first.deviceID, secret: nil).blocks()
+        await expectError("unsigned safety call", { if case APIError.deviceSecret(.required) = $0 { return true } else { return false } }) {
+            _ = try await APIClient(baseURL: self.baseURL, deviceID: first.deviceID).blocks()
         }
 
         // 6. export
@@ -192,4 +192,16 @@ final class BackendContractTests: XCTestCase {
         XCTAssertEqual(afterDeletion.players.count, 1)
         try await second.registrar.perform { try await $0.requestDeletion() }
     }
+}
+
+/// The report and block calls, run as the registered device the way the app runs them.
+private struct SafetyCalls {
+    let registrar: DeviceRegistrar
+
+    func report(_ target: ReportTarget, teamCode: String?, reason: ReportReason, note: String?) async throws {
+        try await registrar.perform { try await $0.report(target, teamCode: teamCode, reason: reason, note: note) }
+    }
+    func block(memberID: String) async throws { try await registrar.perform { try await $0.block(memberID: memberID) } }
+    func unblock(memberID: String) async throws { try await registrar.perform { try await $0.unblock(memberID: memberID) } }
+    func blocks() async throws -> [RemoteBlock] { try await registrar.perform { try await $0.blocks() } }
 }

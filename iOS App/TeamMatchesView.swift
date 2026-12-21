@@ -498,7 +498,7 @@ final class TeamMatchesModel {
     private var everyonePlaying: [LivePlayerStatus] = []
     private var allKeyEvents: [TeamEvent] = []
     private var everyoneInSquad: [String] = []
-    private var memberIDsByName: [String: String] = [:]
+    private var directory = MemberDirectory()
     private let safety = TeamSafetyStore.shared
 
     private var events: [UUID: TeamEvent] = [:]
@@ -510,9 +510,9 @@ final class TeamMatchesModel {
         self.teamCode = teamCode
     }
 
-    func memberID(forName name: String) -> String? { memberIDsByName[name] }
+    func memberID(forName name: String) -> String? { directory.memberID(forName: name) }
 
-    func memberID(for player: LivePlayerStatus) -> String? { player.memberID ?? memberIDsByName[player.playerName] }
+    func memberID(for player: LivePlayerStatus) -> String? { player.memberID ?? directory.memberID(forName: player.playerName) }
 
     private func isBlocked(name: String, memberID: String?) -> Bool {
         safety.isBlocked(name: name, memberID: memberID, teamCode: teamCode)
@@ -525,7 +525,7 @@ final class TeamMatchesModel {
             let (newEvents, newStats) = try await (history, stats)
             events = Dictionary(newEvents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
             everyoneInSquad = Set(newStats.players.map(\.name) + newEvents.map(\.playerName)).sorted()
-            for player in newStats.players { memberIDsByName[player.name] = player.memberID ?? memberIDsByName[player.name] }
+            for player in newStats.players { directory.note(name: player.name, memberID: player.memberID) }
             summarizeEvents()
             historyPhase = .loaded
         } catch {
@@ -549,7 +549,7 @@ final class TeamMatchesModel {
     func refreshLive() async {
         do {
             everyonePlaying = try await TeamService.livePlayers(code: teamCode).sorted { $0.playerName < $1.playerName }
-            for player in everyonePlaying { memberIDsByName[player.playerName] = player.memberID ?? memberIDsByName[player.playerName] }
+            for player in everyonePlaying { directory.note(name: player.playerName, memberID: player.memberID) }
             livePhase = .loaded
         } catch {
             if livePhase != .loaded && !Task.isCancelled { livePhase = .failed(TeamService.explain(error)) }
@@ -572,7 +572,7 @@ final class TeamMatchesModel {
     private func summarizeEvents() {
         matches = TeamMinutes.matches(from: Array(events.values))
         allKeyEvents = events.values.filter { $0.kind.map(Self.keyKinds.contains) ?? false }
-        for event in events.values { memberIDsByName[event.playerName] = event.memberID ?? memberIDsByName[event.playerName] }
+        for event in events.values { directory.note(name: event.playerName, memberID: event.memberID) }
     }
 
     func annotate(_ event: TeamEvent, note: String) async {
