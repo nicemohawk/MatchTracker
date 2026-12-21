@@ -54,6 +54,7 @@ enum AppGroupStorage {
     enum DefaultsKey {
         static let teamCode = "teamCode"
         static let playerName = "playerName"
+        static let isBlockedByAge = "isBlockedByAge"
     }
 
     static var teamCode: String? {
@@ -64,6 +65,12 @@ enum AppGroupStorage {
     static var playerName: String? {
         get { defaults.string(forKey: DefaultsKey.playerName) }
         set { defaults.set(newValue, forKey: DefaultsKey.playerName) }
+    }
+
+    /// Whether the phone said the player is under 13. Recording is off until it says otherwise.
+    static var isBlockedByAge: Bool {
+        get { defaults.bool(forKey: DefaultsKey.isBlockedByAge) }
+        set { defaults.set(newValue, forKey: DefaultsKey.isBlockedByAge) }
     }
 
     /// A single shared field store bound to the app-group container. Loaded once on first use.

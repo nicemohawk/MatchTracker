@@ -1,8 +1,8 @@
 // OnboardingView.swift
 // MatchTracker
 //
-// First run, three screens: what you get, the one permission it needs, and your first match. Shown
-// once, gated by `@AppStorage("hasOnboarded")`.
+// First run: a birth year check (skipped once answered), what you get, the one permission it needs,
+// and your first match. Shown once, gated by `@AppStorage("hasOnboarded")`.
 
 import SwiftUI
 import MatchTrackerKit
@@ -15,8 +15,10 @@ struct OnboardingView: View {
     @Environment(BacklogImporter.self) private var importer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Step: Int { case payoff, health, firstMatch }
-    @State private var step = Step.payoff
+    private enum Step: Int { case age, payoff, health, firstMatch }
+    @State private var step = SettingsStore.shared.isThirteenOrOver == nil ? Step.age : Step.payoff
+    /// Held only while the question is on screen. Never saved: only the answer to "13 or over?" is.
+    @State private var birthYear: Int?
     @State private var isRequestingHealth = false
     @State private var isImporting = false
     @State private var importFailed = false
@@ -27,6 +29,7 @@ struct OnboardingView: View {
             ScrollView {
                 Group {
                     switch step {
+                    case .age: AgeQuestionPage(birthYear: $birthYear)
                     case .payoff: PayoffPage()
                     case .health: HealthPage()
                     case .firstMatch: FirstMatchPage(isImporting: isImporting)
@@ -49,6 +52,11 @@ struct OnboardingView: View {
             Theme.background.frame(height: 1).background(Theme.background.ignoresSafeArea(edges: .top))
         }
         .bottomActionBar { actions }
+        .overlay {
+            if settings.isUnderThirteen {
+                AgeBlockedView().background(Theme.background.ignoresSafeArea())
+            }
+        }
         .background(Theme.background.ignoresSafeArea())
         .tint(Theme.turf)
         .sensoryFeedback(.selection, trigger: step)
@@ -66,6 +74,10 @@ struct OnboardingView: View {
     private var actions: some View {
         VStack(spacing: 4) {
             switch step {
+            case .age:
+                Button("Continue", action: answerAge)
+                    .buttonStyle(.primaryAction)
+                    .disabled(birthYear == nil)
             case .payoff:
                 Button("Continue") { advance(to: .health) }
                     .buttonStyle(.primaryAction)
@@ -92,6 +104,13 @@ struct OnboardingView: View {
             Button("Not Now", action: finish)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
+    }
+
+    private func answerAge() {
+        guard let birthYear else { return }
+        settings.answerAge(birthYear: birthYear)
+        self.birthYear = nil
+        if settings.isThirteenOrOver == true { advance(to: .payoff) }
     }
 
     private func advance(to next: Step) {
@@ -124,6 +143,80 @@ struct OnboardingView: View {
         AnalyticsCenter.shared.record(.onboardingCompleted)
         settings.dressEverything()
         Task { await environment.matches.refresh() }
+    }
+}
+
+// MARK: - 0. Age
+
+/// Asks for a birth year, once, to check the player is 13 or over. The year is used for that check
+/// and then dropped.
+struct AgeQuestionPage: View {
+    @Binding var birthYear: Int?
+
+    private let years = AgeGate.birthYears(currentYear: Calendar.current.component(.year, from: Date()))
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Image(systemName: "calendar")
+                .font(.system(size: 64))
+                .foregroundStyle(Theme.turf)
+                .accessibilityHidden(true)
+            OnboardingHeading(title: String(localized: "What year were you born?"),
+                              detail: String(localized: "Match Tracks is for people 13 and over, so we ask once. We keep only whether you’re 13 or over, never the year."))
+            Picker("Birth year", selection: $birthYear) {
+                Text("Choose a year").tag(Int?.none)
+                ForEach(years, id: \.self) { year in
+                    Text(String(year)).tag(Int?.some(year))
+                }
+            }
+            .pickerStyle(.wheel)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// For existing players, who haven't been asked yet. Can't be swiped away.
+struct AgeQuestionSheet: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var birthYear: Int?
+
+    var body: some View {
+        ScrollView {
+            AgeQuestionPage(birthYear: $birthYear)
+                .padding(24)
+                .readableWidth(560)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .bottomActionBar {
+            Button("Continue") {
+                if let birthYear { settings.answerAge(birthYear: birthYear) }
+            }
+            .buttonStyle(.primaryAction)
+            .disabled(birthYear == nil)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .tint(Theme.turf)
+        .interactiveDismissDisabled()
+    }
+}
+
+/// Shown instead of the app to anyone under 13. Kind, plain and final.
+struct AgeBlockedView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Spacer()
+            Image(systemName: "heart")
+                .font(.system(size: 64))
+                .foregroundStyle(Theme.turf)
+                .accessibilityHidden(true)
+            OnboardingHeading(title: String(localized: "Match Tracks is for ages 13 and up"),
+                              detail: String(localized: "We’re sorry, we can’t let you in yet. Nothing about you was saved. Thank you for being straight with us. You’re welcome back when you’re 13."))
+            Spacer()
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .readableWidth(560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -260,7 +353,7 @@ private struct HealthPage: View {
                 .foregroundStyle(Theme.heart)
                 .accessibilityHidden(true)
             OnboardingHeading(title: String(localized: "Connect Health"),
-                              detail: String(localized: "Your matches are workouts in Apple Health. MatchTracker needs to see them to show them."))
+                              detail: String(localized: "Your matches are workouts in Apple Health. Match Tracks needs to see them to show them."))
             VStack(alignment: .leading, spacing: 20) {
                 OnboardingRow(symbol: "eye", title: String(localized: "Reads your soccer"),
                               detail: String(localized: "Workouts, routes, distance, energy and heart rate."))
@@ -312,7 +405,7 @@ private struct FirstMatchPage: View {
                 OnboardingRow(symbol: "shield", title: String(localized: "Cover it"),
                               detail: String(localized: "Wear a wrist sweatband over your watch to protect other players."))
                 OnboardingRow(symbol: "play", title: String(localized: "Start at kickoff"),
-                              detail: String(localized: "Open MatchTracker on your watch and tap the match you’re playing. Your iPhone can stay in your bag."))
+                              detail: String(localized: "Open Match Tracks on your watch and tap the match you’re playing. Your iPhone can stay in your bag."))
                 OnboardingRow(symbol: "soccerball", title: String(localized: "Log goals when play stops"),
                               detail: String(localized: "End the match at the whistle and it shows up here."))
             }

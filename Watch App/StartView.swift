@@ -20,12 +20,19 @@ struct StartView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 8) {
-                    if let failure = workoutManager.startFailure {
-                        startFailureCard(failure)
-                    }
-                    startButton(likelyFormat, prominent: true)
-                    ForEach(MatchFormat.allCases.filter { $0 != likelyFormat }, id: \.self) { format in
-                        startButton(format, prominent: false)
+                    if connectivity.isBlockedByAge {
+                        Text("Match Tracks is for people 13 and over, so it can’t record here.")
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                            .padding(.vertical, 12)
+                    } else {
+                        if let failure = workoutManager.startFailure {
+                            startFailureCard(failure)
+                        }
+                        startButton(likelyFormat, prominent: true)
+                        ForEach(MatchFormat.allCases.filter { $0 != likelyFormat }, id: \.self) { format in
+                            startButton(format, prominent: false)
+                        }
                     }
 
                     NavigationLink {

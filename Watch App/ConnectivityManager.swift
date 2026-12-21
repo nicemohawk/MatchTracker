@@ -25,6 +25,8 @@ final class ConnectivityManager: NSObject {
     var kitID = KitColors.current.id
     var teamCode: String? = AppGroupStorage.teamCode
     var playerName: String? = AppGroupStorage.playerName
+    /// The phone said the player is under 13, so nothing can be recorded.
+    var isBlockedByAge = AppGroupStorage.isBlockedByAge
 
     enum ContextKey {
         static let fields = "fields"
@@ -32,6 +34,7 @@ final class ConnectivityManager: NSObject {
         static let playerName = "playerName"
         static let units = "units"
         static let formatsWithoutScore = "formatsWithoutScore"
+        static let isBlockedByAge = "isBlockedByAge"
     }
 
     enum TransferType {
@@ -162,6 +165,7 @@ final class ConnectivityManager: NSObject {
         let kit = (context["kit"] as? String).flatMap(KitColors.init)
         let units = context[ContextKey.units] as? String
         let formatsWithoutScore = context[ContextKey.formatsWithoutScore] as? [String]
+        let isBlockedByAge = context[ContextKey.isBlockedByAge] as? Bool
         DispatchQueue.main.async {
             // "automatic" (or anything unknown) means the region's own convention.
             if let kit, kit != .current {
@@ -173,6 +177,10 @@ final class ConnectivityManager: NSObject {
             if let formatsWithoutScore { WatchSettings.setFormatsWithoutScore(formatsWithoutScore) }
             if let decodedFields {
                 self.replaceStoredFields(with: decodedFields)
+            }
+            if let isBlockedByAge {
+                AppGroupStorage.isBlockedByAge = isBlockedByAge
+                self.isBlockedByAge = isBlockedByAge
             }
             if let teamCode {
                 AppGroupStorage.teamCode = teamCode

@@ -24,6 +24,9 @@ struct SettingsView: View {
     @State private var showingFields = false
     @State private var showingImport = false
     @State private var showingPaywall = false
+    /// Guardian consent is for teams with players under 13, which 1.0 doesn't have.
+    private static let showsMinorSettings = false
+
     @State private var showingConsentSheet = false
     @State private var showingDeletionConfirmation = false
     @State private var managingSubscription = false
@@ -258,11 +261,13 @@ struct SettingsView: View {
         Section {
             Toggle("Share fields", isOn: .init(get: { settings.contributeDetectedFields },
                                                         set: { settings.contributeDetectedFields = $0 }))
-            if let acknowledgedAt = settings.consentAcknowledgedAt {
-                LabeledContent("Guardian consent",
-                               value: acknowledgedAt.formatted(date: .abbreviated, time: .omitted))
-            } else {
-                Button("Record Guardian Consent") { showingConsentSheet = true }
+            if Self.showsMinorSettings {
+                if let acknowledgedAt = settings.consentAcknowledgedAt {
+                    LabeledContent("Guardian consent",
+                                   value: acknowledgedAt.formatted(date: .abbreviated, time: .omitted))
+                } else {
+                    Button("Record Guardian Consent") { showingConsentSheet = true }
+                }
             }
             Link("Privacy Policy", destination: LegalLinks.privacyPolicy)
             Button { Task { await exportData() } } label: {

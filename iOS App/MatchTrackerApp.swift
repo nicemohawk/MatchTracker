@@ -12,8 +12,11 @@ struct MatchTrackerApp: App {
 
     init() {
         Self.registerBackgroundRefresh()
+        // Nothing is counted until the player has said they're 13 or over.
+        if SettingsStore.shared.isThirteenOrOver == true {
+            AnalyticsCenter.shared = TelemetryDeckAnalytics.configuredAnalytics()
+        }
         DiagnosticsCollector.shared.start()
-        AnalyticsCenter.shared = NoAnalytics()
         LiveActivityController.shared.observeMirroredMatches()
         MatchReminders.shared.start()
         BarType.apply()
@@ -194,6 +197,12 @@ struct RootTabView: View {
                          },
                          openSeason: { selectedTab = .summary },
                          openTeam: { selectedTab = .team })
+            .sheet(isPresented: .init(get: { hasOnboarded && settings.isThirteenOrOver == nil }, set: { _ in })) {
+                AgeQuestionSheet()
+            }
+            .fullScreenCover(isPresented: .init(get: { hasOnboarded && settings.isUnderThirteen }, set: { _ in })) {
+                AgeBlockedView().background(Theme.background.ignoresSafeArea())
+            }
             .fullScreenCover(isPresented: .init(get: { !hasOnboarded },
                                                 set: { if $0 { hasOnboarded = false } })) {
                 OnboardingView()
