@@ -10,6 +10,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case paywallViewed
     case trialStarted
     case purchased
+    // The captain funnel: starting a team through to paying for it.
+    case teamCreated
+    case inviteSent
+    case memberJoined
+    case teamPaywallViewed
+    case teamPurchased
 
     /// The event without its details, stable enough to key "only once" flags.
     public var name: String {
@@ -20,6 +26,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .paywallViewed: "paywallViewed"
         case .trialStarted: "trialStarted"
         case .purchased: "purchased"
+        case .teamCreated: "teamCreated"
+        case .inviteSent: "inviteSent"
+        case .memberJoined: "memberJoined"
+        case .teamPaywallViewed: "teamPaywallViewed"
+        case .teamPurchased: "teamPurchased"
         }
     }
 }
