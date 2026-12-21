@@ -36,15 +36,15 @@ public struct MatchRun: Identifiable, Sendable {
         guard let heading else { return nil }
         let way: String
         switch (heading, side) {
-        case (.forward, .left?): way = "Forward down the left"
-        case (.forward, .right?): way = "Forward down the right"
-        case (.forward, _): way = "Forward through the middle"
-        case (.back, .left?): way = "Back down the left"
-        case (.back, .right?): way = "Back down the right"
-        case (.back, _): way = "Back through the middle"
+        case (.forward, .left?): way = String(localized: "Forward down the left", bundle: .module)
+        case (.forward, .right?): way = String(localized: "Forward down the right", bundle: .module)
+        case (.forward, _): way = String(localized: "Forward through the middle", bundle: .module)
+        case (.back, .left?): way = String(localized: "Back down the left", bundle: .module)
+        case (.back, .right?): way = String(localized: "Back down the right", bundle: .module)
+        case (.back, _): way = String(localized: "Back through the middle", bundle: .module)
         case (.across, _):
             let rightward = (points.last?.x ?? 0) >= (points.first?.x ?? 0)
-            way = rightward ? "Across to the right" : "Across to the left"
+            way = rightward ? String(localized: "Across to the right", bundle: .module) : String(localized: "Across to the left", bundle: .module)
         }
         return place.map { "\(way), \($0)" } ?? way
     }
@@ -71,13 +71,13 @@ public struct MatchRun: Identifiable, Sendable {
         func isInOwnBox(_ point: CGPoint) -> Bool { point.y < 0.16 && abs(point.x - 0.5) < 0.31 }
         switch heading {
         case .forward:
-            if isInBox(last) { return "into the box" }
-            if last.y > 2.0 / 3, first.y < 2.0 / 3 { return "into the final third" }
-            if first.y < 1.0 / 3, last.y > 1.0 / 3 { return "out of defense" }
+            if isInBox(last) { return String(localized: "into the box", bundle: .module) }
+            if last.y > 2.0 / 3, first.y < 2.0 / 3 { return String(localized: "into the final third", bundle: .module) }
+            if first.y < 1.0 / 3, last.y > 1.0 / 3 { return String(localized: "out of defense", bundle: .module) }
         case .back:
-            if isInOwnBox(last) { return "into your own box" }
-            if first.y > 2.0 / 3 { return "from the final third" }
-            if first.y > 1.0 / 2, last.y < 1.0 / 2 { return "into your own half" }
+            if isInOwnBox(last) { return String(localized: "into your own box", bundle: .module) }
+            if first.y > 2.0 / 3 { return String(localized: "from the final third", bundle: .module) }
+            if first.y > 1.0 / 2, last.y < 1.0 / 2 { return String(localized: "into your own half", bundle: .module) }
         case .across:
             return nil
         }
@@ -156,30 +156,30 @@ public struct RunReport: Sendable {
         guard runs.count >= 5 else { return nil }
         if let halves, runs.count >= 8, max(halves.first, halves.second) > 0 {
             let change = halves.second / max(halves.first, 0.01)
-            if change <= 0.65 { return "You ran less after half-time: \(percent(1 - change)) fewer runs for the time you played." }
-            if change >= 1.5 { return "You got stronger: \(percent(change - 1)) more runs after half-time for the time you played." }
+            if change <= 0.65 { return String(localized: "You ran less after half-time: \(percent(1 - change)) fewer runs for the time you played.", bundle: .module) }
+            if change >= 1.5 { return String(localized: "You got stronger: \(percent(change - 1)) more runs after half-time for the time you played.", bundle: .module) }
         }
         if knowsHeadings {
             let forward = count(.forward), back = count(.back)
-            if Double(forward) >= Double(runs.count) * 0.6 { return "\(forward) of your \(runs.count) runs went forward." }
-            if Double(back) >= Double(runs.count) * 0.45, back > forward { return "You did the running back: \(back) of \(runs.count) runs toward your own goal." }
+            if Double(forward) >= Double(runs.count) * 0.6 { return String(localized: "\(forward) of your \(runs.count) runs went forward.", bundle: .module) }
+            if Double(back) >= Double(runs.count) * 0.45, back > forward { return String(localized: "You did the running back: \(back) of \(runs.count) runs toward your own goal.", bundle: .module) }
             let sides = MatchRun.Side.allCases.map { side in (side, runs.filter { $0.side == side }.count) }
             if let most = sides.max(by: { $0.1 < $1.1 }), Double(most.1) >= Double(runs.count) * 0.6 {
                 switch most.0 {
-                case .left: return "Most of your running was down the left."
-                case .right: return "Most of your running was down the right."
-                case .middle: return "Most of your running was through the middle."
+                case .left: return String(localized: "Most of your running was down the left.", bundle: .module)
+                case .right: return String(localized: "Most of your running was down the right.", bundle: .module)
+                case .middle: return String(localized: "Most of your running was through the middle.", bundle: .module)
                 }
             }
         }
-        return typicalGap.map { "You ran again about every \(Self.spoken($0))." }
+        return typicalGap.map { String(localized: "You ran again about every \(Self.spoken($0)).", bundle: .module) }
     }
 
     private func percent(_ share: Double) -> String { share.formatted(.percent.precision(.fractionLength(0))) }
 
     /// "3 min", "40 sec".
     public static func spoken(_ seconds: TimeInterval) -> String {
-        seconds >= 90 ? "\(Int((seconds / 60).rounded())) min" : "\(Int(seconds.rounded())) sec"
+        seconds >= 90 ? String(localized: "\(Int((seconds / 60).rounded())) min", bundle: .module) : String(localized: "\(Int(seconds.rounded())) sec", bundle: .module)
     }
 }
 

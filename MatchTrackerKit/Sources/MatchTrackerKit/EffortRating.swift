@@ -12,10 +12,10 @@ public enum EffortRating {
     /// Apple's word for a score, so ours and Fitness's agree.
     public static func word(for score: Int) -> String {
         switch score {
-        case ...3: return "Easy"
-        case 4...6: return "Moderate"
-        case 7...8: return "Hard"
-        default: return "All Out"
+        case ...3: return String(localized: "Easy", bundle: .module)
+        case 4...6: return String(localized: "Moderate", bundle: .module)
+        case 7...8: return String(localized: "Hard", bundle: .module)
+        default: return String(localized: "All Out", bundle: .module)
         }
     }
 

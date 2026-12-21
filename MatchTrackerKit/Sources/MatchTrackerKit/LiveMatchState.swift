@@ -85,19 +85,19 @@ public struct LiveMatchState: Codable, Hashable, Sendable {
 
 extension LiveMatchState {
     public var status: String {
-        if hasEnded { return "Full time" }
-        if isAtBreak { return "Half-time" }
-        if isPaused { return "Paused" }
+        if hasEnded { return String(localized: "Full time", bundle: .module) }
+        if isAtBreak { return String(localized: "Half-time", bundle: .module) }
+        if isPaused { return String(localized: "Paused", bundle: .module) }
         switch onPitch {
-        case true?: return "On the pitch"
-        case false?: return "On the bench"
-        case nil: return "Under way"
+        case true?: return String(localized: "On the pitch", bundle: .module)
+        case false?: return String(localized: "On the bench", bundle: .module)
+        case nil: return String(localized: "Under way", bundle: .module)
         }
     }
 
     /// "Won 3–1", when somebody kept score.
     public var finalTitle: String {
-        MatchResultText.title(goalsUs: goalsUs, goalsThem: goalsThem) ?? "Match finished"
+        MatchResultText.title(goalsUs: goalsUs, goalsThem: goalsThem) ?? String(localized: "Match finished", bundle: .module)
     }
 
     public func finalDetail(units: UnitSystem) -> String {
@@ -107,9 +107,9 @@ extension LiveMatchState {
     }
 
     public var spokenScore: String {
-        guard let goalsUs, let goalsThem else { return "No goals logged" }
-        if goalsUs == goalsThem { return "Level at \(goalsUs) all" }
-        return goalsUs > goalsThem ? "You lead \(goalsUs) to \(goalsThem)" : "You trail \(goalsThem) to \(goalsUs)"
+        guard let goalsUs, let goalsThem else { return String(localized: "No goals logged", bundle: .module) }
+        if goalsUs == goalsThem { return String(localized: "Level at \(goalsUs) all", bundle: .module) }
+        return goalsUs > goalsThem ? String(localized: "You lead \(goalsUs) to \(goalsThem)", bundle: .module) : String(localized: "You trail \(goalsThem) to \(goalsUs)", bundle: .module)
     }
 }
 
@@ -117,7 +117,7 @@ extension LiveMatchState {
 public enum MatchResultText {
     public static func title(goalsUs: Int?, goalsThem: Int?) -> String? {
         guard let goalsUs, let goalsThem else { return nil }
-        let verb = goalsUs > goalsThem ? "Won" : goalsUs < goalsThem ? "Lost" : "Drew"
+        let verb = goalsUs > goalsThem ? String(localized: "Won", bundle: .module) : goalsUs < goalsThem ? String(localized: "Lost", bundle: .module) : String(localized: "Drew", bundle: .module, comment: "Result of a match: a tie")
         return "\(verb) \(goalsUs)–\(goalsThem)"
     }
 }
@@ -135,7 +135,7 @@ extension UnitSystem {
 
     public static func minutes(_ seconds: TimeInterval) -> Measure {
         let minutes = Int((seconds / 60).rounded())
-        return Measure(value: "\(minutes)", unit: "min", spokenUnit: minutes == 1 ? "minute" : "minutes")
+        return Measure(value: "\(minutes)", unit: String(localized: "min", bundle: .module), spokenUnit: minutes == 1 ? String(localized: "minute", bundle: .module) : String(localized: "minutes", bundle: .module))
     }
 
     private func longDistanceValue(_ meters: Double) -> Double {

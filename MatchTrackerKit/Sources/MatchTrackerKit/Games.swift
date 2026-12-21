@@ -150,5 +150,5 @@ public struct GameTally: Codable, Sendable, Equatable {
 
     public var count: Int { won + drawn + lost }
     /// "Won 3 of 5".
-    public var title: String { "Won \(won) of \(count)" }
+    public var title: String { String(localized: "Won \(won) of \(count)", bundle: .module) }
 }

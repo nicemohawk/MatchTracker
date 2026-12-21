@@ -192,9 +192,9 @@ public enum BenchmarkCohort: String, CaseIterable, Identifiable, Sendable {
     /// Short chip label for the client picker.
     public var label: String {
         switch self {
-        case .ageBand: return "Age band"
-        case .position: return "Position"
-        case .everyone: return "Everyone"
+        case .ageBand: return String(localized: "Age band", bundle: .module)
+        case .position: return String(localized: "Position", bundle: .module)
+        case .everyone: return String(localized: "Everyone", bundle: .module)
         }
     }
 }
