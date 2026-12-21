@@ -210,32 +210,135 @@ final class DeviceRegistrationTests: XCTestCase {
         XCTAssertEqual(store.attestKeyID, "key-2")
     }
 
-    func testRevokedSecretStartsAsANewDevice() async throws {
-        let revokedOnce = Counter()
+    func testRevokedSecretStopsWithoutBecomingANewDevice() async throws {
         RoutedURLProtocol.reset { request, _ in
-            let path = request.url?.path ?? ""
-            if path == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
-            if path.hasSuffix("/secret") { return .init(status: 201, body: #"{"secret":"fresh"}"#) }
-            // A normal call: the old secret has been revoked.
-            if request.value(forHTTPHeaderField: "X-Device-Secret") == "old" {
-                _ = revokedOnce.next()
-                return .init(status: 403, body: #"{"reason":"device_secret_revoked"}"#)
-            }
-            return .init(status: 200, body: "{}")
+            request.value(forHTTPHeaderField: "X-Device-Secret") == "old"
+                ? .init(status: 403, body: #"{"reason":"device_secret_revoked"}"#) : .init(status: 200, body: "{}")
         }
         let store = MemoryCredentialStore()
         store.secret = "old"
         let changed = Counter()
         let registrar = makeRegistrar(store: store, deviceIDChanged: { _ = changed.next() })
 
-        try await registrar.perform { try await $0.requestDeletion() }
+        do { try await registrar.perform { try await $0.requestDeletion() }; XCTFail("should be revoked") } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .revoked)
+        }
+        XCTAssertEqual(store.deviceID, originalDeviceID, "a banned install doesn't come back as a new device")
+        XCTAssertEqual(store.secret, "old")
+        XCTAssertEqual(changed.value, 0)
+        let isRevoked = await registrar.isRevoked
+        XCTAssertTrue(isRevoked)
 
-        XCTAssertNotEqual(store.deviceID, originalDeviceID)
-        XCTAssertEqual(store.secret, "fresh")
-        XCTAssertEqual(changed.value, 1)
-        let last = try XCTUnwrap(RoutedURLProtocol.requests.last)
-        XCTAssertEqual(last.request.value(forHTTPHeaderField: "X-Device-ID"), store.deviceID.uuidString)
-        XCTAssertEqual(last.request.value(forHTTPHeaderField: "X-Device-Secret"), "fresh")
+        // From then on nothing is sent at all.
+        let before = RoutedURLProtocol.requests.count
+        do { try await registrar.perform { try await $0.requestDeletion() }; XCTFail() } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .revoked)
+        }
+        XCTAssertEqual(RoutedURLProtocol.requests.count, before)
+    }
+
+    func testRevokedWhileRotatingOrAttestingIsFinalToo() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            if path == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
+            return .init(status: 403, body: #"{"reason":"device_secret_revoked"}"#)
+        }
+        let store = MemoryCredentialStore()
+        do { _ = try await makeRegistrar(store: store).ensureRegistered(); XCTFail() } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .revoked)
+        }
+        XCTAssertEqual(store.deviceID, originalDeviceID)
+        XCTAssertNil(store.backoff, "not a transient failure")
+    }
+
+    func testTheNoSecretReasonIsDeviceAuthRequired() async throws {
+        RoutedURLProtocol.reset { _, _ in .init(status: 401, body: #"{"reason":"device_auth_required"}"#) }
+        let client = APIClient(baseURL: URL(string: "https://example.test")!, deviceID: originalDeviceID, session: stubbedSession())
+        do { try await client.requestDeletion(); XCTFail() } catch {
+            guard case APIError.deviceSecret(.required) = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    func testCallsRejectedTogetherShareOneRotationAndKeepTheNewSecret() async throws {
+        // The server has moved on from s1 for ordinary calls; it lets s1 rotate once, into s2.
+        let rotations = Counter()
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            let presented = request.value(forHTTPHeaderField: "X-Device-Secret")
+            if path.hasSuffix("/secret/rotate") {
+                return presented == "s1" && rotations.next() == 1
+                    ? .init(status: 200, body: #"{"secret":"s2"}"#) : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
+            }
+            return presented == "s2" ? .init(status: 200, body: "{}") : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "s1"
+        let registrar = makeRegistrar(store: store)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<6 { group.addTask { try await registrar.perform { try await $0.requestDeletion() } } }
+            try await group.waitForAll()
+        }
+
+        XCTAssertEqual(store.secret, "s2")
+        XCTAssertEqual(paths().filter { $0.hasSuffix("/secret/rotate") }.count, 1)
+        XCTAssertFalse(paths().contains("GET /devices/challenge"), "nothing needed re-earning")
+    }
+
+    func testAServerThatKeepsRefusingIsNotRotatedAgainstForEveryCall() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            (request.url?.path ?? "").hasSuffix("/secret/rotate")
+                ? .init(status: 200, body: #"{"secret":"fresh"}"#) : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "stale"
+        let registrar = makeRegistrar(store: store)
+
+        for _ in 0..<4 { do { try await registrar.perform { try await $0.requestDeletion() }; XCTFail() } catch {} }
+
+        XCTAssertEqual(paths().filter { $0.hasSuffix("/secret/rotate") }.count, 1)
+        XCTAssertNotNil(store.backoff)
+    }
+
+    func testAForeignRefusalDoesNotWipeTheSecret() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            (request.url?.path ?? "").hasSuffix("/secret/rotate")
+                ? .init(status: 403, body: "<html>Please sign in to the Wi-Fi</html>") : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "mine"
+        do { try await makeRegistrar(store: store).perform { try await $0.requestDeletion() }; XCTFail() } catch {}
+        XCTAssertEqual(store.secret, "mine")
+        XCTAssertFalse(paths().contains("GET /devices/challenge"), "no re-attestation either")
+        XCTAssertEqual(store.backoff?.failureCount, 1)
+    }
+
+    func testNothingWithCredentialsGoesOverPlainHTTP() async throws {
+        RoutedURLProtocol.reset { _, _ in .init(status: 200, body: "{}") }
+        for url in ["http://example.test", "ftp://example.test", "http://192.168.1.5:8000"] {
+            let client = APIClient(baseURL: URL(string: url)!, deviceID: originalDeviceID, deviceSecret: "s", session: stubbedSession())
+            do { try await client.requestDeletion(); XCTFail(url) } catch {
+                guard case APIError.insecureTransport = error else { return XCTFail("\(error)") }
+            }
+        }
+        XCTAssertTrue(RoutedURLProtocol.requests.isEmpty)
+        #if DEBUG
+        let local = APIClient(baseURL: URL(string: "http://localhost:8000")!, deviceID: originalDeviceID, deviceSecret: "s", session: stubbedSession())
+        try await local.requestDeletion()
+        let loopback = APIClient(baseURL: URL(string: "http://127.0.0.1:8000")!, deviceID: originalDeviceID, deviceSecret: "s", session: stubbedSession())
+        try await loopback.requestDeletion()
+        XCTAssertEqual(RoutedURLProtocol.requests.count, 2)
+        #endif
+    }
+
+    func testRedirectsOnlyStayOnTheSameHost() {
+        let origin = URL(string: "https://api.example.test/devices/x")
+        func request(_ url: String) -> URLRequest { URLRequest(url: URL(string: url)!) }
+        XCTAssertNotNil(CredentialRedirectGuard.allowedRedirect(request("https://api.example.test/elsewhere"), from: origin))
+        XCTAssertNil(CredentialRedirectGuard.allowedRedirect(request("https://evil.test/x"), from: origin))
+        XCTAssertNil(CredentialRedirectGuard.allowedRedirect(request("http://api.example.test/x"), from: origin))
+        XCTAssertNil(CredentialRedirectGuard.allowedRedirect(request("https://api.example.test:8443/x"), from: origin))
+        XCTAssertNil(CredentialRedirectGuard.allowedRedirect(request("https://api.example.test/x"), from: nil))
     }
 
     func testInvalidSecretRotatesWithTheCurrentOneAndRetriesOnce() async throws {
