@@ -276,13 +276,14 @@ struct TeamView: View {
                 }
             }
         }
-        if let name = teamNameToReport {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu("More", systemImage: "ellipsis.circle") {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu("More", systemImage: "ellipsis.circle") {
+                if let name = teamNameToReport {
                     Button("Report Team Name…", systemImage: "flag") {
                         reportDraft = ReportDraft(target: .teamName(name), teamCode: code, subject: name)
                     }
                 }
+                Link(destination: LegalLinks.support) { Label("Contact Support", systemImage: "questionmark.circle") }
             }
         }
         ToolbarItem(placement: .topBarTrailing) {

@@ -2,14 +2,25 @@ import XCTest
 @testable import MatchTrackerKit
 
 final class AgeGateTests: XCTestCase {
-    func testBirthYearThirteenYearsAgoCountsAsThirteen() {
-        XCTAssertTrue(AgeGate.isThirteenOrOver(birthYear: 2013, currentYear: 2026))
-        XCTAssertTrue(AgeGate.isThirteenOrOver(birthYear: 1990, currentYear: 2026))
+    private func isThirteenOrOver(_ month: Int, _ year: Int, now: (month: Int, year: Int) = (6, 2026)) -> Bool {
+        AgeGate.isThirteenOrOver(birthMonth: month, birthYear: year, currentMonth: now.month, currentYear: now.year)
+    }
+
+    func testMoreThanThirteenYearsAgoCounts() {
+        XCTAssertTrue(isThirteenOrOver(12, 2012))
+        XCTAssertTrue(isThirteenOrOver(1, 1990))
+    }
+
+    func testThirteenYearsAgoDependsOnTheMonth() {
+        XCTAssertTrue(isThirteenOrOver(1, 2013))
+        XCTAssertTrue(isThirteenOrOver(6, 2013))
+        XCTAssertFalse(isThirteenOrOver(7, 2013))
+        XCTAssertFalse(isThirteenOrOver(12, 2013))
     }
 
     func testYoungerThanThirteenIsBlocked() {
-        XCTAssertFalse(AgeGate.isThirteenOrOver(birthYear: 2014, currentYear: 2026))
-        XCTAssertFalse(AgeGate.isThirteenOrOver(birthYear: 2026, currentYear: 2026))
+        XCTAssertFalse(isThirteenOrOver(1, 2014))
+        XCTAssertFalse(isThirteenOrOver(12, 2026))
     }
 
     func testBirthYearsRunFromThisYearBackAHundred() {

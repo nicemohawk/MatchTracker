@@ -164,6 +164,9 @@ struct ReportSheet: View {
                     Button("Try Again") { send() }
                 }
             }
+            Section {
+                Link("Contact Support", destination: LegalLinks.support)
+            }
         }
         .disabled(phase == .sending)
     }

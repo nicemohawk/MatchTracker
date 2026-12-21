@@ -1,10 +1,12 @@
 // OnboardingView.swift
 // MatchTracker
 //
-// First run: a birth year check (skipped once answered), what you get, the one permission it needs,
-// and your first match. Shown once, gated by `@AppStorage("hasOnboarded")`.
+// First run: a birth month and year question (skipped once answered), what you get, the one
+// permission it needs, your first match, and one or two optional questions. Shown once, gated by
+// `@AppStorage("hasOnboarded")`.
 
 import SwiftUI
+import StoreKit
 import MatchTrackerKit
 
 struct OnboardingView: View {
@@ -15,10 +17,12 @@ struct OnboardingView: View {
     @Environment(BacklogImporter.self) private var importer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Step: Int { case age, payoff, health, firstMatch }
+    private enum Step: Int { case age, payoff, health, firstMatch, watchQuestion, acquisition }
     @State private var step = SettingsStore.shared.isThirteenOrOver == nil ? Step.age : Step.payoff
     /// Held only while the question is on screen. Never saved: only the answer to "13 or over?" is.
+    @State private var birthMonth: Int?
     @State private var birthYear: Int?
+    @State private var isBetaBuild = false
     @State private var isRequestingHealth = false
     @State private var isImporting = false
     @State private var importFailed = false
@@ -29,10 +33,12 @@ struct OnboardingView: View {
             ScrollView {
                 Group {
                     switch step {
-                    case .age: AgeQuestionPage(birthYear: $birthYear)
+                    case .age: AgeQuestionPage(birthMonth: $birthMonth, birthYear: $birthYear)
                     case .payoff: PayoffPage()
                     case .health: HealthPage()
                     case .firstMatch: FirstMatchPage(isImporting: isImporting)
+                    case .watchQuestion: WatchAllowedQuestionPage(answer: answerWatchAllowed)
+                    case .acquisition: AcquisitionQuestionPage(answer: answerAcquisition)
                     }
                 }
                 .padding(.horizontal, 24)
@@ -60,6 +66,7 @@ struct OnboardingView: View {
         .background(Theme.background.ignoresSafeArea())
         .tint(Theme.turf)
         .sensoryFeedback(.selection, trigger: step)
+        .task { isBetaBuild = await BetaBuild.isTestFlight() }
         .sensoryFeedback(.success, trigger: importer.summary) { _, summary in summary?.cancelled == false }
         .alert("Couldn’t Import", isPresented: $importFailed) {
             Button("Try Again", action: importHistory)
@@ -77,7 +84,7 @@ struct OnboardingView: View {
             case .age:
                 Button("Continue", action: answerAge)
                     .buttonStyle(.primaryAction)
-                    .disabled(birthYear == nil)
+                    .disabled(birthMonth == nil || birthYear == nil)
             case .payoff:
                 Button("Continue") { advance(to: .health) }
                     .buttonStyle(.primaryAction)
@@ -87,6 +94,12 @@ struct OnboardingView: View {
                     .disabled(isRequestingHealth)
             case .firstMatch:
                 firstMatchActions
+            case .watchQuestion:
+                Button("Skip") { advance(to: .acquisition) }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            case .acquisition:
+                Button("Skip", action: finish)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
     }
@@ -94,21 +107,22 @@ struct OnboardingView: View {
     @ViewBuilder
     private var firstMatchActions: some View {
         if importer.summary != nil || importer.pendingCount == 0 {
-            Button("Done", action: finish).buttonStyle(.primaryAction)
+            Button("Done", action: finishMatchPage).buttonStyle(.primaryAction)
         } else if isImporting {
-            Button("Continue While Importing", action: finish).buttonStyle(.primaryAction)
+            Button("Continue While Importing", action: finishMatchPage).buttonStyle(.primaryAction)
         } else {
             Button(importer.pendingCount == 1 ? "Import 1 Match" : "Import \(importer.pendingCount) Matches",
                    action: importHistory)
                 .buttonStyle(.primaryAction)
-            Button("Not Now", action: finish)
+            Button("Not Now", action: finishMatchPage)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 
     private func answerAge() {
-        guard let birthYear else { return }
-        settings.answerAge(birthYear: birthYear)
+        guard let birthMonth, let birthYear else { return }
+        settings.answerAge(birthMonth: birthMonth, birthYear: birthYear)
+        self.birthMonth = nil
         self.birthYear = nil
         if settings.isThirteenOrOver == true { advance(to: .payoff) }
     }
@@ -138,6 +152,26 @@ struct OnboardingView: View {
         }
     }
 
+    /// The two questions come after the match page; the first is for beta builds only.
+    private func finishMatchPage() {
+        advance(to: isBetaBuild ? .watchQuestion : .acquisition)
+    }
+
+    // Only for people 13 and over, who are the only ones analytics runs for.
+    private func answerWatchAllowed(_ answer: WatchAllowedAnswer) {
+        if settings.isThirteenOrOver == true {
+            AnalyticsCenter.shared.record(.watchAllowedAnswered(answer: answer.rawValue))
+        }
+        advance(to: .acquisition)
+    }
+
+    private func answerAcquisition(_ source: AcquisitionSource) {
+        if settings.isThirteenOrOver == true {
+            AnalyticsCenter.shared.record(.acquisitionAnswered(source: source.rawValue))
+        }
+        finish()
+    }
+
     private func finish() {
         hasOnboarded = true
         AnalyticsCenter.shared.record(.onboardingCompleted)
@@ -148,9 +182,10 @@ struct OnboardingView: View {
 
 // MARK: - 0. Age
 
-/// Asks for a birth year, once, to check the player is 13 or over. The year is used for that check
-/// and then dropped.
+/// Asks for a birth month and year, once, and says nothing about why beyond setting things up. The
+/// answer is used for the over-or-under check and then dropped.
 struct AgeQuestionPage: View {
+    @Binding var birthMonth: Int?
     @Binding var birthYear: Int?
 
     private let years = AgeGate.birthYears(currentYear: Calendar.current.component(.year, from: Date()))
@@ -161,12 +196,20 @@ struct AgeQuestionPage: View {
                 .font(.system(size: 64))
                 .foregroundStyle(Theme.turf)
                 .accessibilityHidden(true)
-            OnboardingHeading(title: String(localized: "What year were you born?"),
-                              detail: String(localized: "Match Tracks is for people 13 and over, so we ask once. We keep only whether you’re 13 or over, never the year."))
-            Picker("Birth year", selection: $birthYear) {
-                Text("Choose a year").tag(Int?.none)
-                ForEach(years, id: \.self) { year in
-                    Text(String(year)).tag(Int?.some(year))
+            OnboardingHeading(title: String(localized: "When were you born?"),
+                              detail: String(localized: "Used to set up your account."))
+            HStack(spacing: 0) {
+                Picker("Month", selection: $birthMonth) {
+                    Text("Month").tag(Int?.none)
+                    ForEach(Array(Calendar.current.monthSymbols.enumerated()), id: \.offset) { index, name in
+                        Text(name).tag(Int?.some(index + 1))
+                    }
+                }
+                Picker("Year", selection: $birthYear) {
+                    Text("Year").tag(Int?.none)
+                    ForEach(years, id: \.self) { year in
+                        Text(String(year)).tag(Int?.some(year))
+                    }
                 }
             }
             .pickerStyle(.wheel)
@@ -178,21 +221,22 @@ struct AgeQuestionPage: View {
 /// For existing players, who haven't been asked yet. Can't be swiped away.
 struct AgeQuestionSheet: View {
     @EnvironmentObject private var settings: SettingsStore
+    @State private var birthMonth: Int?
     @State private var birthYear: Int?
 
     var body: some View {
         ScrollView {
-            AgeQuestionPage(birthYear: $birthYear)
+            AgeQuestionPage(birthMonth: $birthMonth, birthYear: $birthYear)
                 .padding(24)
                 .readableWidth(560)
         }
         .scrollBounceBehavior(.basedOnSize)
         .bottomActionBar {
             Button("Continue") {
-                if let birthYear { settings.answerAge(birthYear: birthYear) }
+                if let birthMonth, let birthYear { settings.answerAge(birthMonth: birthMonth, birthYear: birthYear) }
             }
             .buttonStyle(.primaryAction)
-            .disabled(birthYear == nil)
+            .disabled(birthMonth == nil || birthYear == nil)
         }
         .background(Theme.background.ignoresSafeArea())
         .tint(Theme.turf)
@@ -200,7 +244,7 @@ struct AgeQuestionSheet: View {
     }
 }
 
-/// Shown instead of the app to anyone under 13. Kind, plain and final.
+/// Shown instead of the app to anyone under 13. Plain and final; nothing is collected or sent.
 struct AgeBlockedView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -209,8 +253,8 @@ struct AgeBlockedView: View {
                 .font(.system(size: 64))
                 .foregroundStyle(Theme.turf)
                 .accessibilityHidden(true)
-            OnboardingHeading(title: String(localized: "Match Tracks is for ages 13 and up"),
-                              detail: String(localized: "We’re sorry, we can’t let you in yet. Nothing about you was saved. Thank you for being straight with us. You’re welcome back when you’re 13."))
+            OnboardingHeading(title: String(localized: "Match Tracks isn’t available for your age yet."),
+                              detail: "")
             Spacer()
             Spacer()
         }
@@ -244,7 +288,7 @@ private struct PayoffPage: View {
                 .accessibilityLabel("Example heat map. A right winger, mostly along the right side in the attacking half.")
                 .frame(maxWidth: .infinity)
             OnboardingHeading(title: String(localized: "See where you played"),
-                              detail: String(localized: "Wear your Apple Watch in a match. Afterward you get your heat map, your best runs and the score."))
+                              detail: String(localized: "Records your match, score and events, with your heat map."))
             KitRow()
             Text(Self.agreement)
                 .font(.footnote)
@@ -310,7 +354,7 @@ private struct OnboardingHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.name(.title)).accessibilityAddTraits(.isHeader)
-            Text(detail).font(.title3).foregroundStyle(Theme.secondaryLabel)
+            if !detail.isEmpty { Text(detail).font(.title3).foregroundStyle(Theme.secondaryLabel) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -402,8 +446,8 @@ private struct FirstMatchPage: View {
                 Text("For your next match").font(.name(.title3)).accessibilityAddTraits(.isHeader)
                 OnboardingRow(symbol: "applewatch", title: String(localized: "Wear it snug"),
                               detail: String(localized: "Above the wrist bone, so it can read your heart rate."))
-                OnboardingRow(symbol: "shield", title: String(localized: "Cover it"),
-                              detail: String(localized: "Wear a wrist sweatband over your watch to protect other players."))
+                OnboardingRow(symbol: "shield", title: String(localized: "Check the rules"),
+                              detail: String(localized: "Watch rules vary by league. Check with your league or referee. A covering wristband is often accepted."))
                 OnboardingRow(symbol: "play", title: String(localized: "Start at kickoff"),
                               detail: String(localized: "Open Match Tracks on your watch and tap the match you’re playing. Your iPhone can stay in your bag."))
                 OnboardingRow(symbol: "soccerball", title: String(localized: "Log goals when play stops"),
@@ -447,5 +491,88 @@ private struct FirstMatchPage: View {
             OnboardingHeading(title: String(localized: "You’re ready"),
                               detail: String(localized: "No past matches turned up in Health, so your first one starts here. If you expected some, check Health in Settings."))
         }
+    }
+}
+
+// MARK: - 4. Two quick questions
+
+enum WatchAllowedAnswer: String, CaseIterable {
+    case yes, no, notSure
+
+    var title: String {
+        switch self {
+        case .yes: String(localized: "Yes")
+        case .no: String(localized: "No")
+        case .notSure: String(localized: "Not sure")
+        }
+    }
+}
+
+extension AcquisitionSource {
+    var title: String {
+        switch self {
+        case .teammateInvite: String(localized: "Teammate invite")
+        case .sharedPicture: String(localized: "Shared picture")
+        case .appStoreSearch: String(localized: "App Store search")
+        case .other: String(localized: "Other")
+        }
+    }
+}
+
+/// Beta builds only. Skippable.
+private struct WatchAllowedQuestionPage: View {
+    let answer: (WatchAllowedAnswer) -> Void
+
+    var body: some View {
+        OnboardingQuestion(title: String(localized: "Can you wear a watch in your matches?"),
+                           options: WatchAllowedAnswer.allCases, optionTitle: \.title, answer: answer)
+    }
+}
+
+private struct AcquisitionQuestionPage: View {
+    let answer: (AcquisitionSource) -> Void
+
+    var body: some View {
+        OnboardingQuestion(title: String(localized: "How did you hear about Match Tracks?"),
+                           options: AcquisitionSource.allCases, optionTitle: \.title, answer: answer)
+    }
+}
+
+/// A question with big answers, one tap each.
+private struct OnboardingQuestion<Option: Hashable>: View {
+    let title: String
+    let options: [Option]
+    let optionTitle: (Option) -> String
+    let answer: (Option) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            OnboardingHeading(title: title, detail: "")
+            VStack(spacing: 12) {
+                ForEach(options, id: \.self) { option in
+                    Button { answer(option) } label: {
+                        Text(optionTitle(option))
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 56)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle(radius: 14))
+                }
+            }
+        }
+    }
+}
+
+/// Whether this is a TestFlight (or debug) build, where the beta-only question shows.
+private enum BetaBuild {
+    static func isTestFlight() async -> Bool {
+        #if DEBUG
+        return true
+        #else
+        // TestFlight builds report the sandbox environment.
+        guard let transaction = try? await AppTransaction.shared else { return false }
+        if case .verified(let appTransaction) = transaction { return appTransaction.environment == .sandbox }
+        return false
+        #endif
     }
 }

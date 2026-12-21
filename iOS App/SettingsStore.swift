@@ -191,8 +191,8 @@ final class SettingsStore: ObservableObject {
 
     // MARK: - Age gate
 
-    /// Whether the player said they're 13 or over; nil until they've been asked. Only the answer is
-    /// kept, never the birth year it came from.
+    /// Whether the player's birth month and year make them 13 or over; nil until they've been asked.
+    /// Only the answer is kept, never the month or year it came from.
     var isThirteenOrOver: Bool? {
         get {
             #if DEBUG
@@ -209,10 +209,13 @@ final class SettingsStore: ObservableObject {
 
     var isUnderThirteen: Bool { isThirteenOrOver == false }
 
-    /// Records the answer to the birth year question, and starts analytics for anyone old enough.
-    func answerAge(birthYear: Int) {
-        let currentYear = Calendar.current.component(.year, from: Date())
-        isThirteenOrOver = AgeGate.isThirteenOrOver(birthYear: birthYear, currentYear: currentYear)
+    /// Records the answer to the birth month and year question, and starts analytics for anyone old
+    /// enough. Asked once: the answer is kept, so going back and answering again changes nothing.
+    func answerAge(birthMonth: Int, birthYear: Int) {
+        guard isThirteenOrOver == nil else { return }
+        let today = Calendar.current.dateComponents([.year, .month], from: Date())
+        isThirteenOrOver = AgeGate.isThirteenOrOver(birthMonth: birthMonth, birthYear: birthYear,
+                                                    currentMonth: today.month ?? 1, currentYear: today.year ?? birthYear)
         if isThirteenOrOver == true {
             AnalyticsCenter.shared = TelemetryDeckAnalytics.configuredAnalytics()
         }
