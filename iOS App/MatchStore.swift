@@ -325,12 +325,15 @@ final class MatchStore: ObservableObject {
         let fromWatch = matches.filter { $0.record != nil && $0.record?.startedOnPhone != true }
         let arrived = fromWatch.filter { !knownRecordIDs.contains($0.id) }
         guard !arrived.isEmpty else { return }
-        AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
         let isFirstLook = AppGroup.defaults.stringArray(forKey: "knownRecordIDs") == nil
+        // Somebody updating with a history isn't recording their first match.
+        let yesterday = Date().addingTimeInterval(-86_400)
+        let isFirstEver = !isFirstLook || arrived.allSatisfy { $0.startDate > yesterday }
+        AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: AppGroup.defaults,
+                                   analytics: isFirstEver ? AnalyticsCenter.shared : NoAnalytics())
         knownRecordIDs.formUnion(arrived.map(\.id))
         AppGroup.defaults.set(knownRecordIDs.map(\.uuidString), forKey: "knownRecordIDs")
         // On the update that added this, everything but the last day's was already announced.
-        let yesterday = Date().addingTimeInterval(-86_400)
         onNewMatches?(isFirstLook ? arrived.filter { $0.startDate > yesterday } : arrived)
     }
 
