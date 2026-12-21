@@ -37,9 +37,4 @@ final class EntitlementsTests: XCTestCase {
             XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: false), .open)
         }
     }
-
-    func testLocalCoverageSaysNo() async {
-        let covered = await LocalPayerOnlyTeamCoverage().teamHasTeamPlan(teamCode: "K7QM2P")
-        XCTAssertFalse(covered)
-    }
 }

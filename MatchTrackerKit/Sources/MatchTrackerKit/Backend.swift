@@ -344,11 +344,46 @@ public struct APIClient: Sendable {
     // MARK: - V2 team & live endpoints
 
     /// Put this device on a team (`POST /devices/{id}/teams`, V2 §6): what lets it read the team
-    /// and upload to it. Idempotent.
-    /// Throws `APIError.teamNotFound` when the server has no team with that code.
-    public func joinTeam(code: String) async throws {
-        try await postJSON(path: "/devices/\(deviceID.uuidString)/teams", body: TeamPost(teamCode: code),
-                           mapsTeamNotFound: true)
+    /// and upload to it. Idempotent. A team that approves new players answers `202`: the device is
+    /// `.pending` until the captain decides.
+    /// Throws `APIError.teamNotFound` when the server has no team with that code, and
+    /// `APIError.joinDeclinedRecently` when the captain turned this device away within the week.
+    @discardableResult
+    public func joinTeam(code: String) async throws -> JoinOutcome {
+        let (_, status) = try await sendJSON(method: "POST", path: "/devices/\(deviceID.uuidString)/teams",
+                                             body: TeamPost(teamCode: code), mapsTeamNotFound: true, keepsReason: false)
+        return status == 202 ? .pending : .joined
+    }
+
+    /// This device's teams, including the ones it is still waiting to join
+    /// (`GET /devices/{id}/teams`).
+    public func deviceTeams() async throws -> [DeviceTeam] {
+        let data = try await get(path: "/devices/\(deviceID.uuidString)/teams")
+        return try Self.jsonDecoder().decode(DeviceTeamsEnvelope.self, from: data).teams
+    }
+
+    /// A team's name, join policy, members and whether it has Team features (`GET /teams/{code}`).
+    /// Members only: someone still waiting to be let in gets `403`.
+    public func team(code: String) async throws -> TeamInfo {
+        let data = try await get(path: "/teams/\(code)")
+        return try Self.jsonDecoder().decode(TeamInfo.self, from: data)
+    }
+
+    /// Who is waiting to join, for the captain (`GET /teams/{code}/requests`).
+    public func joinRequests(code: String) async throws -> [JoinRequest] {
+        let data = try await get(path: "/teams/\(code)/requests")
+        return try Self.jsonDecoder().decode(JoinRequestsEnvelope.self, from: data).requests
+    }
+
+    /// Let someone in, or turn them away (`POST /teams/{code}/requests/{memberID}`), captain only.
+    /// A declined device can't ask again for a week.
+    public func decide(joinRequest memberID: String, teamCode: String, accept: Bool) async throws {
+        _ = try await sendJSON(method: "POST", path: "/teams/\(teamCode)/requests/\(memberID)", body: DecisionPost(accept: accept))
+    }
+
+    /// Whether new players need the captain's say-so (`PUT /teams/{code}/join-policy`), captain only.
+    public func setJoinPolicy(_ policy: JoinPolicy, teamCode: String) async throws {
+        _ = try await sendJSON(method: "PUT", path: "/teams/\(teamCode)/join-policy", body: JoinPolicyPost(joinPolicy: policy))
     }
 
     /// Start a team (`POST /teams`). The server picks the code. `idempotencyKey` is made once per
@@ -400,9 +435,34 @@ public struct APIClient: Sendable {
         try await delete(path: "/devices/\(deviceID.uuidString)/teams/\(code)")
     }
 
-    /// Show the server a StoreKit 2 signed transaction (`POST /devices/{id}/receipt`, V2 §7).
-    public func postReceipt(jws: String) async throws {
-        try await postJSON(path: "/devices/\(deviceID.uuidString)/receipt", body: ReceiptPost(jws: jws))
+    /// Show the server a StoreKit 2 signed transaction (`POST /devices/{id}/receipt`). The server reads
+    /// the `originalTransactionId` from the signed transaction itself, so `jws` is the whole body.
+    /// Answers with what this device now holds.
+    @discardableResult
+    public func postReceipt(jws: String) async throws -> ServerEntitlements {
+        let (data, _) = try await sendJSON(method: "POST", path: "/devices/\(deviceID.uuidString)/receipt", body: ReceiptPost(jws: jws))
+        return try Self.jsonDecoder().decode(ServerEntitlements.self, from: data)
+    }
+
+    /// What this device holds: Plus, and each Team subscription it pays for with the team it covers
+    /// (`GET /devices/{id}/entitlements`).
+    public func entitlements() async throws -> ServerEntitlements {
+        let data = try await get(path: "/devices/\(deviceID.uuidString)/entitlements")
+        return try Self.jsonDecoder().decode(ServerEntitlements.self, from: data)
+    }
+
+    /// Put a Team subscription on a team the payer captains
+    /// (`PUT /devices/{id}/entitlements/{originalTransactionID}/team`), or move it there.
+    /// Refusals arrive as `APIError.rejected` with a `TeamAttachProblem` reason.
+    public func attachTeamSubscription(originalTransactionID: String, teamCode: String) async throws -> ServerEntitlements {
+        let (data, _) = try await sendJSON(method: "PUT", path: "/devices/\(deviceID.uuidString)/entitlements/\(originalTransactionID)/team",
+                                           body: TeamPost(teamCode: teamCode))
+        return try Self.jsonDecoder().decode(ServerEntitlements.self, from: data)
+    }
+
+    /// Take a Team subscription off its team (`DELETE /devices/{id}/entitlements/{originalTransactionID}/team`).
+    public func detachTeamSubscription(originalTransactionID: String) async throws {
+        try await delete(path: "/devices/\(deviceID.uuidString)/entitlements/\(originalTransactionID)/team", keepsReason: true)
     }
 
     /// Team chat for a match (`GET /matches/{uuid}/comments`), oldest-first.
@@ -498,6 +558,13 @@ public struct APIClient: Sendable {
         enum CodingKeys: String, CodingKey { case teamCode = "team_code" }
     }
     private struct ReceiptPost: Encodable { var jws: String }
+    private struct DecisionPost: Encodable { var accept: Bool }
+    private struct JoinPolicyPost: Encodable {
+        var joinPolicy: JoinPolicy
+        enum CodingKeys: String, CodingKey { case joinPolicy = "join_policy" }
+    }
+    private struct DeviceTeamsEnvelope: Decodable { var teams: [DeviceTeam] }
+    private struct JoinRequestsEnvelope: Decodable { var requests: [JoinRequest] }
 
     private struct TeamCreatePost: Encodable {
         var name: String
@@ -629,21 +696,29 @@ public struct APIClient: Sendable {
         return data
     }
 
-    private func delete(path: String) async throws {
+    private func delete(path: String, keepsReason: Bool = false) async throws {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = "DELETE"
         applyHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response, data: data)
+        try Self.validate(response, data: data, keepsReason: keepsReason)
     }
 
     private func postJSON<Body: Encodable>(path: String, body: Body, mapsTeamNotFound: Bool = false) async throws {
+        _ = try await sendJSON(method: "POST", path: path, body: body, mapsTeamNotFound: mapsTeamNotFound, keepsReason: false)
+    }
+
+    /// A request with a JSON body. Answers with the body and the status. Anything but a 2xx throws.
+    /// `keepsReason` keeps the server's `reason` (`APIError.rejected`) for the calls whose refusals the app explains.
+    private func sendJSON<Body: Encodable>(method: String, path: String, body: Body, mapsTeamNotFound: Bool = false,
+                                           keepsReason: Bool = true) async throws -> (Data, Int) {
         var request = URLRequest(url: makeURL(path))
-        request.httpMethod = "POST"
+        request.httpMethod = method
         applyHeaders(to: &request)
         request.httpBody = try Self.jsonEncoder().encode(body)
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response, data: data, mapsTeamNotFound: mapsTeamNotFound)
+        try Self.validate(response, data: data, mapsTeamNotFound: mapsTeamNotFound, keepsReason: keepsReason)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 200)
     }
 
     private static func jsonEncoder() -> JSONEncoder {
@@ -685,7 +760,8 @@ public struct APIClient: Sendable {
         return formatter
     }()
 
-    private static func validate(_ response: URLResponse, data: Data = Data(), mapsTeamNotFound: Bool = false) throws {
+    private static func validate(_ response: URLResponse, data: Data = Data(), mapsTeamNotFound: Bool = false,
+                                 keepsReason: Bool = false) throws {
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
             let reason = Self.reason(in: data)
@@ -696,8 +772,22 @@ public struct APIClient: Sendable {
             if mapsTeamNotFound, http.statusCode == 404, reason == "team_not_found" {
                 throw APIError.teamNotFound
             }
+            if http.statusCode == 402, reason == "team_subscription_required" {
+                throw APIError.teamSubscriptionRequired
+            }
+            if http.statusCode == 429, reason == "join_declined_recently" {
+                throw APIError.joinDeclinedRecently(retryAfter: retryAfter(in: data))
+            }
+            if keepsReason {
+                throw APIError.rejected(status: http.statusCode, reason: reason)
+            }
             throw APIError.httpStatus(http.statusCode)
         }
+    }
+
+    /// How many seconds the server says to wait before asking again, if it said.
+    private static func retryAfter(in data: Data) -> TimeInterval? {
+        ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["retry_after"] as? NSNumber)?.doubleValue
     }
 
     /// The server's short machine-readable `reason` for a refusal, if it gave one.
@@ -712,8 +802,14 @@ public enum APIError: Error, Sendable {
     case teamNotFound
     /// The server doesn't accept this device's secret (or there isn't one).
     case deviceSecret(DeviceSecretProblem)
-    /// Only from the device registration routes, which act on the reason.
+    /// From the device registration routes, which act on the reason, and from the subscription and join
+    /// routes, whose refusals the app explains.
     case rejected(status: Int, reason: String?)
+    /// `402 team_subscription_required`: the team doesn't have Team, so show the lock, not an error.
+    case teamSubscriptionRequired
+    /// `429 join_declined_recently`: the captain turned this device away. It can ask again after
+    /// `retryAfter` seconds (a week from the decision).
+    case joinDeclinedRecently(retryAfter: TimeInterval?)
 }
 
 /// Why the server turned a device's secret away.

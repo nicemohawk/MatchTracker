@@ -68,23 +68,151 @@ public enum PaywallPolicy {
     }
 }
 
-/// The Team plan a payer has attached to one team.
-public struct TeamSubscriptionPlan: Codable, Equatable, Sendable {
-    public var attachedTeamCode: String?
+// MARK: - What the server says
 
-    public init(attachedTeamCode: String? = nil) {
-        self.attachedTeamCode = attachedTeamCode
+/// Where a subscription stands on the server, which hears from Apple even when the app isn't open.
+public enum SubscriptionStatus: String, Codable, Sendable {
+    case active, grace, billingRetry = "billing_retry", expired, refunded, revoked
+
+    /// Whether it still buys anything. A grace period does: Apple is retrying the payment.
+    public var grantsAccess: Bool { self == .active || self == .grace }
+
+    public init(from decoder: Decoder) throws {
+        // A status this build doesn't know buys nothing.
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = SubscriptionStatus(rawValue: raw) ?? .expired
     }
 }
 
-/// SEAM: the server's answer to "does this team have Team?". Once the backend can say so, a real
-/// implementation makes every member of an attached team a Team user. Until then the answer is no,
-/// and Team features unlock for the person who pays, on their own device.
-public protocol TeamCoverage: Sendable {
-    func teamHasTeamPlan(teamCode: String) async -> Bool
+/// What the server holds for this device (`GET /devices/{id}/entitlements`, and the answer to a receipt or an attach).
+public struct ServerEntitlements: Codable, Equatable, Sendable {
+    public struct Plus: Codable, Equatable, Sendable {
+        public var productID: String
+        public var status: SubscriptionStatus
+        public var expiresAt: Date?
+
+        public init(productID: String, status: SubscriptionStatus, expiresAt: Date? = nil) {
+            self.productID = productID
+            self.status = status
+            self.expiresAt = expiresAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case productID = "product_id"
+            case status
+            case expiresAt = "expires_at"
+        }
+    }
+
+    /// One Team subscription this device pays for, and the team it covers.
+    public struct TeamSubscription: Codable, Equatable, Identifiable, Sendable {
+        public var id: String { originalTransactionID }
+        /// Apple's id for the subscription, which every attach and detach names.
+        public var originalTransactionID: String
+        public var productID: String
+        public var status: SubscriptionStatus
+        public var expiresAt: Date?
+        /// Nil until it is attached to a team.
+        public var teamCode: String?
+
+        public init(originalTransactionID: String, productID: String, status: SubscriptionStatus, expiresAt: Date? = nil, teamCode: String? = nil) {
+            self.originalTransactionID = originalTransactionID
+            self.productID = productID
+            self.status = status
+            self.expiresAt = expiresAt
+            self.teamCode = teamCode
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case originalTransactionID = "original_transaction_id"
+            case productID = "product_id"
+            case status
+            case expiresAt = "expires_at"
+            case teamCode = "team_code"
+        }
+    }
+
+    public var plus: Plus?
+    public var teamSubscriptions: [TeamSubscription]
+
+    public init(plus: Plus? = nil, teamSubscriptions: [TeamSubscription] = []) {
+        self.plus = plus
+        self.teamSubscriptions = teamSubscriptions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case plus
+        case teamSubscriptions = "team_subscriptions"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        plus = try container.decodeIfPresent(Plus.self, forKey: .plus)
+        // Older servers answer with only the `team` summary, which says nothing about which team.
+        teamSubscriptions = try container.decodeIfPresent([TeamSubscription].self, forKey: .teamSubscriptions) ?? []
+    }
+
+    public var hasPlus: Bool { plus?.status.grantsAccess ?? false }
+
+    /// The Team subscriptions that are paid up.
+    public var activeTeamSubscriptions: [TeamSubscription] { teamSubscriptions.filter { $0.status.grantsAccess } }
+
+    /// The best this device pays for.
+    public var tier: EntitlementTier {
+        if !activeTeamSubscriptions.isEmpty { return .team }
+        return hasPlus ? .plus : .free
+    }
+
+    /// Paid-up Team subscriptions that don't cover a team yet.
+    public var unattachedTeamSubscriptions: [TeamSubscription] { activeTeamSubscriptions.filter { $0.teamCode == nil } }
 }
 
-public struct LocalPayerOnlyTeamCoverage: TeamCoverage {
-    public init() {}
-    public func teamHasTeamPlan(teamCode: String) async -> Bool { false }
+/// Why the server wouldn't put a Team subscription on a team.
+public enum TeamAttachProblem: String, Sendable {
+    /// Somebody else pays for it.
+    case notPayer = "not_payer"
+    /// The payer isn't the captain of that team.
+    case notTeamCaptain = "not_team_captain"
+    /// Lapsed, refunded or revoked.
+    case entitlementInactive = "entitlement_inactive"
+    /// Another subscription already covers that team.
+    case teamAlreadyCovered = "team_already_covered"
+
+    public init?(_ error: Error) {
+        guard case APIError.rejected(_, let reason?) = error, let problem = TeamAttachProblem(rawValue: reason) else { return nil }
+        self = problem
+    }
+}
+
+/// Whether a team has Team features, and until when.
+public struct TeamFeatures: Codable, Equatable, Sendable {
+    public var isActive: Bool
+    public var until: Date?
+
+    public init(isActive: Bool, until: Date? = nil) {
+        self.isActive = isActive
+        self.until = until
+    }
+}
+
+/// The server's answer to "does this team have Team?". Every member of a team that somebody's Team
+/// subscription covers gets Team features, whoever pays.
+public protocol TeamCoverage: Sendable {
+    /// Throws when the server can't be asked, so a lost signal never takes Team away.
+    func teamFeatures(teamCode: String) async throws -> TeamFeatures
+}
+
+/// Asks the server (`GET /teams/{code}`). A server that doesn't gate yet doesn't say, and then
+/// nobody is locked out.
+public struct ServerTeamCoverage: TeamCoverage {
+    private let performer: any APIPerforming
+
+    public init(performer: any APIPerforming) {
+        self.performer = performer
+    }
+
+    public func teamFeatures(teamCode: String) async throws -> TeamFeatures {
+        let info = try await performer.perform { try await $0.team(code: teamCode) }
+        return TeamFeatures(isActive: info.teamFeatures ?? true, until: info.teamFeaturesUntil)
+    }
 }
