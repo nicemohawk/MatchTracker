@@ -28,6 +28,9 @@ enum TeamService {
             return try await run { try await $0.formation(code: code) }
         } catch APIError.httpStatus(404) {
             return nil
+        } catch APIError.teamSubscriptionRequired {
+            teamIsLocked(code)
+            return nil
         }
     }
 
@@ -51,6 +54,9 @@ enum TeamService {
             return try await run { try await $0.liveTeam(code: code) }
         } catch APIError.httpStatus(404) {
             return []
+        } catch APIError.teamSubscriptionRequired {
+            teamIsLocked(code)
+            return []
         }
     }
 
@@ -62,7 +68,18 @@ enum TeamService {
             return try await run { try await $0.teamEvents(code: code, sinceHours: sinceHours) }
         } catch APIError.httpStatus(404) {
             return []
+        } catch APIError.teamSubscriptionRequired {
+            teamIsLocked(code)
+            return []
         }
+    }
+
+    /// Hears that a team's Team features are off, so its screens show the lock rather than an error.
+    @MainActor static var onTeamLocked: ((String) -> Void)?
+
+    /// The server answered `402 team_subscription_required` for this team.
+    static func teamIsLocked(_ code: String) {
+        onTeamLocked?(code)
     }
 
     // MARK: Starting and joining
@@ -81,22 +98,90 @@ enum TeamService {
     static var usesNoNetwork: Bool { TeamStub.current != nil || TeamDebugGallery.screen != nil }
     #endif
 
-    /// Makes a team on the server, which picks its code. `idempotencyKey` stays the same across
-    /// retries of one attempt.
+    /// Makes a team on the server, which picks its code, and joins it. `idempotencyKey` stays the same
+    /// across retries of one attempt. The first to join is the captain, and a team asks its captain
+    /// about everyone after, so the maker joins before anybody has the code.
     static func create(name: String, idempotencyKey: UUID) async throws -> TeamCreated {
         #if DEBUG
         if usesNoNetwork { return TeamCreated(code: TeamInvite.newCode(), name: name) }
         #endif
-        return try await run { try await $0.createTeam(name: name, idempotencyKey: idempotencyKey) }
+        let created = try await run { try await $0.createTeam(name: name, idempotencyKey: idempotencyKey) }
+        // If this doesn't get through, the next catch-up with the server does it.
+        _ = try? await run { try await $0.joinTeam(code: created.code) }
+        return created
     }
 
-    /// Asks the server to put this device on a team. Throws `APIError.teamNotFound` for a code
-    /// nobody has made.
-    static func join(code: String) async throws {
+    /// Asks the server to put this device on a team. A team that approves new players answers `.pending`.
+    /// Throws `APIError.teamNotFound` for a code nobody has made, and `APIError.joinDeclinedRecently`
+    /// when the captain turned this device away within the week.
+    static func join(code: String) async throws -> JoinOutcome {
+        #if DEBUG
+        if usesNoNetwork { return .joined }
+        #endif
+        return try await run { try await $0.joinTeam(code: code) }
+    }
+
+    /// What the server says about a team this device is on: its name, who captains it, and whether it has Team.
+    static func teamInfo(code: String) async throws -> TeamInfo {
+        #if DEBUG
+        if usesNoNetwork { return TeamInfo(name: nil, joinPolicy: .approval, teamFeatures: true) }
+        #endif
+        return try await run { try await $0.team(code: code) }
+    }
+
+    // MARK: Captain's approval
+
+    /// Who is waiting to join `code`. Only its captain may ask.
+    static func joinRequests(code: String) async throws -> [JoinRequest] {
+        #if DEBUG
+        if usesNoNetwork { return [] }
+        #endif
+        return try await run { try await $0.joinRequests(code: code) }
+    }
+
+    static func decide(_ request: JoinRequest, teamCode: String, accept: Bool) async throws {
         #if DEBUG
         if usesNoNetwork { return }
         #endif
-        try await run { try await $0.joinTeam(code: code) }
+        let memberID = request.memberID
+        try await run { try await $0.decide(joinRequest: memberID, teamCode: teamCode, accept: accept) }
+    }
+
+    static func setJoinPolicy(_ policy: JoinPolicy, teamCode: String) async throws {
+        #if DEBUG
+        if usesNoNetwork { return }
+        #endif
+        try await run { try await $0.setJoinPolicy(policy, teamCode: teamCode) }
+    }
+
+    /// Finds out whether the captain has let this device in yet, for each team it is waiting to join.
+    static func refreshWaitingTeams() async {
+        #if DEBUG
+        if usesNoNetwork { return }
+        #endif
+        let settings = SettingsStore.shared
+        let waiting = settings.teamMemberships.filter(\.isPending).map(\.code)
+        guard !waiting.isEmpty, DeviceRegistration.registrar.canRegister,
+              let listed = try? await run({ try await $0.deviceTeams() }) else { return }
+        for code in waiting {
+            if let row = listed.first(where: { $0.teamCode.caseInsensitiveCompare(code) == .orderedSame }) {
+                if row.status == .active { settings.letIn(code) }
+                continue
+            }
+            // No longer listed: it was decided, or it expired. Asking again is how to tell which.
+            do {
+                switch try await run({ try await $0.joinTeam(code: code) }) {
+                case .joined: settings.letIn(code)
+                case .pending: break
+                }
+            } catch APIError.joinDeclinedRecently {
+                settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join."))
+            } catch APIError.teamNotFound {
+                settings.turnedAway(code, because: String(localized: "That team isn't taking requests any more."))
+            } catch {
+                MatchLog.error("Checking a request to join a team failed: \(error.localizedDescription)", category: "team")
+            }
+        }
     }
 
     static func annotate(_ event: TeamEvent, note: String) async throws {
@@ -139,13 +224,20 @@ enum TeamService {
             } catch { continue }
             settings.leftTeams.removeAll { $0 == code }
         }
-        for code in settings.teamMemberships.map(\.code) where !settings.confirmedTeams.contains(code) {
+        // A team that has yet to say yes is asked about in `refreshWaitingTeams`, not asked again here.
+        for code in settings.teamMemberships.filter({ !$0.isPending }).map(\.code) where !settings.confirmedTeams.contains(code) {
             do {
-                try await run { try await $0.joinTeam(code: code) }
+                let outcome = try await run { try await $0.joinTeam(code: code) }
                 // Left while this was on its way? Then leaving is what stands.
-                if settings.teamMemberships.contains(where: { $0.code == code }) { settings.confirmedTeams.append(code) }
+                guard settings.teamMemberships.contains(where: { $0.code == code }) else { continue }
+                switch outcome {
+                case .joined: settings.confirmedTeams.append(code)
+                case .pending: settings.waitForCaptain(code)
+                }
             } catch APIError.teamNotFound {
                 await remakeIfStartedHere(code)
+            } catch APIError.joinDeclinedRecently {
+                settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join."))
             } catch {
                 MatchLog.error("Joining a team on the server failed: \(error.localizedDescription)", category: "team")
             }
@@ -177,7 +269,7 @@ enum TeamService {
             settings.confirmedTeams.removeAll { $0 == code }
             settings.pendingTeamCodeChange = outcome.change
             AppGroup.defaults.removeObject(forKey: keyName)
-            try? await run { try await $0.joinTeam(code: created.code) }
+            _ = try? await run { try await $0.joinTeam(code: created.code) }
             if settings.teamMemberships.contains(where: { $0.code == created.code }) { settings.confirmedTeams.append(created.code) }
         } catch APIError.httpStatus(409) {
             // The team an earlier try made is gone: the next try is a new attempt.
@@ -187,11 +279,23 @@ enum TeamService {
         }
     }
 
-    static func sendReceipt(_ jws: String) async {
-        #if DEBUG
-        if TeamStub.current != nil { return }
-        #endif
-        try? await run { try await $0.postReceipt(jws: jws) }
+    // MARK: Subscriptions
+
+    /// Shows the server a signed transaction. It answers with everything this device now holds.
+    static func sendReceipt(_ jws: String) async throws -> ServerEntitlements {
+        try await run { try await $0.postReceipt(jws: jws) }
+    }
+
+    static func entitlements() async throws -> ServerEntitlements {
+        try await run { try await $0.entitlements() }
+    }
+
+    static func attach(originalTransactionID: String, to teamCode: String) async throws -> ServerEntitlements {
+        try await run { try await $0.attachTeamSubscription(originalTransactionID: originalTransactionID, teamCode: teamCode) }
+    }
+
+    static func detach(originalTransactionID: String) async throws {
+        try await run { try await $0.detachTeamSubscription(originalTransactionID: originalTransactionID) }
     }
 
     // MARK: Client
@@ -212,10 +316,23 @@ enum TeamService {
             return String(localized: "Team features are still setting up on this device. Try again in a moment.")
         case APIError.teamNotFound:
             return String(localized: "No team has that code. Check it with whoever sent it.")
+        case APIError.joinDeclinedRecently:
+            return String(localized: "That team's captain didn't accept your last request. You can ask again in a week.")
         case APIError.httpStatus(401), APIError.httpStatus(403):
             return String(localized: "This team isn't sharing with you. You may have been taken off it, or the code may be wrong.")
         default:
             return String(localized: "The team service isn't answering. Your own matches are safe.")
+        }
+    }
+
+    /// Why Team couldn't go on a team, for a person.
+    static func explainAttach(_ error: Error) -> String {
+        switch TeamAttachProblem(error) {
+        case .notPayer: String(localized: "That Team subscription is paid for from another device. Open Match Tracks there to choose its team.")
+        case .notTeamCaptain: String(localized: "Only a team's captain can put Team on it.")
+        case .entitlementInactive: String(localized: "That Team subscription has ended. Renew it, then try again.")
+        case .teamAlreadyCovered: String(localized: "That team already has Team from another subscription.")
+        case nil: explain(error)
         }
     }
 
@@ -227,7 +344,9 @@ enum TeamService {
 
     static func explainNote(_ error: Error) -> String {
         switch error {
-        case APIError.httpStatus(402), APIError.httpStatus(403):
+        case APIError.teamSubscriptionRequired, APIError.httpStatus(402):
+            return String(localized: "This team doesn't have Team, so it can't take notes.")
+        case APIError.httpStatus(403):
             return String(localized: "Match Tracks couldn't confirm your subscription yet. Try again in a minute.")
         default: return explain(error)
         }

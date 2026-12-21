@@ -100,21 +100,28 @@ struct TeamJoinSheet: View {
         isJoining = true
         Task {
             defer { isJoining = false }
+            var status = MembershipStatus.active
             do {
-                try await TeamService.join(code: joining.code)
-                AnalyticsCenter.shared.record(.memberJoined)
+                switch try await TeamService.join(code: joining.code) {
+                case .joined: AnalyticsCenter.shared.record(.memberJoined)
+                // Counted when the captain says yes.
+                case .pending: status = .pending
+                }
             } catch APIError.teamNotFound {
                 problem = TeamService.explain(APIError.teamNotFound)
+                return
+            } catch APIError.joinDeclinedRecently {
+                problem = TeamService.explain(APIError.joinDeclinedRecently(retryAfter: nil))
                 return
             } catch {
                 // Offline, or the server is busy: joining works anyway, and the server hears later.
             }
-            finishJoining(joining)
+            finishJoining(joining, status: status)
         }
     }
 
-    private func finishJoining(_ joining: TeamInvite) {
-        environment.joinTeam(joining, as: trimmedPlayerName)
+    private func finishJoining(_ joining: TeamInvite, status: MembershipStatus) {
+        environment.joinTeam(joining, as: trimmedPlayerName, status: status)
         if wearsTeamColor, let kit = joining.kit.flatMap(KitColors.init), kit.id != settings.kitID { settings.wear(kit) }
         dismiss()
         settings.dressEverything()
@@ -421,6 +428,9 @@ struct TeamManageSheet: View {
     @State private var filledCaptainName = ""
     @State private var leaving: TeamMembership?
     @State private var page: Page?
+    /// What the server says about this team, for the captain's settings. Nil until it has said.
+    @State private var info: TeamInfo?
+    @State private var joinPolicyProblem: String?
 
     private enum Page: String, Identifiable {
         case join, create
@@ -433,6 +443,8 @@ struct TeamManageSheet: View {
                 teamSection
                 TeamPlayerNameSection(name: $playerName)
                 rolesSection
+                if info?.isCaptain == true { joinPolicySection }
+                TeamSubscriptionSection(teamCode: code)
                 sharingSection
                 teamsSection
                 Section {
@@ -450,6 +462,10 @@ struct TeamManageSheet: View {
                 }
             }
             .onAppear(perform: fill)
+            .task(id: code) {
+                info = nil
+                if !code.isEmpty { info = try? await TeamService.teamInfo(code: code) }
+            }
             .onChange(of: settings.viewedTeam) {
                 save()
                 fill()
@@ -509,6 +525,37 @@ struct TeamManageSheet: View {
         }
     }
 
+    /// Only the captain sees this; the server refuses anybody else.
+    private var joinPolicySection: some View {
+        Section {
+            Picker("New players", selection: Binding(
+                get: { info?.joinPolicy ?? .open },
+                set: setJoinPolicy)) {
+                Text("Ask me first").tag(JoinPolicy.approval)
+                Text("Anyone with the code").tag(JoinPolicy.open)
+            }
+        } footer: {
+            if let joinPolicyProblem {
+                Text(joinPolicyProblem).foregroundStyle(.red)
+            } else {
+                Text("Ask me first: each new player waits on your Team tab until you let them in. Anyone with the code: they join as soon as they use it.")
+            }
+        }
+    }
+
+    private func setJoinPolicy(_ policy: JoinPolicy) {
+        let teamCode = code
+        joinPolicyProblem = nil
+        Task {
+            do {
+                try await TeamService.setJoinPolicy(policy, teamCode: teamCode)
+                if teamCode == code { info?.joinPolicy = policy }
+            } catch {
+                joinPolicyProblem = TeamService.explain(error)
+            }
+        }
+    }
+
     private var sharingSection: some View {
         Section {
             Picker("Share new matches with", selection: Binding(
@@ -517,7 +564,7 @@ struct TeamManageSheet: View {
                     settings.teamCode = $0
                     environment.settingsChanged()
                 })) {
-                ForEach(settings.teamMemberships) { Text(title($0)).tag($0.code) }
+                ForEach(settings.teamMemberships.filter { !$0.isPending }) { Text(title($0)).tag($0.code) }
                 Text("Nobody").tag("")
             }
         } footer: {
@@ -543,7 +590,9 @@ struct TeamManageSheet: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(title(membership))
-                    if membership.name == nil {
+                    if membership.isPending {
+                        Text("Waiting for the captain").font(.footnote).foregroundStyle(.secondary)
+                    } else if membership.name == nil {
                         Text("Code \(membership.code)").font(.footnote).foregroundStyle(.secondary)
                     }
                 }

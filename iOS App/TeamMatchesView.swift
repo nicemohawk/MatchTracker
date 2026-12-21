@@ -31,7 +31,8 @@ struct TeamMatchesView: View {
             switch pane {
             case .live: TeamLivePane(model: model).gated(.liveMatch, teamCode: teamCode)
             case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode)
-            case .events: TeamEventsPane(model: model)
+            // The server keeps the team's events for teams that have Team.
+            case .events: TeamEventsPane(model: model).gated(.momentNotes, teamCode: teamCode)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -353,7 +354,6 @@ private struct TeamEventsPane: View {
 
     @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var matches: MatchStore
-    @State private var isShowingPlan = false
     @State private var labeling: TeamEvent?
     @State private var draft = ""
     @State private var player: String?
@@ -393,13 +393,6 @@ private struct TeamEventsPane: View {
                             }
                         }
                     }
-                    if isNotesLocked {
-                        Section {
-                            Button("Add Notes with Match Tracks Team") { isShowingPlan = true }
-                        } footer: {
-                            Text("Reading the team's moments and notes is free. Writing notes is a paid extra.")
-                        }
-                    }
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -419,7 +412,6 @@ private struct TeamEventsPane: View {
                 }
             }
             .refreshable { await model.loadHistory() }
-            .paywall(isPresented: $isShowingPlan, tier: .team)
             .alert("Note", isPresented: Binding(get: { labeling != nil }, set: { if !$0 { labeling = nil } }),
                    presenting: labeling) { event in
                 TextField("Great finish", text: $draft)

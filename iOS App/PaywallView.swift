@@ -67,6 +67,7 @@ struct PaywallView: View {
         }
         .subscriptionStoreControlStyle(.prominentPicker)
         .subscriptionStoreButtonLabel(.multiline)
+        .inAppPurchaseOptions { _ in entitlements.purchaseOptions() }
         .storeButton(.visible, for: .restorePurchases)
         .storeButton(.hidden, for: .cancellation)
         .modifier(LegalPolicies())
@@ -131,7 +132,7 @@ private struct Pitch: View {
 
     private var subtitle: String {
         tier == .team
-            ? String(localized: "One subscription covers one team.")
+            ? String(localized: "One subscription covers one team, for everyone on it.")
             : String(localized: "Start with 7 days free. Cancel any time.")
     }
 

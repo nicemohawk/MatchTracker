@@ -36,6 +36,7 @@ struct MatchTrackerApp: App {
                 .environmentObject(environment.uploads)
                 .environment(environment.liveMatches)
                 .environment(environment.entitlements)
+                .environment(environment.joinApprovals)
                 .environment(environment.seeder)
                 .environment(environment.backlogImporter)
                 .teamCodeChangeNotice()
@@ -91,6 +92,7 @@ final class AppEnvironment: ObservableObject {
     let connectivity: ConnectivityManager
     let liveMatches = LiveMatchStore()
     let entitlements = EntitlementStore()
+    let joinApprovals = JoinApprovals()
     let seeder: NearbyFieldSeeder
     let backlogImporter: BacklogImporter
 
@@ -137,6 +139,7 @@ final class AppEnvironment: ObservableObject {
             LiveActivityController.shared.show(liveMatches.state)
             uploads.relayLive(update)
         }
+        joinApprovals.onTeamInfo = { [weak entitlements] info, code in entitlements?.record(info, for: code) }
         AppEnvironment.current = self
     }
 
@@ -167,6 +170,9 @@ final class AppEnvironment: ObservableObject {
     func reconcile() async {
         await matches.refresh()
         await uploads.flushQueue()
+        // A captain's newest requests, and whether this player's own has been answered.
+        await TeamService.refreshWaitingTeams()
+        await joinApprovals.refresh(learningCaptaincy: true)
     }
 
     /// Re-push settings-derived context to the watch (team/player changes).
@@ -177,6 +183,8 @@ final class AppEnvironment: ObservableObject {
 
 struct RootTabView: View {
     @Environment(LiveMatchStore.self) private var liveMatches
+    @Environment(JoinApprovals.self) private var joinApprovals
+    @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var settings: SettingsStore
     @State private var selectedTab = AppTab.summary
     @State private var showingLive = false
@@ -203,6 +211,12 @@ struct RootTabView: View {
             .fullScreenCover(isPresented: .init(get: { hasOnboarded && settings.isUnderThirteen }, set: { _ in })) {
                 AgeBlockedView().background(Theme.background.ignoresSafeArea())
             }
+            .sheet(item: Bindable(entitlements).teamChoice) { TeamChoiceSheet(choice: $0) }
+            .alert("Team", isPresented: .init(get: { entitlements.attachMessage != nil }, set: { if !$0 { entitlements.attachMessage = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(entitlements.attachMessage ?? "")
+            }
             .fullScreenCover(isPresented: .init(get: { !hasOnboarded },
                                                 set: { if $0 { hasOnboarded = false } })) {
                 OnboardingView()
@@ -217,6 +231,7 @@ struct RootTabView: View {
                 Tab("Summary", systemImage: "soccerball", value: AppTab.summary) { HomeView(openedMatch: $openedMatch) }
                 Tab("Matches", systemImage: "list.bullet", value: AppTab.matches) { MatchesView() }
                 Tab("Team", systemImage: "person.3.fill", value: AppTab.team) { TeamView() }
+                    .badge(joinApprovals.waitingCount)
                 Tab(value: AppTab.search, role: .search) { MatchesView(isSearchTab: true) }
             }
             .modifier(LiveAccessoryPresenter(isLive: liveMatches.isLive, showingLive: $showingLive))
@@ -225,6 +240,7 @@ struct RootTabView: View {
                 HomeView(openedMatch: $openedMatch).tabItem { Label("Summary", systemImage: "soccerball") }.tag(AppTab.summary)
                 MatchesView().tabItem { Label("Matches", systemImage: "list.bullet") }.tag(AppTab.matches)
                 TeamView().tabItem { Label("Team", systemImage: "person.3.fill") }.tag(AppTab.team)
+                    .badge(joinApprovals.waitingCount)
             }
         }
     }

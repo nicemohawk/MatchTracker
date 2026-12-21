@@ -117,18 +117,27 @@ final class UploadService: ObservableObject {
         // every live update.
         guard breaker.allowsRequest() else { return }
         guard let client,
-              let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode else { return }
+              let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode,
+              settings.team(teamCode)?.isPending != true,
+              liveRelayPausedUntil[teamCode].map({ $0 < Date() }) ?? true else { return }
         Task {
             do {
                 let matchUUID = update.matchID ?? deviceScopedLiveMatchID
                 try await client.perform { try await $0.postLive(update, matchUUID: matchUUID, teamCode: teamCode) }
                 breaker.recordSuccess()
+            } catch APIError.teamSubscriptionRequired {
+                // The team doesn't have Team, so nobody there can watch. Ask again in a while, not every tick.
+                liveRelayPausedUntil[teamCode] = Date().addingTimeInterval(300)
+                TeamService.teamIsLocked(teamCode)
             } catch {
                 breaker.recordFailure(transportLevel: CircuitBreaker.isTransportFailure(error))
                 MatchLog.error("Live relay failed: \(error.localizedDescription)", category: "live")
             }
         }
     }
+
+    /// Teams the server said have no Team, so there's no point telling them about a live match yet.
+    private var liveRelayPausedUntil: [String: Date] = [:]
 
     /// The live endpoint keys rows by device; a stable per-session UUID groups this match's
     /// updates until the finished record replaces it.
@@ -221,7 +230,8 @@ final class UploadService: ObservableObject {
     private func teamCode(for summary: MatchSummary) -> String? {
         let code = TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode,
                                     chosenAt: settings.teamChosenAt, start: summary.startDate)
-        guard let team = settings.teamMemberships.first(where: { $0.code == code }),
+        // Nothing goes to a team that hasn't let this player in.
+        guard let team = settings.teamMemberships.first(where: { $0.code == code && !$0.isPending }),
               summary.startDate >= team.joinedAt ?? .distantPast else { return nil }
         return team.code
     }

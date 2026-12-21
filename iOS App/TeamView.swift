@@ -14,6 +14,8 @@ enum TeamDestination: Hashable {
 /// split view, so every page gets the detail column rather than a split view pushed inside a stack.
 struct TeamView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(JoinApprovals.self) private var approvals
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
 
@@ -38,6 +40,8 @@ struct TeamView: View {
                     }
                     .navigationTitle("Team")
                 }
+            } else if let waiting = settings.team(code), waiting.isPending {
+                PendingTeamView(membership: waiting)
             } else if horizontalSizeClass == .regular {
                 splitView
             } else {
@@ -47,11 +51,24 @@ struct TeamView: View {
                 }
             }
         }
-        .task(id: code) { await team.load(code: code) }
-        .task(id: LiveWatch(code: code, isActive: scenePhase == .active)) {
+        .task(id: LoadKey(code: code, isPending: isPending)) {
+            // A team that hasn't let this player in shows nothing, so there's nothing to read from it.
+            guard !isPending else { return await TeamService.refreshWaitingTeams() }
+            async let coverage: Void = entitlements.refreshTeamCoverage(teamCode: code)
+            await team.load(code: code)
+            await approvals.refresh(learningCaptaincy: true)
+            await coverage
+        }
+        .task(id: LiveWatch(code: code, isActive: scenePhase == .active, isPending: isPending)) {
             while scenePhase == .active, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
-                if !Task.isCancelled { await team.refreshPlaying() }
+                guard !Task.isCancelled else { return }
+                if isPending {
+                    await TeamService.refreshWaitingTeams()
+                } else {
+                    await team.refreshPlaying()
+                    await approvals.refresh(learningCaptaincy: false)
+                }
             }
         }
         .onChange(of: code) {
@@ -59,7 +76,12 @@ struct TeamView: View {
             selection = .leaderboard
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await team.load(code: code) } }
+            if phase == .active, !isPending { Task { await team.load(code: code) } }
+        }
+        .alert("About your request", isPresented: Binding(get: { settings.joinNotice != nil }, set: { if !$0 { settings.joinNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(settings.joinNotice ?? "")
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
@@ -71,12 +93,19 @@ struct TeamView: View {
         .sheet(item: $reportDraft) { ReportSheet(draft: $0) }
     }
 
+    private struct LoadKey: Equatable {
+        let code: String
+        let isPending: Bool
+    }
+
     private struct LiveWatch: Equatable {
         let code: String
         let isActive: Bool
+        let isPending: Bool
     }
 
     private var code: String { settings.viewedTeam }
+    private var isPending: Bool { settings.team(code)?.isPending ?? false }
     private var teamName: String { settings.teamName(code, sharedName: team.season?.teamName) ?? String(localized: "Your team") }
     private var isCoach: Bool { settings.team(code)?.isCoach ?? false }
 
@@ -128,6 +157,7 @@ struct TeamView: View {
     private var home: some View {
         List {
             Group {
+                JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 teamSections(showsSquadLink: true)
                 Section {
                     ForEach(Self.pages, id: \.destination) { page in
@@ -149,6 +179,7 @@ struct TeamView: View {
     private var splitView: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 Section {
                     Label("Leaderboard", systemImage: "list.number").tag(TeamDestination.leaderboard)
                     ForEach(Self.pages, id: \.destination) { page in
@@ -345,6 +376,8 @@ final class TeamModel {
         }
         if storedSeason == nil { phase = .loading }
         await TeamService.tellServerAboutTeams()
+        // That may have found the team wants the captain's say-so first.
+        guard SettingsStore.shared.team(newCode)?.isPending != true else { return }
         Task { await safety.sync() }
         do {
             async let seasonStats = TeamService.stats(code: newCode, since: Self.seasonStart)
@@ -471,19 +504,49 @@ extension SettingsStore {
     }
 
     /// Adds a team and shows it. New matches go to the first team joined until the player says otherwise.
-    func enterTeam(_ invite: TeamInvite) {
+    /// A team that is still `pending` gets nothing shared with it, and isn't offered new matches.
+    func enterTeam(_ invite: TeamInvite, status: MembershipStatus = .active) {
         var memberships = teamMemberships
-        let isFirst = memberships.isEmpty
+        let isFirst = !memberships.contains { !$0.isPending }
         if let index = memberships.firstIndex(where: { $0.code == invite.code }) {
             memberships[index].name = invite.name ?? memberships[index].name
             memberships[index].captainName = invite.captain ?? memberships[index].captainName
+            memberships[index].status = status
         } else {
-            memberships.append(TeamMembership(code: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date()))
+            memberships.append(TeamMembership(code: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date(), status: status))
         }
         teamMemberships = memberships
-        if isFirst { teamCode = invite.code }
+        if isFirst, status == .active { teamCode = invite.code }
         leftTeams.removeAll { $0 == invite.code }
         viewedTeam = invite.code
+    }
+
+    /// The captain has let this player in: the team shows, and matches from now on can go to it.
+    func letIn(_ code: String) {
+        guard team(code)?.isPending == true else { return }
+        updateTeam(code) {
+            $0.status = .active
+            $0.joinedAt = Date()
+        }
+        if teamCode.isEmpty { teamCode = code }
+        if !confirmedTeams.contains(code) { confirmedTeams.append(code) }
+        AnalyticsCenter.shared.record(.memberJoined)
+    }
+
+    /// The server turned out to want the captain's say-so: nothing is shared until they give it.
+    func waitForCaptain(_ code: String) {
+        updateTeam(code) { $0.status = .pending }
+        confirmedTeams.removeAll { $0 == code }
+        if teamCode == code { teamCode = teamMemberships.first { !$0.isPending && $0.code != code }?.code ?? "" }
+    }
+
+    /// The captain said no, or the team is gone: forget the request, and say why once.
+    func turnedAway(_ code: String, because notice: String) {
+        let name = teamName(code, sharedName: nil)
+        teamMemberships = teamMemberships.filter { $0.code != code }
+        confirmedTeams.removeAll { $0 == code }
+        TeamCache.remove(code)
+        joinNotice = name.map { "\($0): \(notice)" } ?? notice
     }
 
     /// The teams this player captains follow their new name.
@@ -509,9 +572,9 @@ extension AppEnvironment {
         Task { await TeamService.tellServerAboutTeams() }
     }
 
-    func joinTeam(_ invite: TeamInvite, as playerName: String) {
+    func joinTeam(_ invite: TeamInvite, as playerName: String, status: MembershipStatus = .active) {
         settings.rename(player: playerName)
-        settings.enterTeam(invite)
+        settings.enterTeam(invite, status: status)
         settingsChanged()
         Task { await TeamService.tellServerAboutTeams() }
     }
