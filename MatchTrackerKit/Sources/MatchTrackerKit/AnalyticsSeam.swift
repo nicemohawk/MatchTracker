@@ -16,6 +16,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case memberJoined
     case teamPaywallViewed
     case teamPurchased
+    /// A crash or hang report from the system, reduced to coarse fields. `kind` is "crash" or "hang";
+    /// `exceptionType` is the crash's exception or signal, "none" for a hang; `hangDurationBucket` is
+    /// from `hangDurationBucket(seconds:)`, "none" for a crash. No call stacks.
+    case diagnosticReceived(kind: String, appVersion: String, osVersion: String,
+                            exceptionType: String, hangDurationBucket: String)
 
     /// The event without its details, stable enough to key "only once" flags.
     public var name: String {
@@ -31,6 +36,30 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memberJoined: "memberJoined"
         case .teamPaywallViewed: "teamPaywallViewed"
         case .teamPurchased: "teamPurchased"
+        case .diagnosticReceived: "diagnosticReceived"
+        }
+    }
+
+    /// The small, fixed set of details that go with the event. Never anything free-form.
+    public var parameters: [String: String] {
+        switch self {
+        case .matchShared(let format):
+            ["format": format]
+        case .diagnosticReceived(let kind, let appVersion, let osVersion, let exceptionType, let hangDurationBucket):
+            ["kind": kind, "appVersion": appVersion, "osVersion": osVersion,
+             "exceptionType": exceptionType, "hangDurationBucket": hangDurationBucket]
+        default:
+            [:]
+        }
+    }
+
+    /// Coarse bucket for how long the app was unresponsive, so exact timings never leave the device.
+    public static func hangDurationBucket(seconds: Double) -> String {
+        switch seconds {
+        case ..<2: "under2s"
+        case ..<5: "2to5s"
+        case ..<10: "5to10s"
+        default: "over10s"
         }
     }
 }

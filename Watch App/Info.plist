@@ -7,13 +7,13 @@
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>com.nicemohawk.MatchTracker</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>MatchTracker reads your heart rate and workout data during a match.</string>
+	<string>Match Tracks reads your heart rate and workout data during a match.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>MatchTracker saves your match as a workout in Health.</string>
+	<string>Match Tracks saves your match as a workout in Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>MatchTracker uses your location to record your route on the pitch.</string>
+	<string>Match Tracks uses your location to record your route on the pitch.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>MatchTracker uses your location during a match to record your route on the pitch.</string>
+	<string>Match Tracks uses your location during a match to record your route on the pitch.</string>
 	<!-- BOTH keys are required, for different frameworks. WKBackgroundModes/workout-processing
 	     lets HKWorkoutSession start on a physical watch (sim doesn't enforce it). CoreLocation
 	     separately checks UIBackgroundModes/location before allowsBackgroundLocationUpdates —
