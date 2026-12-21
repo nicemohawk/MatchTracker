@@ -325,6 +325,7 @@ final class MatchStore: ObservableObject {
         let fromWatch = matches.filter { $0.record != nil && $0.record?.startedOnPhone != true }
         let arrived = fromWatch.filter { !knownRecordIDs.contains($0.id) }
         guard !arrived.isEmpty else { return }
+        AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
         let isFirstLook = AppGroup.defaults.stringArray(forKey: "knownRecordIDs") == nil
         knownRecordIDs.formUnion(arrived.map(\.id))
         AppGroup.defaults.set(knownRecordIDs.map(\.uuidString), forKey: "knownRecordIDs")

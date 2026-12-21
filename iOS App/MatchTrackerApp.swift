@@ -12,6 +12,8 @@ struct MatchTrackerApp: App {
 
     init() {
         Self.registerBackgroundRefresh()
+        DiagnosticsCollector.shared.start()
+        AnalyticsCenter.shared = NoAnalytics()
         LiveActivityController.shared.observeMirroredMatches()
         MatchReminders.shared.start()
         BarType.apply()
