@@ -17,11 +17,21 @@ struct TeamJoinSheet: View {
     @State private var pasted = ""
     @State private var playerName = ""
     @State private var wearsTeamColor = true
+    @State private var isJoining = false
+    @State private var problem: String?
 
     private var joining: TeamInvite? { invite ?? TeamInvite(pasted: pasted) }
     private var trimmedPlayerName: String { playerName.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
+        if TeamService.isAvailable {
+            joinForm
+        } else {
+            TeamsUnavailableView()
+        }
+    }
+
+    private var joinForm: some View {
         NavigationStack {
             Form {
                 Section {
@@ -62,6 +72,9 @@ struct TeamJoinSheet: View {
                         Text("You can change it any time in Settings.")
                     }
                 }
+                if let problem {
+                    Section { Text(problem).foregroundStyle(.red) }
+                }
                 TeamPlayerNameSection(name: $playerName)
                 TeamSharingSection()
             }
@@ -70,7 +83,11 @@ struct TeamJoinSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Join", action: join).disabled(joining == nil || trimmedPlayerName.isEmpty)
+                    if isJoining {
+                        ProgressView().accessibilityLabel("Joining")
+                    } else {
+                        Button("Join", action: join).disabled(joining == nil || trimmedPlayerName.isEmpty)
+                    }
                 }
             }
             .onAppear { playerName = settings.playerName }
@@ -79,6 +96,23 @@ struct TeamJoinSheet: View {
 
     private func join() {
         guard let joining else { return }
+        problem = nil
+        isJoining = true
+        Task {
+            defer { isJoining = false }
+            do {
+                try await TeamService.join(code: joining.code)
+            } catch APIError.teamNotFound {
+                problem = TeamService.explain(APIError.teamNotFound)
+                return
+            } catch {
+                // Offline, or the server is busy: joining works anyway, and the server hears later.
+            }
+            finishJoining(joining)
+        }
+    }
+
+    private func finishJoining(_ joining: TeamInvite) {
         environment.joinTeam(joining, as: trimmedPlayerName)
         if wearsTeamColor, let kit = joining.kit.flatMap(KitColors.init), kit.id != settings.kitID { settings.wear(kit) }
         dismiss()
@@ -97,6 +131,10 @@ struct TeamCreateSheet: View {
     @State private var teamName = ""
     @State private var playerName = ""
     @State private var created: TeamInvite?
+    @State private var isCreating = false
+    @State private var problem: String?
+    /// One per attempt: sent again on every retry, so a lost answer never makes two teams.
+    @State private var attemptKey = UUID()
 
     private var trimmedName: String { teamName.trimmingCharacters(in: .whitespaces) }
     private var trimmedPlayerName: String { playerName.trimmingCharacters(in: .whitespaces) }
@@ -105,8 +143,10 @@ struct TeamCreateSheet: View {
         NavigationStack {
             if let created {
                 TeamReadyView(invite: created) { dismiss() }
-            } else {
+            } else if TeamService.isAvailable {
                 form
+            } else {
+                TeamsUnavailableContent { dismiss() }
             }
         }
         .onDisappear { settings.dressEverything() }
@@ -127,24 +167,48 @@ struct TeamCreateSheet: View {
             } footer: {
                 Text("The invite offers it to teammates too.")
             }
+            if let problem {
+                Section {
+                    Text(problem).foregroundStyle(.red)
+                    Button("Try Again", action: create)
+                }
+            }
             TeamPlayerNameSection(name: $playerName)
             TeamSharingSection()
         }
+        .onChange(of: teamName) { attemptKey = UUID() }
         .navigationTitle("Start a Team")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Start", action: create).disabled(trimmedName.isEmpty || trimmedPlayerName.isEmpty)
+                if isCreating {
+                    ProgressView().accessibilityLabel("Starting your team")
+                } else {
+                    Button("Start", action: create).disabled(trimmedName.isEmpty || trimmedPlayerName.isEmpty)
+                }
             }
         }
         .onAppear { playerName = settings.playerName }
     }
 
+    /// The server makes the team and picks its code; nothing exists here until it has.
     private func create() {
-        let invite = TeamInvite(code: TeamInvite.newCode(), name: trimmedName, captain: trimmedPlayerName)
-        environment.joinTeam(invite, as: trimmedPlayerName)
-        withAnimation { created = invite }
+        guard !isCreating else { return }
+        problem = nil
+        isCreating = true
+        let (name, playerName, key) = (trimmedName, trimmedPlayerName, attemptKey)
+        Task {
+            defer { isCreating = false }
+            do {
+                let made = try await TeamService.create(name: name, idempotencyKey: key)
+                let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName)
+                environment.joinTeam(invite, as: playerName)
+                withAnimation { created = invite }
+            } catch {
+                problem = TeamService.explain(error)
+            }
+        }
     }
 }
 
@@ -192,6 +256,34 @@ struct TeamReadyView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
+        }
+    }
+}
+
+// MARK: - Unavailable
+
+/// Teams need App Attest, which the Simulator and Macs don't have. Everything else works there.
+struct TeamsUnavailableView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack { TeamsUnavailableContent { dismiss() } }
+    }
+}
+
+struct TeamsUnavailableContent: View {
+    let onCancel: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Teams aren't available on this device", systemImage: "person.3")
+        } description: {
+            Text("Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work.")
+        }
+        .canvasBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
         }
     }
 }
