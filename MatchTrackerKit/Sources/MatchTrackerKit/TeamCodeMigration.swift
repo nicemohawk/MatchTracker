@@ -1,7 +1,8 @@
 import Foundation
 
 /// A team's code after the server gave it a new one.
-public struct TeamCodeChange: Codable, Equatable, Sendable {
+public struct TeamCodeChange: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { newCode }
     public var oldCode: String
     public var newCode: String
     public var teamName: String?
