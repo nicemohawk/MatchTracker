@@ -69,8 +69,9 @@ enum TeamService {
         } catch APIError.httpStatus(404) {
             return []
         } catch APIError.teamSubscriptionRequired {
+            // Events are free; a server that hasn't caught up still says 402. The caller shows no events, not a lock.
             teamIsLocked(code)
-            return []
+            throw APIError.teamSubscriptionRequired
         }
     }
 

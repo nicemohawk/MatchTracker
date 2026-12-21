@@ -221,6 +221,19 @@ final class EntitlementStore {
         }
     }
 
+    /// Whether this player captains a team, by the server's roster. Nil when the server couldn't say.
+    func captainsATeam() async -> Bool? {
+        var couldNotAsk = false
+        for membership in SettingsStore.shared.teamMemberships where !membership.isPending {
+            do {
+                if try await TeamService.teamInfo(code: membership.code).isCaptain { return true }
+            } catch {
+                couldNotAsk = true
+            }
+        }
+        return couldNotAsk ? nil : false
+    }
+
     /// Teams this player is captain of, by the server's roster, that don't already have Team.
     private func captainedTeams() async -> [TeamChoice.Team] {
         let settings = SettingsStore.shared

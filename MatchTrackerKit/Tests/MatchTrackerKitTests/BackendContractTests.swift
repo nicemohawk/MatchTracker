@@ -62,6 +62,17 @@ final class BackendContractTests: XCTestCase {
         }
     }
 
+    /// Events of a team without Team: either the old 402, or (once the backend is free) 200 with no notes or coach labels.
+    private func expectFreeEvents(of code: String, by device: Device, file: StaticString = #filePath, line: UInt = #line) async throws {
+        do {
+            let events = try await device.registrar.perform { try await $0.teamEvents(code: code) }
+            XCTAssertTrue(events.allSatisfy { ($0.note ?? "").isEmpty && ($0.coachLabel ?? "").isEmpty },
+                          "events of a team without Team carry no notes or coach labels", file: file, line: line)
+        } catch APIError.teamSubscriptionRequired {
+            // The backend hasn't made events free yet.
+        }
+    }
+
     private func exportJSON(_ device: Device) async throws -> [String: Any] {
         let data = try await device.registrar.perform { try await $0.exportData() }
         return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -118,10 +129,9 @@ final class BackendContractTests: XCTestCase {
         XCTAssertEqual(stats.players.count, 2, "both devices uploaded a match to the team")
         XCTAssertTrue(stats.players.allSatisfy { $0.memberID?.isEmpty == false }, "stats carry member_id")
         XCTAssertTrue(stats.players.allSatisfy { $0.matchesPlayed == 1 })
-        // Everyone's events are a Team feature: a team without it is told so (402), which the app shows as a lock.
-        // `testReceiptsAttachAndTeamFeatures` covers a team that has it.
-        let isLock: (Error) -> Bool = { if case APIError.teamSubscriptionRequired = $0 { return true } else { return false } }
-        await expectError("events of a team without Team", isLock) { try await first.registrar.perform { try await $0.teamEvents(code: code) } }
+        // Events are free. Until the backend catches up a team without Team may still be told 402; once it has, the
+        // events come back with notes and coach labels stripped.
+        try await expectFreeEvents(of: code, by: first)
 
         // Device 2's member id: from the roster, which every member reads for free.
         let roster = try await first.registrar.perform { try await $0.team(code: code) }
@@ -353,7 +363,7 @@ final class BackendContractTests: XCTestCase {
         XCTAssertFalse(features.isActive)
 
         await expectError("live", isLock) { try await captain.registrar.perform { try await $0.liveTeam(code: code) } }
-        await expectError("events", isLock) { try await captain.registrar.perform { try await $0.teamEvents(code: code) } }
+        try await expectFreeEvents(of: code, by: captain)
         await expectError("formation", isLock) { try await captain.registrar.perform { try await $0.formation(code: code) } }
         let update = LiveMatchUpdate(sequence: 1, timestamp: Date(), elapsed: 60, distanceMeters: 100, onPitch: true)
         await expectError("live relay", isLock) {

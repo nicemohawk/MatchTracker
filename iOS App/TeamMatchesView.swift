@@ -31,8 +31,8 @@ struct TeamMatchesView: View {
             switch pane {
             case .live: TeamLivePane(model: model).gated(.liveMatch, teamCode: teamCode)
             case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode)
-            // The server keeps the team's events for teams that have Team.
-            case .events: TeamEventsPane(model: model).gated(.momentNotes, teamCode: teamCode)
+            // Events are free; only the notes on them are Team.
+            case .events: TeamEventsPane(model: model)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -357,6 +357,7 @@ private struct TeamEventsPane: View {
     @State private var labeling: TeamEvent?
     @State private var draft = ""
     @State private var player: String?
+    @State private var showingPaywall = false
 
     var body: some View {
         switch model.historyPhase {
@@ -371,12 +372,22 @@ private struct TeamEventsPane: View {
                 Button("Try Again") { Task { await model.loadHistory() } }
                     .buttonStyle(.prominentAction)
             }
+        case .loaded where model.eventsAreUnavailable:
+            ContentUnavailableView("Match events will show here soon.", systemImage: "flag")
         case .loaded where model.keyEvents.isEmpty:
             ContentUnavailableView("No events yet", systemImage: "flag",
                                    description: Text("Goals, cards and flags the team logs on Apple Watch appear here."))
         case .loaded:
             List {
                 Group {
+                    if isNotesLocked {
+                        Section {
+                            Button { showingPaywall = true } label: {
+                                Label("Add notes to these moments with Team", systemImage: "lock.fill")
+                                    .font(.subheadline)
+                            }
+                        }
+                    }
                     ForEach(days, id: \.day) { day in
                         Section(day.day.formatted(.dateTime.weekday(.wide).month().day())) {
                             ForEach(day.events) { event in
@@ -412,6 +423,7 @@ private struct TeamEventsPane: View {
                 }
             }
             .refreshable { await model.loadHistory() }
+            .paywall(isPresented: $showingPaywall, tier: .team, teamCode: model.teamCode)
             .alert("Note", isPresented: Binding(get: { labeling != nil }, set: { if !$0 { labeling = nil } }),
                    presenting: labeling) { event in
                 TextField("Great finish", text: $draft)
@@ -484,6 +496,8 @@ final class TeamMatchesModel {
 
     private(set) var livePhase: Phase = .loading
     private(set) var historyPhase: Phase = .loading
+    /// The server still answers 402 for events of a team without Team: show a quiet line, not a lock.
+    private(set) var eventsAreUnavailable = false
     /// What the screens show: everyone below, less anyone this device has blocked.
     var players: [LivePlayerStatus] { everyonePlaying.filter { !isBlocked(name: $0.playerName, memberID: memberID(for: $0)) } }
     /// Newest first.
@@ -517,9 +531,16 @@ final class TeamMatchesModel {
 
     func loadHistory() async {
         do {
-            async let history = TeamService.events(code: teamCode, sinceHours: Self.historyHours)
             async let stats = TeamService.stats(code: teamCode, since: TeamModel.seasonStart)
-            let (newEvents, newStats) = try await (history, stats)
+            let newEvents: [TeamEvent]
+            do {
+                newEvents = try await TeamService.events(code: teamCode, sinceHours: Self.historyHours)
+                eventsAreUnavailable = false
+            } catch APIError.teamSubscriptionRequired {
+                newEvents = []
+                eventsAreUnavailable = true
+            }
+            let newStats = try await stats
             events = Dictionary(newEvents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
             everyoneInSquad = Set(newStats.players.map(\.name) + newEvents.map(\.playerName)).sorted()
             for player in newStats.players { memberIDsByName[player.name] = player.memberID ?? memberIDsByName[player.name] }

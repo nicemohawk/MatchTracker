@@ -18,6 +18,10 @@ struct PaywallView: View {
     @State private var isLoading = false
     @State private var isRestoring = false
     @State private var restoreMessage: String?
+    /// Whether this player captains a team. Team goes on a team, so without one there is nothing to sell.
+    @State private var captainsATeam: Bool?
+    @State private var hasAskedAboutCaptain = false
+    @State private var isStartingTeam = false
 
     /// The roster as last loaded for the team, 0 and 0 when it hasn't been. Every upload comes from a watch,
     /// so anyone with a match recorded has used one.
@@ -44,8 +48,11 @@ struct PaywallView: View {
         .tint(Theme.turf)
         .task {
             AnalyticsCenter.shared.record(tier == .team ? teamPaywallEvent : .paywallViewed)
+            if tier == .team { captainsATeam = await entitlements.captainsATeam() }
+            hasAskedAboutCaptain = true
             if products.isEmpty { await load() }
         }
+        .sheet(isPresented: $isStartingTeam) { TeamCreateSheet() }
         .onChange(of: entitlements.tier) { _, held in
             if held >= tier { dismiss() }
         }
@@ -59,7 +66,11 @@ struct PaywallView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !products.isEmpty {
+        if tier == .team, !hasAskedAboutCaptain {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if tier == .team, captainsATeam == false {
+            startATeam
+        } else if !products.isEmpty {
             store(products)
         } else if isLoading {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -89,6 +100,26 @@ struct PaywallView: View {
             await entitlements.refreshEntitlements()
         }
         .tint(Theme.turf)
+    }
+
+    // MARK: No team to put Team on
+
+    private var startATeam: some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                Pitch(tier: tier)
+                Text("Team goes on a team you captain. Start a team, or ask your captain.")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .readableWidth(560)
+        }
+        .bottomActionBar {
+            Button("Start a Team") { isStartingTeam = true }
+                .buttonStyle(.primaryAction)
+        }
     }
 
     // MARK: Unavailable

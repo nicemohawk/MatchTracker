@@ -32,6 +32,14 @@ final class EntitlementsTests: XCTestCase {
         XCTAssertEqual(PaywallPolicy.state(of: .formation, tier: .team, hasRecordedMatch: true), .open)
     }
 
+    func testOnlyNotesOnMomentsGuardTeamEvents() {
+        // The team timeline itself is free: nothing about reading events is in the table, and notes are Team.
+        XCTAssertEqual(GatedFeature.momentNotes.requiredTier, .team)
+        XCTAssertEqual(PaywallPolicy.state(of: .momentNotes, tier: .free, hasRecordedMatch: true), .locked)
+        XCTAssertEqual(PaywallPolicy.state(of: .momentNotes, tier: .team, hasRecordedMatch: true), .open)
+        XCTAssertEqual(GatedFeature.allCases.filter { "\($0)".lowercased().contains("event") }.count, 0)
+    }
+
     func testNoLockBeforeTheFirstMatch() {
         for feature in GatedFeature.allCases {
             XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: false), .open)
