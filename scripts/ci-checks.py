@@ -21,6 +21,8 @@ def tracked():
 
 
 files = [path for path in tracked() if path]
+# The app's own checks start once its package is in the tree; before that, master holds the 2019 app.
+modern = "MatchTrackerKit/Package.swift" in files
 
 # Property lists, privacy manifests, icon descriptions and entitlements must parse.
 for path in files:
@@ -39,13 +41,13 @@ for path in files:
             problems.append(f"{path}: not valid JSON ({error})")
 
 # Every target that ships needs a privacy manifest.
-for folder in ["iOS App", "iOS Widgets", "Watch App", "Watch Widgets"]:
+for folder in ["iOS App", "iOS Widgets", "Watch App", "Watch Widgets"] if modern else []:
     if f"{folder}/PrivacyInfo.xcprivacy" not in files:
         problems.append(f"{folder}: no PrivacyInfo.xcprivacy")
 
 # One version and one build number for everything, or App Store Connect refuses the upload.
 project = open(os.path.join(ROOT, "MatchTracker.xcodeproj/project.pbxproj")).read()
-for key in ["CURRENT_PROJECT_VERSION", "MARKETING_VERSION"]:
+for key in ["CURRENT_PROJECT_VERSION", "MARKETING_VERSION"] if modern else []:
     values = set(re.findall(rf"{key} = ([^;]+);", project))
     if len(values) > 1:
         problems.append(f"project.pbxproj: {key} differs between targets: {sorted(values)}")
@@ -65,8 +67,9 @@ for path in files:
 # Test runs signed this way crash in CloudKit before any test starts.
 for path in files:
     if path.endswith((".yml", ".sh")):
-        text = open(os.path.join(ROOT, path)).read()
-        if "CODE_SIGNING_ALLOWED=NO" in text and " test" in text:
+        # A command may run over several lines joined by backslashes; judge each whole command.
+        commands = open(os.path.join(ROOT, path)).read().replace("\\\n", " ").splitlines()
+        if any("CODE_SIGNING_ALLOWED=NO" in line and re.search(r"\btest(-without-building)?\b", line) for line in commands):
             problems.append(f"{path}: CODE_SIGNING_ALLOWED=NO on a test run")
 
 if problems:

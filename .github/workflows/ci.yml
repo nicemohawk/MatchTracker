@@ -1,32 +1,29 @@
-# Spends macOS minutes only when they can tell something: after the free Linux checks pass, when
-# app code changed, on a pull request that's ready, and stopping at the first failure. The slow
-# watch tests run nightly and on request, not on every push.
+# Spends macOS minutes only when they can tell something. The Linux checks run on every push.
+# A Mac runs the Kit tests and builds the apps only for a ready pull request into master whose app
+# code changed. The UI tests (phone smoke and watch) run only when started by hand.
 name: CI
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [master]
-  schedule:
-    - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
-      watch:
-        description: Run the watch UI tests too
+      ui_tests:
+        description: Run the phone smoke and watch UI tests
         type: boolean
         default: false
 
 # A newer push makes an older run's result worthless.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  # Kept in step with the Xcode the app is built with locally.
+  # The UI tests need named simulators, so they pin the Xcode the app is tested with locally.
   XCODE: "27.2"
   IOS_DEVICE: iPhone 17 Pro
   WATCH_DEVICE: Apple Watch Series 11 (46mm)
@@ -38,13 +35,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       app: ${{ steps.changes.outputs.app }}
-      watch: ${{ steps.changes.outputs.watch }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Lint workflows
-        uses: docker://rhysd/actionlint:1.7.7
+        uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color
       - name: Repository checks
@@ -55,75 +51,71 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # The nightly and hand-started runs test everything.
-          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "app=true" >> "$GITHUB_OUTPUT"; echo "watch=true" >> "$GITHUB_OUTPUT"; exit 0
+          # Nothing for a Mac to build until the app's package is in the tree.
+          if [ ! -f MatchTrackerKit/Package.swift ]; then echo "app=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "app=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           changed=$(git diff --name-only "$BASE" HEAD)
           printf '%s\n' "$changed"
-          # Words, pictures and the website don't need a Mac.
-          app=$(printf '%s\n' "$changed" | grep -vE '^(docs/|scripts/draw-icons\.py|.*\.md$|LICENSE)' | grep -c . || true)
-          watch=$(printf '%s\n' "$changed" | grep -cE '^(Watch App/|Watch Widgets/|MatchTracker Watch UITests/|MatchTrackerKit/Sources/)' || true)
+          # Words, CI scripts, store text and the website don't need a Mac.
+          app=$(printf '%s\n' "$changed" | grep -vE '^(docs/|\.github/|scripts/|fastlane/|.*\.md$|LICENSE)' | grep -c . || true)
           echo "app=$([ "$app" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "watch=$([ "$watch" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   apple:
-    name: Kit, build, phone smoke tests (macOS)
+    name: Kit tests and app builds (macOS)
     needs: checks
-    # Drafts are still being written; their pushes would each pay for a Mac.
-    if: needs.checks.outputs.app == 'true' && github.event.pull_request.draft != true
+    # Only pull requests into master pay for a Mac, and drafts are still being written.
+    if: >-
+      needs.checks.outputs.app == 'true' && github.event_name == 'pull_request' &&
+      github.base_ref == 'master' && github.event.pull_request.draft != true
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode
-        run: sudo xcode-select -s "/Applications/Xcode_${XCODE}.app"
+      - name: Select the newest Xcode
+        run: |
+          sudo xcode-select -s "$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
+          xcodebuild -version
       # Cheapest first: the Kit's tests take about a minute and catch most mistakes.
       - name: MatchTrackerKit tests
         working-directory: MatchTrackerKit
         run: swift test --parallel
-      - name: Cache derived data
-        uses: actions/cache@v4
-        with:
-          path: build/DerivedData
-          key: derived-${{ runner.os }}-${{ env.XCODE }}-${{ hashFiles('MatchTracker.xcodeproj/project.pbxproj', 'MatchTrackerKit/Package.swift') }}-${{ github.sha }}
-          restore-keys: derived-${{ runner.os }}-${{ env.XCODE }}-${{ hashFiles('MatchTracker.xcodeproj/project.pbxproj', 'MatchTrackerKit/Package.swift') }}-
-      # One build serves every test after it, and fails before a simulator is ever booted.
-      - name: Build for testing
+      # Plain builds, unsigned: nothing runs, so CloudKit never meets the missing signature.
+      - name: Build the phone app
         run: |
           set -o pipefail
-          xcodebuild build-for-testing -scheme MatchTracker -destination "platform=iOS Simulator,name=$IOS_DEVICE" \
+          xcodebuild build -scheme MatchTracker -destination "generic/platform=iOS Simulator" \
             -derivedDataPath build/DerivedData -skipPackagePluginValidation \
-            COMPILER_INDEX_STORE_ENABLE=NO | tail -40
-      - name: Phone smoke tests
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO | tail -40
+      - name: Build the watch app
         run: |
           set -o pipefail
-          xcodebuild test-without-building -scheme MatchTracker -destination "platform=iOS Simulator,name=$IOS_DEVICE" \
-            -derivedDataPath build/DerivedData -only-testing:"MatchTracker UITests/SmokeTests" \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
-            -resultBundlePath build/smoke.xcresult | tail -60
-      - name: Keep the results of a failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-results
-          path: build/smoke.xcresult
-          retention-days: 7
+          xcodebuild build -scheme "MatchTracker Watch App" -destination "generic/platform=watchOS Simulator" \
+            -derivedDataPath build/DerivedData -skipPackagePluginValidation \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO | tail -40
 
-  watch:
-    name: Watch UI tests (macOS)
-    needs: [checks, apple]
-    # Twenty-odd minutes of a Mac: nightly when the watch changed, or when asked for.
-    if: >-
-      (github.event_name == 'schedule' && needs.checks.outputs.watch == 'true') ||
-      (github.event_name == 'workflow_dispatch' && inputs.watch)
+  ui:
+    name: Phone smoke and watch UI tests (macOS)
+    needs: checks
+    # The better part of an hour on a Mac, so only when asked for.
+    if: github.event_name == 'workflow_dispatch' && inputs.ui_tests
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
         run: sudo xcode-select -s "/Applications/Xcode_${XCODE}.app"
+      - name: Phone smoke tests
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme MatchTracker -destination "platform=iOS Simulator,name=$IOS_DEVICE" \
+            -derivedDataPath build/DerivedData -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO \
+            -only-testing:"MatchTracker UITests/SmokeTests" \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
+            -resultBundlePath build/smoke.xcresult | tail -60
       - name: Watch saves and recovers matches
+        if: success() || failure()
         run: |
           set -o pipefail
           xcodebuild test -scheme "MatchTracker Watch App" -destination "platform=watchOS Simulator,name=$WATCH_DEVICE" \
@@ -137,6 +129,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: watch-results
-          path: build/watch.xcresult
+          name: ui-results
+          path: build/*.xcresult
           retention-days: 7
