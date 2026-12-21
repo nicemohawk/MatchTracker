@@ -102,6 +102,7 @@ struct TeamJoinSheet: View {
             defer { isJoining = false }
             do {
                 try await TeamService.join(code: joining.code)
+                AnalyticsCenter.shared.record(.memberJoined)
             } catch APIError.teamNotFound {
                 problem = TeamService.explain(APIError.teamNotFound)
                 return
@@ -142,7 +143,7 @@ struct TeamCreateSheet: View {
     var body: some View {
         NavigationStack {
             if let created {
-                TeamReadyView(invite: created) { dismiss() }
+                TeamReadyView(invite: created, sendsAtOnce: true) { dismiss() }
             } else if TeamService.isAvailable {
                 form
             } else {
@@ -157,8 +158,10 @@ struct TeamCreateSheet: View {
             Section {
                 TextField("Team name", text: $teamName)
                     .textInputAutocapitalization(.words)
+                    .submitLabel(.go)
+                    .onSubmit { if canStart { create() } }
             } footer: {
-                Text("You're the captain. You'll get an invite to send to your teammates.")
+                Text("You're the captain. The invite is ready to send as soon as the team is.")
             }
             Section {
                 NavigationLink { KitPickerView() } label: {
@@ -173,7 +176,10 @@ struct TeamCreateSheet: View {
                     Button("Try Again", action: create)
                 }
             }
-            TeamPlayerNameSection(name: $playerName)
+            // Someone who has told the app their name is asked nothing more.
+            if settings.playerName.trimmingCharacters(in: .whitespaces).isEmpty {
+                TeamPlayerNameSection(name: $playerName)
+            }
             TeamSharingSection()
         }
         .onChange(of: teamName) { attemptKey = UUID() }
@@ -185,12 +191,17 @@ struct TeamCreateSheet: View {
                 if isCreating {
                     ProgressView().accessibilityLabel("Starting your team")
                 } else {
-                    Button("Start", action: create).disabled(trimmedName.isEmpty || trimmedPlayerName.isEmpty)
+                    Button("Start", action: create).disabled(!canStart)
                 }
             }
         }
-        .onAppear { playerName = settings.playerName }
+        .onAppear {
+            playerName = settings.playerName
+            if teamName.isEmpty, !trimmedPlayerName.isEmpty { teamName = String(localized: "\(trimmedPlayerName)’s Team") }
+        }
     }
+
+    private var canStart: Bool { !trimmedName.isEmpty && !trimmedPlayerName.isEmpty }
 
     /// The server makes the team and picks its code; nothing exists here until it has.
     private func create() {
@@ -202,8 +213,10 @@ struct TeamCreateSheet: View {
             defer { isCreating = false }
             do {
                 let made = try await TeamService.create(name: name, idempotencyKey: key)
-                let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName)
+                let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName,
+                                        kit: KitColors.isChosen ? KitColors.current.id : nil)
                 environment.joinTeam(invite, as: playerName)
+                AnalyticsCenter.shared.record(.teamCreated)
                 withAnimation { created = invite }
             } catch APIError.httpStatus(409) {
                 // The team made by an earlier try is gone: this is a new attempt.
@@ -219,7 +232,11 @@ struct TeamCreateSheet: View {
 /// The invite, the moment there's a team to invite people to.
 struct TeamReadyView: View {
     let invite: TeamInvite
+    /// Opens the share sheet as soon as the invite is on screen, for the captain who just made the team.
+    var sendsAtOnce = false
     let onDone: () -> Void
+
+    @State private var isSharing = false
 
     var body: some View {
         ScrollView {
@@ -254,14 +271,36 @@ struct TeamReadyView: View {
         }
         .canvasBackground()
         .bottomActionBar {
-            ShareLink(item: invite.message) { Text("Send Invite") }
+            Button("Send Invite") { isSharing = true }
                 .buttonStyle(.primaryAction)
         }
+        .sheet(isPresented: $isSharing) {
+            InviteShareSheet(message: invite.message) { AnalyticsCenter.shared.record(.inviteSent) }
+                .presentationDetents([.medium, .large])
+        }
+        .task { if sendsAtOnce { isSharing = true } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
         }
     }
+}
+
+/// The system share sheet with a way to hear that the invite was really sent. A cancelled sheet
+/// reports `completed == false`, so `.inviteSent` is only recorded when a share went through.
+private struct InviteShareSheet: UIViewControllerRepresentable {
+    let message: String
+    let onSent: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, _ in
+            if completed { onSent() }
+        }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Unavailable
@@ -282,7 +321,7 @@ struct TeamsUnavailableContent: View {
         ContentUnavailableView {
             Label("Teams aren't available on this device", systemImage: "person.3")
         } description: {
-            Text("Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work.")
+            Text("Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work.")
         }
         .canvasBackground()
         .navigationBarTitleDisplayMode(.inline)
@@ -329,7 +368,7 @@ struct TeamPrivacyView: View {
                 } header: {
                     Text("Your team doesn't see")
                 } footer: {
-                    Text("A shared match's route, average heart rate and effort also go to the MatchTracker server, which uses the route to map fields. They aren't shown to your team.")
+                    Text("A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team.")
                 }
                 Section {
                     Text("Anyone with the team code can join and see all of this, so only send it to people you play with. For a child, initials or a nickname are enough.")
