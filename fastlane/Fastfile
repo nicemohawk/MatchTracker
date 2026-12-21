@@ -1,0 +1,172 @@
+require "fileutils"
+require "json"
+require "tmpdir"
+
+default_platform(:ios)
+
+PROJECT_PATH = "MatchTracker.xcodeproj".freeze
+SCHEME = "MatchTracker".freeze
+PROJECT_FILE = File.expand_path("../#{PROJECT_PATH}/project.pbxproj", __dir__)
+
+# Screenshot devices. `simulator` is the name of a simulator that already exists and already holds
+# demo data (see fastlane/README.md, "Screenshots"). `tests` are the DesignCapture methods to run.
+# Only a handful of tests per device: the ones that land on a screen worth showing in the store.
+IPHONE_SCREENSHOT_TESTS = %w[testWalk testRuns testIndoor testKit testSettings].freeze
+SCREENSHOT_DEVICES = [
+  {
+    folder: "iPhone 6.9",
+    simulator: "iPhone 17 Pro Max",
+    scheme: "MatchTracker",
+    test_target: "MatchTracker UITests",
+    test_class: "DesignCapture",
+    tests: IPHONE_SCREENSHOT_TESTS
+  },
+  {
+    folder: "iPad 13",
+    simulator: "iPad Pro 13-inch (M5)",
+    scheme: "MatchTracker",
+    test_target: "MatchTracker UITests",
+    test_class: "DesignCapture",
+    tests: %w[testPad]
+  },
+  {
+    folder: "Apple Watch Ultra 3",
+    simulator: "Apple Watch Ultra 3 (49mm)",
+    scheme: "MatchTracker Watch App",
+    test_target: "MatchTracker Watch UITests",
+    test_class: "WatchSmokeTests",
+    tests: %w[testCaptureMatchDesign]
+  }
+].freeze
+
+def require_upload_permission!
+  return if ENV["MT_ALLOW_UPLOAD"] == "1"
+  UI.user_error!("Refusing to talk to App Store Connect. Set MT_ALLOW_UPLOAD=1 to allow this lane.")
+end
+
+def app_store_connect_key
+  %w[MT_ASC_KEY_ID MT_ASC_ISSUER_ID MT_ASC_KEY_PATH].each do |name|
+    UI.user_error!("#{name} is not set.") if ENV[name].to_s.empty?
+  end
+  app_store_connect_api_key(
+    key_id: ENV["MT_ASC_KEY_ID"],
+    issuer_id: ENV["MT_ASC_ISSUER_ID"],
+    key_filepath: ENV["MT_ASC_KEY_PATH"],
+    in_house: false
+  )
+end
+
+# CURRENT_PROJECT_VERSION is identical in all build configurations and the project does not use
+# Apple Generic versioning, so agvtool (increment_build_number) has nothing to change. Rewrite the
+# value in place instead, which keeps the project diff to those lines.
+def write_build_number(number)
+  contents = File.read(PROJECT_FILE)
+  count = contents.scan(/CURRENT_PROJECT_VERSION = \d+;/).length
+  UI.user_error!("No CURRENT_PROJECT_VERSION found in #{PROJECT_FILE}.") if count.zero?
+  File.write(PROJECT_FILE, contents.gsub(/CURRENT_PROJECT_VERSION = \d+;/, "CURRENT_PROJECT_VERSION = #{number};"))
+  UI.success("Set CURRENT_PROJECT_VERSION to #{number} in #{count} build configurations.")
+end
+
+# Attachment names in the result bundle look like "01-summary_0_<UUID>.png".
+def stable_attachment_name(suggested_name)
+  suggested_name.sub(/_\d+_[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}(?=\.)/i, "")
+end
+
+# Copies every screenshot attachment of a test run into `destination`, named after the test's own
+# `screenshot("name")` call so repeat runs overwrite the same files.
+def export_screenshots(result_bundle_path:, destination:)
+  scratch = Dir.mktmpdir("mt-attachments")
+  sh("xcrun", "xcresulttool", "export", "attachments", "--path", result_bundle_path, "--output-path", scratch)
+  FileUtils.mkdir_p(destination)
+  manifest = JSON.parse(File.read(File.join(scratch, "manifest.json")))
+  exported = 0
+  manifest.each do |test|
+    test["attachments"].each do |attachment|
+      source = File.join(scratch, attachment["exportedFileName"])
+      next unless File.extname(source).casecmp(".png").zero?
+      FileUtils.cp(source, File.join(destination, stable_attachment_name(attachment["suggestedHumanReadableName"])))
+      exported += 1
+    end
+  end
+  UI.success("Exported #{exported} screenshots to #{destination}")
+ensure
+  FileUtils.remove_entry(scratch) if scratch && File.exist?(scratch)
+end
+
+platform :ios do
+  desc "Run the kit tests and the UI smoke tests on an iPhone 17 Pro simulator"
+  lane :test do
+    sh("cd ../MatchTrackerKit && DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} swift test")
+    # Never pass CODE_SIGNING_ALLOWED=NO here: the app crashes in CloudKit without its entitlements.
+    scan(
+      project: PROJECT_PATH,
+      scheme: SCHEME,
+      devices: ["iPhone 17 Pro"],
+      only_testing: ["MatchTracker UITests/SmokeTests"],
+      output_directory: "fastlane/test_output",
+      result_bundle: true,
+      clean: false
+    )
+  end
+
+  desc "Build for the App Store and upload to TestFlight (needs MT_ALLOW_UPLOAD=1 and an API key)"
+  lane :beta do
+    require_upload_permission!
+    api_key = app_store_connect_key
+
+    latest = latest_testflight_build_number(api_key: api_key, app_identifier: "com.nicemohawk.MatchTracker")
+    write_build_number(latest + 1)
+
+    build_app(
+      project: PROJECT_PATH,
+      scheme: SCHEME,
+      export_method: "app-store",
+      output_directory: "build",
+      clean: true
+    )
+    upload_to_testflight(
+      api_key: api_key,
+      skip_waiting_for_build_processing: true
+    )
+  end
+
+  desc "Capture App Store screenshots from the DesignCapture tests (see fastlane/README.md before running)"
+  lane :screenshots do |options|
+    locale = options[:locale] || "en-US"
+    only_folder = options[:device]
+    SCREENSHOT_DEVICES.each do |device|
+      next if only_folder && only_folder != device[:folder]
+      tests = device[:tests].map { |name| "#{device[:test_target]}/#{device[:test_class]}/#{name}" }
+      output_directory = File.expand_path("test_output/screenshots/#{device[:folder]}", __dir__)
+      scan(
+        project: PROJECT_PATH,
+        scheme: device[:scheme],
+        devices: [device[:simulator]],
+        only_testing: tests,
+        output_directory: output_directory,
+        result_bundle: true,
+        clean: false,
+        fail_build: false # a flaky late screenshot should not discard the earlier ones
+      )
+      export_screenshots(
+        result_bundle_path: File.join(output_directory, "#{device[:scheme]}.xcresult"),
+        destination: File.expand_path("screenshots/#{locale}/#{device[:folder]}", __dir__)
+      )
+    end
+  end
+
+  desc "Upload text and screenshots to App Store Connect, without a binary and without submitting (needs MT_ALLOW_UPLOAD=1)"
+  lane :metadata do
+    require_upload_permission!
+    deliver(
+      api_key: app_store_connect_key,
+      app_identifier: "com.nicemohawk.MatchTracker",
+      skip_binary_upload: true,
+      skip_screenshots: false,
+      skip_metadata: false,
+      submit_for_review: false,
+      force: true, # skips the HTML preview prompt; nothing is submitted
+      precheck_include_in_app_purchases: false
+    )
+  end
+end

@@ -33,3 +33,9 @@ playground.xcworkspace
 Packages.xcodeproj
 
 .DS_Store
+
+## fastlane
+fastlane/report.xml
+fastlane/test_output
+fastlane/screenshots/**/*.png
+vendor/bundle
