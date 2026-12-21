@@ -96,7 +96,7 @@ struct TeamView: View {
             ContentUnavailableView {
                 Label("Teams aren't available on this device", systemImage: "person.3")
             } description: {
-                Text("Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work.")
+                Text("Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work.")
             }
             .canvasBackground()
         }

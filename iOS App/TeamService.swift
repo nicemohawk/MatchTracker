@@ -228,7 +228,7 @@ enum TeamService {
     static func explainNote(_ error: Error) -> String {
         switch error {
         case APIError.httpStatus(402), APIError.httpStatus(403):
-            return String(localized: "MatchTracker couldn't confirm your subscription yet. Try again in a minute.")
+            return String(localized: "Match Tracks couldn't confirm your subscription yet. Try again in a minute.")
         default: return explain(error)
         }
     }

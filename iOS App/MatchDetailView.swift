@@ -63,7 +63,7 @@ struct MatchDetailView: View {
                 }
             }
         } message: {
-            Text("It will be removed from MatchTracker and, when possible, from Apple Health.")
+            Text("It will be removed from Match Tracks and, when possible, from Apple Health.")
         }
         .task {
             model.attach(store.detailModel(for: summary))
