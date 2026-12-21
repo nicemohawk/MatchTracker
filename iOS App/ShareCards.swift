@@ -61,7 +61,7 @@ enum InviteLink {
         guard let team else {
             return String(localized: "I track my matches with MatchTracker on my Apple Watch. Have a look:\n\(url.absoluteString)")
         }
-        return "\(team.message)\n\n" + String(localized: "New to MatchTracker? Get it here: \(url.absoluteString)")
+        return "\(team.message)\n\n" + String(localized: "New to Match Tracks? Get it here: \(url.absoluteString)")
     }
 }
 

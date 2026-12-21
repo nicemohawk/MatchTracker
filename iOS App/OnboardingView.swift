@@ -197,7 +197,7 @@ struct AgeQuestionPage: View {
                 .foregroundStyle(Theme.turf)
                 .accessibilityHidden(true)
             OnboardingHeading(title: String(localized: "When were you born?"),
-                              detail: String(localized: "Used to set up your account."))
+                              detail: String(localized: "Used to set up Match Tracks for you."))
             HStack(spacing: 0) {
                 Picker("Month", selection: $birthMonth) {
                     Text("Month").tag(Int?.none)
