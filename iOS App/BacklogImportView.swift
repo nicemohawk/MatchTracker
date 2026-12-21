@@ -96,11 +96,11 @@ struct BacklogImportView: View {
     private var coverage: String {
         let routes = importer.withRouteCount
         if routes == 0 {
-            return "None of them has a GPS route, so you’ll get time and heart rate but no heat map."
+            return String(localized: "None of them has a GPS route, so you’ll get time and heart rate but no heat map.")
         }
-        if routes == importer.pendingCount { return "All of them have a GPS route." }
-        let count = (importer.routeCountIsApproximate ? "About " : "") + routes.formatted()
-        return "\(count) with a GPS route. The rest have time and heart rate but no heat map."
+        if routes == importer.pendingCount { return String(localized: "All of them have a GPS route.") }
+        let count = (importer.routeCountIsApproximate ? String(localized: "About ") : "") + routes.formatted()
+        return String(localized: "\(count) with a GPS route. The rest have time and heart rate but no heat map.")
     }
 
     // MARK: Progress
@@ -162,7 +162,7 @@ struct BacklogImportView: View {
         guard let earliest = summary.earliest, let latest = summary.latest else { return nil }
         let first = earliest.formatted(.dateTime.month(.wide).year())
         let last = latest.formatted(.dateTime.month(.wide).year())
-        return first == last ? first : "\(first) to \(last)"
+        return first == last ? first : String(localized: "\(first) to \(last)")
     }
 
     // MARK: Action
@@ -185,9 +185,8 @@ struct BacklogImportView: View {
 
     private var importTitle: String {
         switch importer.pendingCount {
-        case 0: return includeRunsAndWalks ? "Look for Matches" : "Import"
-        case 1: return "Import 1 Match"
-        default: return "Import \(importer.pendingCount) Matches"
+        case 0: return includeRunsAndWalks ? String(localized: "Look for Matches") : String(localized: "Import")
+        default: return String(localized: "Import \(importer.pendingCount) Matches")
         }
     }
 

@@ -18,7 +18,7 @@ struct AddFieldView: View {
 
     var body: some View {
         NavigationStack {
-            FieldOutlineEditor(title: "Add Field",
+            FieldOutlineEditor(title: String(localized: "Add Field"),
                                initialCorners: detected?.coordinateRing ?? [],
                                initialRegion: detected?.mapRegion ?? initialRegion) { corners, rectangle in
                 // "New Field" is a placeholder the model replaces with the place's name.

@@ -179,7 +179,7 @@ struct MatchStage: View {
     private var spokenValue: String {
         let runs = analytics.runReport
         return [clock.time.map { minutes.spoken(for: date(at: $0)) },
-                clock.mode == .runs ? "\(runs.runs.count) runs. \(runs.headline ?? "")" : nil].compactMap { $0 }.joined(separator: ". ")
+                clock.mode == .runs ? String(localized: "\(runs.runs.count) runs. \(runs.headline ?? String())") : nil].compactMap { $0 }.joined(separator: ". ")
     }
 
     @ViewBuilder
@@ -201,13 +201,13 @@ struct MatchStage: View {
                 // Among the runs there's only one worth playing: the one picked out.
                 if clock.mode != .runs || clock.spotlight != nil {
                     Button { clock.isPlaying ? clock.pause() : play() } label: {
-                        StageSymbol(title: clock.isPlaying ? "Pause" : "Play", name: clock.isPlaying ? "pause.fill" : "play.fill")
+                        StageSymbol(title: clock.isPlaying ? String(localized: "Pause") : String(localized: "Play"), name: clock.isPlaying ? "pause.fill" : "play.fill")
                     }
                 }
                 Spacer()
                 if isTimed, clock.mode != .runs {
                     Button { clock.showWholeMatch() } label: {
-                        StageSymbol(title: "Whole Match", name: "arrow.counterclockwise")
+                        StageSymbol(title: String(localized: "Whole Match"), name: "arrow.counterclockwise")
                     }
                 }
             }

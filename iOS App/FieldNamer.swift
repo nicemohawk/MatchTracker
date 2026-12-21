@@ -19,9 +19,9 @@ enum FieldNamer {
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first
         if let area = placemark?.areasOfInterest?.first, !area.isEmpty { return area }
-        if let street = placemark?.thoroughfare, !street.isEmpty { return "\(street) Field" }
+        if let street = placemark?.thoroughfare, !street.isEmpty { return String(localized: "\(street) Field") }
         if let neighborhood = placemark?.subLocality ?? placemark?.locality, !neighborhood.isEmpty {
-            return "\(neighborhood) Field"
+            return String(localized: "\(neighborhood) Field")
         }
         return nil
     }

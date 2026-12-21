@@ -73,7 +73,7 @@ final class SidelineCameraController: NSObject, ObservableObject {
         refreshEnvironmentState()
 
         #if targetEnvironment(simulator)
-        availability = .unavailable("Camera capture isn't available in the Simulator. Run on a device to film the sideline.")
+        availability = .unavailable(String(localized: "Camera capture isn't available in the Simulator. Run on a device to film the sideline."))
         return
         #else
         sessionQueue.async { [weak self] in
@@ -149,7 +149,7 @@ final class SidelineCameraController: NSObject, ObservableObject {
               let videoInput = try? AVCaptureDeviceInput(device: camera),
               session.canAddInput(videoInput) else {
             Task { @MainActor in
-                self.availability = .unavailable("No back camera is available on this device.")
+                self.availability = .unavailable(String(localized: "No back camera is available on this device."))
             }
             return
         }
@@ -165,7 +165,7 @@ final class SidelineCameraController: NSObject, ObservableObject {
 
         guard session.canAddOutput(movieOutput) else {
             Task { @MainActor in
-                self.availability = .unavailable("This device can't record movies right now.")
+                self.availability = .unavailable(String(localized: "This device can't record movies right now."))
             }
             return
         }
@@ -287,7 +287,7 @@ extension SidelineCameraController: AVCaptureFileOutputRecordingDelegate {
             let finishedUsable = (error as NSError?)?
                 .userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool
             if let error, finishedUsable != true {
-                self.recordingError = "Recording ended early: \(error.localizedDescription)"
+                self.recordingError = String(localized: "Recording ended early: \(error.localizedDescription)")
                 try? FileManager.default.removeItem(at: outputFileURL)
                 return
             }

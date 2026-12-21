@@ -125,7 +125,7 @@ struct MatchVideoView: View {
         }
         do {
             guard let file = try await item.loadTransferable(type: SidelineVideoFile.self) else {
-                importFailure = "Photos couldn’t hand it over. If it’s in iCloud, download it first."
+                importFailure = String(localized: "Photos couldn’t hand it over. If it’s in iCloud, download it first.")
                 return
             }
             let info = await SidelineVideoImporter.inspect(file.url)

@@ -15,6 +15,14 @@ struct ShareNumber: Hashable, Sendable, Identifiable {
     var label: String
     var id: String { label }
 
+    /// Captions `ShareReplay` recognises so it can count them up while it plays.
+    enum Label {
+        static let distance = String(localized: "Distance")
+        static let topSpeed = String(localized: "Top speed")
+        static let sprint = String(localized: "Sprint")
+        static let sprints = String(localized: "Sprints")
+    }
+
     init(value: String, unit: String = "", label: String) {
         self.value = value
         self.unit = unit
@@ -51,7 +59,7 @@ struct ShareMatch: Identifiable, Sendable {
     var title: String {
         if let opponent { return "v \(opponent)" }
         guard let goalsUs, let goalsThem else { return kind }
-        return goalsUs > goalsThem ? "Won" : goalsUs < goalsThem ? "Lost" : "Drew"
+        return goalsUs > goalsThem ? String(localized: "Won") : goalsUs < goalsThem ? String(localized: "Lost") : String(localized: "Drew", comment: "Result of a match: a tie")
     }
 
     var dateText: String { date.formatted(.dateTime.month(.abbreviated).day()) }
@@ -179,14 +187,14 @@ extension ShareMatch {
 
     private static func numbers(_ digest: MatchDigest, units: UnitSystem) -> [ShareNumber] {
         var numbers: [ShareNumber] = []
-        if let distance = digest.distanceMeters { numbers.append(ShareNumber(units.distance(distance), label: "Distance")) }
-        if let speed = digest.topSpeedMetersPerSecond { numbers.append(ShareNumber(units.speed(speed), label: "Top speed")) }
+        if let distance = digest.distanceMeters { numbers.append(ShareNumber(units.distance(distance), label: ShareNumber.Label.distance)) }
+        if let speed = digest.topSpeedMetersPerSecond { numbers.append(ShareNumber(units.speed(speed), label: ShareNumber.Label.topSpeed)) }
         if let sprints = digest.sprintCount, sprints > 0 {
-            numbers.append(ShareNumber(value: "\(sprints)", label: sprints == 1 ? "Sprint" : "Sprints"))
+            numbers.append(ShareNumber(value: "\(sprints)", label: sprints == 1 ? ShareNumber.Label.sprint : ShareNumber.Label.sprints))
         }
-        if let stints = digest.stintCount, stints > 1 { numbers.append(ShareNumber(value: "\(stints)", label: "Stints")) }
+        if let stints = digest.stintCount, stints > 1 { numbers.append(ShareNumber(value: "\(stints)", label: String(localized: "Stints"))) }
         if digest.secondsOnPitch >= 60 {
-            numbers.append(ShareNumber(value: "\(Int(digest.secondsOnPitch / 60))", unit: "min", label: "Played"))
+            numbers.append(ShareNumber(value: "\(Int(digest.secondsOnPitch / 60))", unit: String(localized: "min"), label: String(localized: "Played")))
         }
         return numbers
     }

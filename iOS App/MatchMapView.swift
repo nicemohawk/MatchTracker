@@ -26,7 +26,7 @@ struct MatchMapView: View {
                 MapCompass()
                 MapScaleView()
             }
-            .navigationTitle(detail.analytics?.fieldName ?? "Map")
+            .navigationTitle(detail.analytics?.fieldName ?? String(localized: "Map"))
             .navigationBarTitleDisplayMode(.inline)
             .closeToolbar()
         }

@@ -70,7 +70,7 @@ struct MomentsChapter: View {
         let seconds = detail.playedInterval.duration - (detail.digest?.secondsOnPitch ?? detail.playedInterval.duration)
             - (detail.analytics?.halftime?.duration ?? 0)
         let minutes = Int((seconds / 60).rounded())
-        return minutes >= 3 ? "\(minutes) min on the bench" : nil
+        return minutes >= 3 ? String(localized: "\(minutes) min on the bench") : nil
     }
 
 }
@@ -133,22 +133,22 @@ private struct MomentRow: View {
 extension MatchEventKind {
     var momentTitle: String {
         switch self {
-        case .goalForUs: return "Goal"
-        case .goalMine: return "You scored"
-        case .assist: return "Your assist"
-        case .goalAgainstUs: return "They scored"
-        case .flag: return "Flagged moment"
-        case .yellowCard: return "Yellow card"
-        case .redCard: return "Red card"
-        case .foul: return "Foul"
-        case .turnover: return "Turnover"
-        case .timeout: return "Timeout"
-        case .subIn: return "Came on"
-        case .subOut: return "Came off"
-        case .periodStart: return "Half started"
-        case .periodEnd: return "Half ended"
-        case .matchStart: return "Kickoff"
-        case .matchEnd: return "Full time"
+        case .goalForUs: return String(localized: "Goal")
+        case .goalMine: return String(localized: "You scored")
+        case .assist: return String(localized: "Your assist")
+        case .goalAgainstUs: return String(localized: "They scored")
+        case .flag: return String(localized: "Flagged moment")
+        case .yellowCard: return String(localized: "Yellow card")
+        case .redCard: return String(localized: "Red card")
+        case .foul: return String(localized: "Foul")
+        case .turnover: return String(localized: "Turnover")
+        case .timeout: return String(localized: "Timeout")
+        case .subIn: return String(localized: "Came on")
+        case .subOut: return String(localized: "Came off")
+        case .periodStart: return String(localized: "Half started")
+        case .periodEnd: return String(localized: "Half ended")
+        case .matchStart: return String(localized: "Kickoff")
+        case .matchEnd: return String(localized: "Full time")
         }
     }
 
@@ -210,10 +210,10 @@ struct EffortChapter: View {
     static func word(for effort: Double?) -> String? {
         guard let effort else { return nil }
         switch effort {
-        case ..<30: return "Easy"
-        case ..<50: return "Moderate"
-        case ..<70: return "Hard"
-        default: return "All out"
+        case ..<30: return String(localized: "Easy")
+        case ..<50: return String(localized: "Moderate")
+        case ..<70: return String(localized: "Hard")
+        default: return String(localized: "All out")
         }
     }
 }
@@ -326,53 +326,53 @@ struct AllNumbersView: View {
         List {
             Group {
                 Section("Running") {
-                    if let meters = analytics.distanceMeters { row("Distance", UnitSystem.current.distance(meters)) }
+                    if let meters = analytics.distanceMeters { row(String(localized: "Distance"), UnitSystem.current.distance(meters)) }
                     if let speed = analytics.topSpeedMetersPerSecond {
-                        row("Top speed", UnitSystem.current.speed(speed), note: "Held for at least a second")
+                        row(String(localized: "Top speed"), UnitSystem.current.speed(speed), note: String(localized: "Held for at least a second"))
                     }
                     if analytics.hasRoute {
-                        row("Runs", "\(analytics.runs.runCount)", note: "Faster than \(UnitSystem.current.speed(SpeedThresholds.running).text) for two seconds")
-                        row("Sprints", "\(analytics.runs.sprintCount)", note: "Faster than \(UnitSystem.current.speed(SpeedThresholds.sprinting).text)")
+                        row(String(localized: "Runs"), "\(analytics.runs.runCount)", note: String(localized: "Faster than \(UnitSystem.current.speed(SpeedThresholds.running).text) for two seconds"))
+                        row(String(localized: "Sprints"), "\(analytics.runs.sprintCount)", note: String(localized: "Faster than \(UnitSystem.current.speed(SpeedThresholds.sprinting).text)"))
                     }
                     if let load = analytics.loadMetrics {
-                        row("Distance sprinting", UnitSystem.current.shortDistance(load.sprintDistanceMeters))
-                        row("Distance per minute", UnitSystem.current.shortDistance(load.distancePerMinuteMeters))
+                        row(String(localized: "Distance sprinting"), UnitSystem.current.shortDistance(load.sprintDistanceMeters))
+                        row(String(localized: "Distance per minute"), UnitSystem.current.shortDistance(load.distancePerMinuteMeters))
                     }
                 }
                 Section("Time") {
-                    row(analytics.hasRoute ? "On the pitch" : "Playing", MatchTrackerFormat.hoursMinutesSeconds(analytics.workrate.timeOnPitch))
-                    row("Match", MatchTrackerFormat.hoursMinutesSeconds(analytics.interval.duration))
+                    row(analytics.hasRoute ? String(localized: "On the pitch") : String(localized: "Playing"), MatchTrackerFormat.hoursMinutesSeconds(analytics.workrate.timeOnPitch))
+                    row(String(localized: "Match"), MatchTrackerFormat.hoursMinutesSeconds(analytics.interval.duration))
                     if let halftime = analytics.halftime {
-                        row("Half-time", MatchTrackerFormat.hoursMinutesSeconds(halftime.duration))
+                        row(String(localized: "Half-time"), MatchTrackerFormat.hoursMinutesSeconds(halftime.duration))
                     }
                 }
                 if let stints = analytics.stints {
                     Section("Stints") {
-                        row("Stints", "\(stints.playing.count)")
-                        row("Longest", MatchTrackerFormat.hoursMinutesSeconds(stints.longest))
-                        row("Average", MatchTrackerFormat.hoursMinutesSeconds(stints.played / Double(max(stints.playing.count, 1))))
+                        row(String(localized: "Stints"), "\(stints.playing.count)")
+                        row(String(localized: "Longest"), MatchTrackerFormat.hoursMinutesSeconds(stints.longest))
+                        row(String(localized: "Average"), MatchTrackerFormat.hoursMinutesSeconds(stints.played / Double(max(stints.playing.count, 1))))
                         if let recovery = stints.recovery {
-                            row("Recovery", "\(Int(recovery)) bpm", note: "How far your heart rate falls in the first minute off")
+                            row(String(localized: "Recovery"), String(localized: "\(Int(recovery)) bpm"), note: String(localized: "How far your heart rate falls in the first minute off"))
                         }
                     }
                 }
                 if let thirds = analytics.thirds {
                     Section("Where you played") {
                         if analytics.isDirectionConfident {
-                            row("Attacking third", percent(thirds.attacking))
-                            row("Middle third", percent(thirds.middle))
-                            row("Defensive third", percent(thirds.defensive))
+                            row(String(localized: "Attacking third"), percent(thirds.attacking))
+                            row(String(localized: "Middle third"), percent(thirds.middle))
+                            row(String(localized: "Defensive third"), percent(thirds.defensive))
                         } else {
-                            row("Middle third", percent(thirds.middle))
-                            row("Either end", percent(thirds.attacking + thirds.defensive),
-                                note: "Say which way you attacked in Edit Match to split this")
+                            row(String(localized: "Middle third"), percent(thirds.middle))
+                            row(String(localized: "Either end"), percent(thirds.attacking + thirds.defensive),
+                                note: String(localized: "Say which way you attacked in Edit Match to split this"))
                         }
                     }
                 }
                 if let average = analytics.averageHeartRate {
                     Section("Heart rate") {
-                        row("Average", "\(Int(average)) bpm")
-                        if let maximum = analytics.maximumHeartRate { row("Highest", "\(Int(maximum)) bpm") }
+                        row(String(localized: "Average"), String(localized: "\(Int(average)) bpm"))
+                        if let maximum = analytics.maximumHeartRate { row(String(localized: "Highest"), String(localized: "\(Int(maximum)) bpm")) }
                     }
                 }
                 if !analytics.metersPerMinute.isEmpty {

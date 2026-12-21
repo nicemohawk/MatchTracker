@@ -30,7 +30,7 @@ struct TeamWhosInView: View {
                         Text(plan.playing.isEmpty ? "Nobody picked yet" : "\(plan.picked(from: names).count) in")
                             .font(.name(.title3))
                             .contentTransition(.numericText())
-                        Text(matchLine ?? "For your next match").foregroundStyle(.secondary)
+                        Text(matchLine ?? String(localized: "For your next match")).foregroundStyle(.secondary)
                     }
                     .listRowSeparator(.hidden, edges: .bottom)
                     ForEach(names, id: \.self) { name in
@@ -96,13 +96,13 @@ struct TeamWhosInView: View {
     }
 
     private var matchLine: String? {
-        fixtures.next.map { "\($0.displayTitle), \($0.start.formatted(.dateTime.weekday(.abbreviated).month().day().hour().minute()))" }
+        fixtures.next.map { String(localized: "\($0.displayTitle), \($0.start.formatted(.dateTime.weekday(.abbreviated).month().day().hour().minute()))") }
     }
 
     private var shareText: String {
         let picked = plan.picked(from: names)
         return ([settings.teamName(teamCode, sharedName: sharedName), matchLine].compactMap { $0 }
-            + ["In (\(picked.count)): \(picked.formatted())"]).joined(separator: "\n")
+            + [String(localized: "In (\(picked.count)): \(picked.formatted())")]).joined(separator: "\n")
     }
 
     private func addPlayer() {

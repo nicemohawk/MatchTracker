@@ -86,18 +86,18 @@ final class MatchReminders: NSObject {
             if record.keepsScore == false || habit.keepsScore == false {
                 // Nobody's counting. Moments still mean nothing until they're named.
                 guard marked > 0 else { return nil }
-                self.init(title: marked == 1 ? "You marked a moment" : "You marked \(marked) moments", body: "Say what happened while it’s fresh.")
+                self.init(title: String(localized: "You marked \(marked) moments"), body: String(localized: "Say what happened while it’s fresh."))
                 return
             }
             if record.finalScore == nil, let logged = record.loggedScore {
                 let title = MatchResultText.title(goalsUs: logged.us, goalsThem: logged.them) ?? ""
-                self.init(title: "\(title)?", body: marked > 0 ? "Check the goals you logged and say what you marked."
-                                                              : "Check the goals you logged.")
+                self.init(title: "\(title)?", body: marked > 0 ? String(localized: "Check the goals you logged and say what you marked.")
+                                                              : String(localized: "Check the goals you logged."))
             } else if record.finalScore == nil {
-                self.init(title: "How did it end?", body: marked > 0 ? "Add the score, and say what you marked."
-                                                                    : "Add the score while it’s fresh.")
+                self.init(title: String(localized: "How did it end?"), body: marked > 0 ? String(localized: "Add the score, and say what you marked.")
+                                                                    : String(localized: "Add the score while it’s fresh."))
             } else if marked > 0 {
-                self.init(title: marked == 1 ? "You marked a moment" : "You marked \(marked) moments", body: "Say what happened while it’s fresh.")
+                self.init(title: String(localized: "You marked \(marked) moments"), body: String(localized: "Say what happened while it’s fresh."))
             } else {
                 return nil
             }

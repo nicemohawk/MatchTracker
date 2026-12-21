@@ -150,8 +150,8 @@ private struct PayoffPage: View {
                 .frame(height: pictureHeight)
                 .accessibilityLabel("Example heat map. A right winger, mostly along the right side in the attacking half.")
                 .frame(maxWidth: .infinity)
-            OnboardingHeading(title: "See where you played",
-                              detail: "Wear your Apple Watch in a match. Afterward you get your heat map, your best runs and the score.")
+            OnboardingHeading(title: String(localized: "See where you played"),
+                              detail: String(localized: "Wear your Apple Watch in a match. Afterward you get your heat map, your best runs and the score."))
             KitRow()
             Text(Self.agreement)
                 .font(.footnote)
@@ -161,9 +161,10 @@ private struct PayoffPage: View {
     }
 
     private static let agreement: AttributedString = {
-        var text = AttributedString("By continuing you agree to the Terms of Use and Privacy Policy.")
-        text.link(of: "Terms of Use", to: LegalLinks.termsOfUse, in: &text)
-        text.link(of: "Privacy Policy", to: LegalLinks.privacyPolicy, in: &text)
+        var text = AttributedString(localized: "By continuing you agree to the Terms of Use and Privacy Policy.",
+                                    comment: "The phrases that become links must match the next two strings exactly")
+        text.link(of: String(localized: "Terms of Use"), to: LegalLinks.termsOfUse, in: &text)
+        text.link(of: String(localized: "Privacy Policy"), to: LegalLinks.privacyPolicy, in: &text)
         return text
     }()
 }
@@ -258,15 +259,15 @@ private struct HealthPage: View {
                 .font(.system(size: 64))
                 .foregroundStyle(Theme.heart)
                 .accessibilityHidden(true)
-            OnboardingHeading(title: "Connect Health",
-                              detail: "Your matches are workouts in Apple Health. MatchTracker needs to see them to show them.")
+            OnboardingHeading(title: String(localized: "Connect Health"),
+                              detail: String(localized: "Your matches are workouts in Apple Health. MatchTracker needs to see them to show them."))
             VStack(alignment: .leading, spacing: 20) {
-                OnboardingRow(symbol: "eye", title: "Reads your soccer",
-                              detail: "Workouts, routes, distance, energy and heart rate.")
-                OnboardingRow(symbol: "square.and.arrow.down", title: "Saves your matches",
-                              detail: "So the ones you record count in Health and Fitness.")
-                OnboardingRow(symbol: "switch.2", title: "Tap Turn On All",
-                              detail: "On the next screen. Anything left off goes missing from your matches.")
+                OnboardingRow(symbol: "eye", title: String(localized: "Reads your soccer"),
+                              detail: String(localized: "Workouts, routes, distance, energy and heart rate."))
+                OnboardingRow(symbol: "square.and.arrow.down", title: String(localized: "Saves your matches"),
+                              detail: String(localized: "So the ones you record count in Health and Fitness."))
+                OnboardingRow(symbol: "switch.2", title: String(localized: "Tap Turn On All"),
+                              detail: String(localized: "On the next screen. Anything left off goes missing from your matches."))
             }
             Text("Your matches stay on your devices unless you join a team, which then sees the ones you record.")
                 .font(.footnote)
@@ -306,14 +307,14 @@ private struct FirstMatchPage: View {
             history
             VStack(alignment: .leading, spacing: 20) {
                 Text("For your next match").font(.name(.title3)).accessibilityAddTraits(.isHeader)
-                OnboardingRow(symbol: "applewatch", title: "Wear it snug",
-                              detail: "Above the wrist bone, so it can read your heart rate.")
-                OnboardingRow(symbol: "shield", title: "Cover it",
-                              detail: "Wear a wrist sweatband over your watch to protect other players.")
-                OnboardingRow(symbol: "play", title: "Start at kickoff",
-                              detail: "Open MatchTracker on your watch and tap the match you’re playing. Your iPhone can stay in your bag.")
-                OnboardingRow(symbol: "soccerball", title: "Log goals when play stops",
-                              detail: "End the match at the whistle and it shows up here.")
+                OnboardingRow(symbol: "applewatch", title: String(localized: "Wear it snug"),
+                              detail: String(localized: "Above the wrist bone, so it can read your heart rate."))
+                OnboardingRow(symbol: "shield", title: String(localized: "Cover it"),
+                              detail: String(localized: "Wear a wrist sweatband over your watch to protect other players."))
+                OnboardingRow(symbol: "play", title: String(localized: "Start at kickoff"),
+                              detail: String(localized: "Open MatchTracker on your watch and tap the match you’re playing. Your iPhone can stay in your bag."))
+                OnboardingRow(symbol: "soccerball", title: String(localized: "Log goals when play stops"),
+                              detail: String(localized: "End the match at the whistle and it shows up here."))
             }
         }
     }
@@ -350,8 +351,8 @@ private struct FirstMatchPage: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
         } else {
-            OnboardingHeading(title: "You’re ready",
-                              detail: "No past matches turned up in Health, so your first one starts here. If you expected some, check Health in Settings.")
+            OnboardingHeading(title: String(localized: "You’re ready"),
+                              detail: String(localized: "No past matches turned up in Health, so your first one starts here. If you expected some, check Health in Settings."))
         }
     }
 }

@@ -115,7 +115,7 @@ struct FormationView: View {
     }
 
     private var shapeName: some View {
-        Text(board.shapeName ?? "Your lineup")
+        Text(board.shapeName ?? String(localized: "Your lineup"))
             .font(.system(.largeTitle, weight: .heavy).width(.compressed))
             .monospacedDigit()
             .contentTransition(.numericText())
@@ -306,7 +306,7 @@ private struct FormationMarker: View {
                 .frame(width: diameter, height: diameter)
                 .background(isMe ? Color(cgColor: Knit.yarns[2]) : Theme.ivory, in: Circle())
                 .overlay { Circle().strokeBorder(Theme.ivory, lineWidth: isSelected || isDragging ? 4 : 0).padding(-6) }
-            Text(isMe ? "You" : RosterAvatar.shortName(spot.name))
+            Text(isMe ? String(localized: "You") : RosterAvatar.shortName(spot.name))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -326,7 +326,7 @@ private struct FormationMarker: View {
                 }
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isMe ? "\(spot.name), you" : spot.name)
+        .accessibilityLabel(isMe ? String(localized: "\(spot.name), you") : spot.name)
         .accessibilityValue(spot.role)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(named: "Move forward") { board.move(spot.name, toX: spot.x + 0.08, y: spot.y) }
@@ -442,13 +442,13 @@ final class FormationBoard {
 
     var lines: [(title: String, spots: [Spot])] {
         let sorted = spots.sorted { $0.y < $1.y }
-        let keeper = sorted.filter { $0.role == "Goalkeeper" }
-        let outfield = sorted.filter { $0.role != "Goalkeeper" }
+        let keeper = sorted.filter { $0.role == FormationShape.goalkeeperRole }
+        let outfield = sorted.filter { $0.role != FormationShape.goalkeeperRole }
         return [
-            ("Forwards", outfield.filter { $0.x >= 0.64 }),
-            ("Midfielders", outfield.filter { $0.x >= 0.36 && $0.x < 0.64 }),
-            ("Defenders", outfield.filter { $0.x < 0.36 }),
-            ("Goalkeeper", keeper)
+            (String(localized: "Forwards"), outfield.filter { $0.x >= 0.64 }),
+            (String(localized: "Midfielders"), outfield.filter { $0.x >= 0.36 && $0.x < 0.64 }),
+            (String(localized: "Defenders"), outfield.filter { $0.x < 0.36 }),
+            (String(localized: "Goalkeeper"), keeper)
         ].filter { !$0.1.isEmpty }
     }
 
