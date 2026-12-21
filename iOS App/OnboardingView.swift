@@ -121,6 +121,7 @@ struct OnboardingView: View {
 
     private func finish() {
         hasOnboarded = true
+        AnalyticsCenter.shared.record(.onboardingCompleted)
         settings.dressEverything()
         Task { await environment.matches.refresh() }
     }
@@ -152,7 +153,24 @@ private struct PayoffPage: View {
             OnboardingHeading(title: "See where you played",
                               detail: "Wear your Apple Watch in a match. Afterward you get your heat map, your best runs and the score.")
             KitRow()
+            Text(Self.agreement)
+                .font(.footnote)
+                .foregroundStyle(Theme.secondaryLabel)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private static let agreement: AttributedString = {
+        var text = AttributedString("By continuing you agree to the Terms of Use and Privacy Policy.")
+        text.link(of: "Terms of Use", to: LegalLinks.termsOfUse, in: &text)
+        text.link(of: "Privacy Policy", to: LegalLinks.privacyPolicy, in: &text)
+        return text
+    }()
+}
+
+private extension AttributedString {
+    func link(of phrase: String, to url: URL, in text: inout AttributedString) {
+        if let range = text.range(of: phrase) { text[range].link = url }
     }
 }
 

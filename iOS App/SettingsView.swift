@@ -305,6 +305,8 @@ struct SettingsView: View {
         Section {
             LabeledContent("iPhone build", value: AppVersion.current)
             LabeledContent("Watch build", value: watchVersion.isEmpty ? "Not reported yet" : watchVersion)
+            Link("Help and Support", destination: LegalLinks.support)
+            Link("Send Feedback", destination: LegalLinks.feedbackMail())
             Link("Terms of Use", destination: LegalLinks.termsOfUse)
         } header: {
             Text("About")

@@ -42,6 +42,7 @@ enum DiagnosticRecordKind {
     static let fields = "fields"
     static let match = "match"
     static let journal = "journal"
+    static let crashReport = "crashReport"
 }
 
 /// One device's lifecycle journal (raw JSONL lines from MatchLog's persistent sink) — the
@@ -51,6 +52,13 @@ struct DiagnosticJournal: Codable {
     var kind = DiagnosticRecordKind.journal
     var device: String
     var entries: [String]
+}
+
+/// One crash or hang report MetricKit gave the phone, as JSON text. Import ignores this kind too.
+struct DiagnosticCrashReport: Codable {
+    var kind = DiagnosticRecordKind.crashReport
+    var fileName: String
+    var json: String
 }
 
 /// First line of the archive: what produced it and the environment it came from.
@@ -271,6 +279,14 @@ enum DiagnosticArchive {
             let entries = contents.split(separator: "\n").suffix(4000).map(String.init)
             guard !entries.isEmpty else { continue }
             try writeLine(DiagnosticJournal(device: device, entries: entries), encoder: encoder, to: filter)
+        }
+
+        // 2c. Crash and hang reports MetricKit saved on the phone.
+        let reportURLs = (try? FileManager.default.contentsOfDirectory(at: DiagnosticsCollector.folderURL,
+                                                                       includingPropertiesForKeys: nil)) ?? []
+        for url in reportURLs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            guard let json = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            try writeLine(DiagnosticCrashReport(fileName: url.lastPathComponent, json: json), encoder: encoder, to: filter)
         }
 
         // 3. One line per match.

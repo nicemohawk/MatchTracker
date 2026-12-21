@@ -142,7 +142,7 @@ private struct SharePictureView: View {
                 if match.fieldName != nil, style != .sticker {
                     Toggle("Show Field Name", isOn: $showsFieldName)
                 }
-                ShareActions(isReady: rendered != nil) {
+                ShareActions(isReady: rendered != nil, format: "\(style.rawValue)-\(format.rawValue)") {
                     if let rendered, let preview = UIImage(data: rendered.data) {
                         ShareLink(item: rendered, preview: SharePreview(match.title, image: Image(uiImage: preview))) {
                             Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
@@ -268,7 +268,7 @@ private struct ShareReplayView: View {
                     Button { attempt = (attempt ?? 0) + 1 } label: { Text("Try Again").frame(maxWidth: .infinity) }
                         .buttonStyle(.prominentAction).controlSize(.large)
                 case .ready(let url):
-                    ShareActions(isReady: true) {
+                    ShareActions(isReady: true, format: "replay") {
                         ShareLink(item: ShareableMovie(url: url),
                                   preview: SharePreview(match.title, image: Image(uiImage: poster ?? UIImage()))) {
                             Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
@@ -353,6 +353,8 @@ private struct ShareableMovie: Transferable {
 
 private struct ShareActions<Link: View>: View {
     var isReady: Bool
+    /// What is being shared, for counting shares. Says nothing about the match.
+    var format: String
     @ViewBuilder var link: Link
     var save: () async throws -> Void
 
@@ -361,7 +363,11 @@ private struct ShareActions<Link: View>: View {
     @State private var didSave = false
     @State private var problem: String?
 
-    private var shareButton: some View { link.buttonStyle(.prominentAction) }
+    // The share sheet doesn't say whether the person finished, so this counts the attempt.
+    private var shareButton: some View {
+        link.buttonStyle(.prominentAction)
+            .simultaneousGesture(TapGesture().onEnded { AnalyticsCenter.shared.record(.matchShared(format: format)) })
+    }
 
     private var saveButton: some View {
         Button {
@@ -370,6 +376,7 @@ private struct ShareActions<Link: View>: View {
                 defer { isSaving = false }
                 do {
                     try await save()
+                    AnalyticsCenter.shared.record(.matchShared(format: format))
                     didSave = true
                     saved += 1
                 } catch {
