@@ -143,8 +143,12 @@ private struct SharePictureView: View {
                     Toggle("Show Field Name", isOn: $showsFieldName)
                 }
                 ShareActions(isReady: rendered != nil) {
-                    if let rendered {
-                        SharePictureButton(picture: rendered)
+                    if let rendered, let preview = UIImage(data: rendered.data) {
+                        // The link rides along as the message, where the receiving app takes one.
+                        ShareLink(item: rendered, message: Text(ShareCardLink.url.absoluteString),
+                                  preview: SharePreview(match.title, image: Image(uiImage: preview))) {
+                            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                        }
                     } else {
                         Button {} label: { Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
                             .disabled(true)
@@ -337,39 +341,6 @@ private struct ShareReplayView: View {
         player = nil
         looper = nil
     }
-}
-
-/// Sends the picture with a link to the app beside it. `ShareLink` carries one item, so this goes
-/// through the system's own share sheet.
-private struct SharePictureButton: View {
-    let picture: RenderedShareCard
-    @State private var items: [Any]?
-
-    var body: some View {
-        Button {
-            let file = FileManager.default.temporaryDirectory
-                .appending(path: picture.fileName + (picture.isTransparent ? ".png" : ".jpg"))
-            guard (try? picture.data.write(to: file, options: .atomic)) != nil else { return }
-            items = [file, ShareCardLink.url]
-        } label: {
-            Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-        }
-        .sheet(isPresented: .init(get: { items != nil }, set: { if !$0 { items = nil } })) {
-            ActivityView(items: items ?? [])
-                .presentationDetents([.medium, .large])
-                .ignoresSafeArea()
-        }
-    }
-}
-
-private struct ActivityView: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct ShareableMovie: Transferable {
