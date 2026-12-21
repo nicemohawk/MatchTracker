@@ -88,7 +88,21 @@ struct TeamView: View {
 
     // MARK: No team
 
+    @ViewBuilder
     private var noTeam: some View {
+        if TeamService.isAvailable {
+            teamless
+        } else {
+            ContentUnavailableView {
+                Label("Teams aren't available on this device", systemImage: "person.3")
+            } description: {
+                Text("Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work.")
+            }
+            .canvasBackground()
+        }
+    }
+
+    private var teamless: some View {
         ContentUnavailableView {
             Label { Text("Play with your team") } icon: { ClothSwatch() }
         } description: {

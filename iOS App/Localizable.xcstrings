@@ -2356,6 +2356,17 @@
         }
       }
     },
+    "Couldn’t export your data. Check your connection and try again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Couldn’t export your data. Check your connection and try again."
+          }
+        }
+      }
+    },
     "Couldn’t Find You" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -3135,6 +3146,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Export Matches"
+          }
+        }
+      }
+    },
+    "Export My Data" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Export My Data"
+          }
+        }
+      }
+    },
+    "Exporting" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Exporting"
           }
         }
       }
@@ -4451,6 +4484,17 @@
         }
       }
     },
+    "Joining" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Joining"
+          }
+        }
+      }
+    },
     "Just a moment" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5672,17 +5716,6 @@
         }
       }
     },
-    "No API key yet" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "No API key yet"
-          }
-        }
-      }
-    },
     "No back camera is available on this device." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5811,6 +5844,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "No position data"
+          }
+        }
+      }
+    },
+    "No team has that code. Check it with whoever sent it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No team has that code. Check it with whoever sent it."
           }
         }
       }
@@ -8148,6 +8192,17 @@
         }
       }
     },
+    "Starting your team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Starting your team"
+          }
+        }
+      }
+    },
     "Sticker" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8578,6 +8633,50 @@
         }
       }
     },
+    "Teammates who joined with the old code need the new one." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Teammates who joined with the old code need the new one."
+          }
+        }
+      }
+    },
+    "Teams aren't available on this device" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Teams aren't available on this device"
+          }
+        }
+      }
+    },
+    "Teams aren't available on this device." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Teams aren't available on this device."
+          }
+        }
+      }
+    },
+    "Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work."
+          }
+        }
+      }
+    },
     "Tell us more" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8629,6 +8728,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "That photo couldn't be opened."
+          }
+        }
+      }
+    },
+    "That team couldn't be started. Try again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That team couldn't be started. Try again."
           }
         }
       }
@@ -10250,6 +10360,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Your team sees"
+          }
+        }
+      }
+    },
+    "Your team's code changed" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your team's code changed"
+          }
+        }
+      }
+    },
+    "Your team's code changed to %@. Send the new invite to your teammates." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your team's code changed to %@. Send the new invite to your teammates."
           }
         }
       }

@@ -76,7 +76,7 @@ final class TeamSafetyStore {
     }
 
     private func sendBlock(_ memberID: String) async {
-        guard let client = Self.makeClient() else { return }
+        guard let client = await Self.makeClient() else { return }
         do {
             try await client.block(memberID: memberID)
             blockList.didBlockOnServer(memberID: memberID)
@@ -90,14 +90,14 @@ final class TeamSafetyStore {
     }
 
     private func sendUnblock(_ memberID: String) async {
-        guard let client = Self.makeClient(), (try? await client.unblock(memberID: memberID)) != nil else { return }
+        guard let client = await Self.makeClient(), (try? await client.unblock(memberID: memberID)) != nil else { return }
         blockList.didUnblockOnServer(memberID)
         save()
     }
 
     /// Brings this device's list in line with the server's, and sends what the server hasn't heard.
     func sync() async {
-        guard talksToServer, let client = Self.makeClient() else { return }
+        guard talksToServer, let client = await Self.makeClient() else { return }
         for memberID in blockList.memberIDsToUnblock { await sendUnblock(memberID) }
         guard let remote = try? await client.blocks() else { return }
         let unsent = blockList.reconcile(with: remote)
@@ -114,7 +114,7 @@ final class TeamSafetyStore {
             return
         }
         #endif
-        guard let client = Self.makeClient() else { throw TeamSafetyError.notReady }
+        guard let client = await Self.makeClient() else { throw TeamSafetyError.notReady }
         try await client.report(target, teamCode: teamCode, reason: reason, note: note)
     }
 
@@ -134,9 +134,11 @@ final class TeamSafetyStore {
 
     /// The one place the device's credentials meet the safety calls. Nil until the device has an id;
     /// without a secret the client refuses to send.
-    private static func makeClient() -> TeamSafetyClient? {
-        guard let deviceID = AppGroup.defaults.string(forKey: "deviceID").flatMap(UUID.init) else { return nil }
-        return TeamSafetyClient(baseURL: SettingsStore.shared.baseURL, deviceID: deviceID,
-                                secret: KeychainHelper.string(forKey: "deviceSecret"))
+    /// Signed in the same way as every other team call: registered first, with this device's secret.
+    private static func makeClient() async -> TeamSafetyClient? {
+        guard let secret = try? await DeviceRegistration.registrar.ensureRegistered() else { return nil }
+        return TeamSafetyClient(baseURL: SettingsStore.shared.baseURL,
+                                deviceID: DeviceRegistration.credentials.deviceID, secret: secret)
     }
+
 }
