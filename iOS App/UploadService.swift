@@ -268,6 +268,11 @@ final class UploadService: ObservableObject {
         try await client.perform { try await $0.postConsent(guardianName: guardianName) }
     }
 
+    func exportServerData() async throws -> Data {
+        guard let client else { throw PrivacyError.unavailableOnThisDevice }
+        return try await client.perform { try await $0.exportData() }
+    }
+
     func requestServerDeletion() async throws {
         guard let client else { throw PrivacyError.unavailableOnThisDevice }
         try await client.perform { try await $0.requestDeletion() }

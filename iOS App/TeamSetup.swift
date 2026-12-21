@@ -205,6 +205,10 @@ struct TeamCreateSheet: View {
                 let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName)
                 environment.joinTeam(invite, as: playerName)
                 withAnimation { created = invite }
+            } catch APIError.httpStatus(409) {
+                // The team made by an earlier try is gone: this is a new attempt.
+                attemptKey = UUID()
+                problem = String(localized: "That team couldn't be started. Try again.")
             } catch {
                 problem = TeamService.explain(error)
             }

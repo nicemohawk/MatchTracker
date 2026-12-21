@@ -179,6 +179,9 @@ enum TeamService {
             AppGroup.defaults.removeObject(forKey: keyName)
             try? await run { try await $0.joinTeam(code: created.code) }
             if settings.teamMemberships.contains(where: { $0.code == created.code }) { settings.confirmedTeams.append(created.code) }
+        } catch APIError.httpStatus(409) {
+            // The team an earlier try made is gone: the next try is a new attempt.
+            AppGroup.defaults.removeObject(forKey: keyName)
         } catch {
             MatchLog.error("Making team \(code) on the server failed: \(error.localizedDescription)", category: "team")
         }
