@@ -155,6 +155,20 @@ public final class UploadQueue {
         try persist(PendingUpload(id: UUID(), kind: .fields, payloadJSON: data))
     }
 
+    /// Matches waiting under `oldCode` go to `newCode` instead, after the server renamed the team, so
+    /// they don't make a second team under the old code.
+    public func replaceTeamCode(_ oldCode: String, with newCode: String) {
+        for item in pending where item.kind == .match {
+            guard var payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON),
+                  payload.teamCode == oldCode else { continue }
+            payload.teamCode = newCode
+            guard let data = try? Self.payloadEncoder.encode(payload) else { continue }
+            var updated = item
+            updated.payloadJSON = data
+            try? persist(updated)
+        }
+    }
+
     /// Drops everything waiting, for somebody who wants nothing more sent.
     public func discardAll() {
         for item in pending { remove(id: item.id) }

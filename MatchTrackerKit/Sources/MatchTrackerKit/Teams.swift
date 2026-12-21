@@ -18,14 +18,19 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
     public var isCoach: Bool
     /// Matches from before this stay the player's own. Nil for teams joined before it was noted.
     public var joinedAt: Date?
+    /// Whether this device made the team. Recorded when a team is made or joined; nil for teams
+    /// from before that was noted, where only the captain's name says.
+    public var startedHere: Bool?
 
-    public init(code: String, name: String? = nil, displayInitialsOnly: Bool = false, captainName: String? = nil, isCoach: Bool = false, joinedAt: Date? = nil) {
+    public init(code: String, name: String? = nil, displayInitialsOnly: Bool = false, captainName: String? = nil, isCoach: Bool = false, joinedAt: Date? = nil,
+                startedHere: Bool? = nil) {
         self.code = code
         self.name = name
         self.displayInitialsOnly = displayInitialsOnly
         self.captainName = captainName
         self.isCoach = isCoach
         self.joinedAt = joinedAt
+        self.startedHere = startedHere
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -35,6 +40,7 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         case captainName = "captain_name"
         case isCoach = "is_coach"
         case joinedAt = "joined_at"
+        case startedHere = "started_here"
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +51,7 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         captainName = try container.decodeIfPresent(String.self, forKey: .captainName)
         isCoach = try container.decodeIfPresent(Bool.self, forKey: .isCoach) ?? false
         joinedAt = try container.decodeIfPresent(Date.self, forKey: .joinedAt)
+        startedHere = try container.decodeIfPresent(Bool.self, forKey: .startedHere)
     }
 }
 

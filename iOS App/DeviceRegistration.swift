@@ -8,7 +8,7 @@ import MatchTrackerKit
 /// This install's backend credentials: one registrar for the whole app. Only the phone app talks to
 /// the backend; the watch and widgets never register, and App Attest doesn't work in extensions.
 enum DeviceRegistration {
-    static let credentials = KeychainDeviceCredentialStore()
+    static let credentials = KeychainDeviceCredentialStore(onNewIdentity: forgetConfirmedTeams)
 
     static let registrar = DeviceRegistrar(
         baseURL: { SettingsStore.shared.baseURL },
@@ -19,8 +19,10 @@ enum DeviceRegistration {
         // Dual-accept window only (see `BackendCredentials`): the CloudKit key `UploadService` fetches.
         sharedKey: { KeychainHelper.string(forKey: UploadService.sharedKeyKeychainKey) },
         // A new device id has told the server nothing yet: every team has to be joined again.
-        deviceIDChanged: { SettingsStore.shared.confirmedTeams = [] }
+        deviceIDChanged: forgetConfirmedTeams
     )
+
+    private static let forgetConfirmedTeams: @Sendable () -> Void = { SettingsStore.shared.confirmedTeams = [] }
 
     private static var allowsUnattested: Bool {
         #if DEBUG
@@ -62,23 +64,38 @@ struct AppAttestService: DeviceAttestation {
 }
 
 /// The secret and its App Attest key live in the Keychain, readable after first unlock (background
-/// refresh uploads while the phone is locked) and never restored from a backup, so a restored phone
-/// registers afresh. Both are filed under the device id, so an id that came back without them (a
-/// reinstall) finds nothing and registers again. The id and the retry schedule are in the app group.
+/// refresh uploads while the phone is locked) and never restored from a backup. Both are filed under
+/// the device id. The id and the retry schedule are in the app group, which a backup does restore,
+/// so the Keychain also holds a marker of the id it belongs to (also this-device-only): an id that
+/// comes back without its marker or secret is a restored phone, and it becomes a new device rather
+/// than taking over the old phone's identity.
 final class KeychainDeviceCredentialStore: DeviceCredentialStore, @unchecked Sendable {
     private let defaults = AppGroup.defaults
     private let deviceIDKey = "deviceID"
     private let backoffKey = "deviceRegistrationBackoff"
+    private let markerKey = "deviceIDMarker"
+    private let lock = NSLock()
+    private let onNewIdentity: @Sendable () -> Void
+
+    /// - Parameter onNewIdentity: called when the id was replaced because this install was restored
+    ///   from a backup, so the caller can forget what it told the server about the old one.
+    init(onNewIdentity: @escaping @Sendable () -> Void = {}) {
+        self.onNewIdentity = onNewIdentity
+    }
 
     /// Minted on first use. The watch and widgets keep their own use of it; none of it is the backend's.
     var deviceID: UUID {
         get {
-            if let id = defaults.string(forKey: deviceIDKey).flatMap(UUID.init) { return id }
-            let id = UUID()
-            defaults.set(id.uuidString, forKey: deviceIDKey)
+            let (id, isNew) = lock.withLock { currentDeviceID() }
+            if isNew { onNewIdentity() }
             return id
         }
-        set { defaults.set(newValue.uuidString, forKey: deviceIDKey) }
+        set {
+            lock.withLock {
+                defaults.set(newValue.uuidString, forKey: deviceIDKey)
+                markKeychain(as: newValue)
+            }
+        }
     }
 
     var secret: String? {
@@ -98,6 +115,42 @@ final class KeychainDeviceCredentialStore: DeviceCredentialStore, @unchecked Sen
 
     private func key(_ name: String) -> String { "\(name).\(deviceID.uuidString)" }
 
+    /// The id to use, and whether it was just replaced. Called with the lock held.
+    private func currentDeviceID() -> (UUID, isNew: Bool) {
+        guard let id = defaults.string(forKey: deviceIDKey).flatMap(UUID.init) else { return (mintDeviceID(), false) }
+        switch KeychainHelper.lookup(forKey: markerKey) {
+        case .found(let marked):
+            return marked == id.uuidString ? (id, false) : (mintDeviceID(), true)
+        case .missing:
+            // An id from before the marker, with its secret still in the Keychain, is this install.
+            switch KeychainHelper.lookup(forKey: "deviceSecret.\(id.uuidString)") {
+            case .found:
+                markKeychain(as: id)
+                return (id, false)
+            case .unavailable:
+                return (id, false)
+            case .missing:
+                return (mintDeviceID(), true)
+            }
+        case .unavailable:
+            // Locked: nothing is known, so nothing is changed.
+            return (id, false)
+        }
+    }
+
+    private func mintDeviceID() -> UUID {
+        let id = UUID()
+        defaults.set(id.uuidString, forKey: deviceIDKey)
+        defaults.removeObject(forKey: backoffKey)
+        markKeychain(as: id)
+        return id
+    }
+
+    private func markKeychain(as id: UUID) {
+        KeychainHelper.set(id.uuidString, forKey: markerKey, staysOnThisDevice: true)
+    }
+
+    /// A write that fails leaves the old value, which the registrar notices by reading it back.
     private func store(_ value: String?, forKey key: String) {
         if let value {
             KeychainHelper.set(value, forKey: key, staysOnThisDevice: true)

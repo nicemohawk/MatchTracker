@@ -470,14 +470,18 @@ extension SettingsStore {
     }
 
     /// Adds a team and shows it. New matches go to the first team joined until the player says otherwise.
-    func enterTeam(_ invite: TeamInvite) {
+    /// `startedHere` is recorded when the player makes the team, so later decisions don't rest on a
+    /// captain's name that an invite link can set.
+    func enterTeam(_ invite: TeamInvite, startedHere: Bool = false) {
         var memberships = teamMemberships
         let isFirst = memberships.isEmpty
         if let index = memberships.firstIndex(where: { $0.code == invite.code }) {
             memberships[index].name = invite.name ?? memberships[index].name
             memberships[index].captainName = invite.captain ?? memberships[index].captainName
+            if startedHere { memberships[index].startedHere = true }
         } else {
-            memberships.append(TeamMembership(code: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date()))
+            memberships.append(TeamMembership(code: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date(),
+                                              startedHere: startedHere))
         }
         teamMemberships = memberships
         if isFirst { teamCode = invite.code }
@@ -508,9 +512,9 @@ extension AppEnvironment {
         Task { await TeamService.tellServerAboutTeams() }
     }
 
-    func joinTeam(_ invite: TeamInvite, as playerName: String) {
+    func joinTeam(_ invite: TeamInvite, as playerName: String, startedHere: Bool = false) {
         settings.rename(player: playerName)
-        settings.enterTeam(invite)
+        settings.enterTeam(invite, startedHere: startedHere)
         settingsChanged()
         Task { await TeamService.tellServerAboutTeams() }
     }
