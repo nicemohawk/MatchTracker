@@ -295,18 +295,23 @@ public struct TeamStats: Codable, Sendable {
 public struct APIClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://match-tracks.service.nicemohawk.com")!
 
-    private let baseURL: URL
+    let baseURL: URL
     /// The shared key, sent as `Authorization` only while a device has no secret of its own yet.
     /// See `BackendCredentials`.
     private let apiKey: String?
-    private let deviceID: UUID
+    let deviceID: UUID
     /// The per-device secret, sent as `X-Device-Secret` once the device has registered.
     private let deviceSecret: String?
-    private let session: URLSession
+    let session: URLSession
 
     public init(baseURL: URL, apiKey: String? = nil, deviceID: UUID, deviceSecret: String? = nil) {
         self.init(baseURL: baseURL, apiKey: apiKey, deviceID: deviceID, deviceSecret: deviceSecret,
-                  session: URLSession(configuration: .default))
+                  session: Self.makeSession())
+    }
+
+    /// A session that never carries credentials to another host: see `CredentialRedirectGuard`.
+    static func makeSession() -> URLSession {
+        URLSession(configuration: .default, delegate: CredentialRedirectGuard(), delegateQueue: nil)
     }
 
     /// Testability seam: inject a `URLSession` (e.g. one backed by a `URLProtocol` stub). Not part
@@ -391,7 +396,7 @@ public struct APIClient: Sendable {
     public func createTeam(name: String, idempotencyKey: UUID) async throws -> TeamCreated {
         var request = URLRequest(url: makeURL("/teams"))
         request.httpMethod = "POST"
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         request.setValue(idempotencyKey.uuidString, forHTTPHeaderField: "Idempotency-Key")
         request.httpBody = try Self.jsonEncoder().encode(TeamCreatePost(name: name, requiresConsent: false))
         let (data, response) = try await session.data(for: request)
@@ -648,7 +653,19 @@ public struct APIClient: Sendable {
         }
     }
 
-    private func applyHeaders(to request: inout URLRequest) {
+    /// The device secret and the shared key only ever travel over HTTPS. DEBUG builds may also talk
+    /// to a server on this machine.
+    static func requireSecureTransport(_ url: URL) throws {
+        let scheme = url.scheme?.lowercased()
+        if scheme == "https" { return }
+        #if DEBUG
+        if scheme == "http", let host = url.host?.lowercased(), host == "localhost" || host == "127.0.0.1" { return }
+        #endif
+        throw APIError.insecureTransport
+    }
+
+    func applyHeaders(to request: inout URLRequest) throws {
+        try Self.requireSecureTransport(baseURL)
         if let apiKey { request.setValue("APIKey \(apiKey)", forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         // Team reads are for members: the device is who it says it is by its secret.
@@ -660,7 +677,7 @@ public struct APIClient: Sendable {
     private func registrationRequest(method: String, path: String, body: Data?) async throws -> Data {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = method
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         request.httpBody = body
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
@@ -673,7 +690,7 @@ public struct APIClient: Sendable {
         let url = baseURL.appendingPathComponent(path)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         request.httpBody = try encoder.encode(body)
@@ -690,7 +707,7 @@ public struct APIClient: Sendable {
     private func get(path: String) async throws -> Data {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = "GET"
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
         try Self.validate(response, data: data)
         return data
@@ -699,7 +716,7 @@ public struct APIClient: Sendable {
     private func delete(path: String, keepsReason: Bool = false) async throws {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = "DELETE"
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
         try Self.validate(response, data: data, keepsReason: keepsReason)
     }
@@ -714,7 +731,7 @@ public struct APIClient: Sendable {
                                            keepsReason: Bool = true) async throws -> (Data, Int) {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = method
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         request.httpBody = try Self.jsonEncoder().encode(body)
         let (data, response) = try await session.data(for: request)
         try Self.validate(response, data: data, mapsTeamNotFound: mapsTeamNotFound, keepsReason: keepsReason)
@@ -791,7 +808,7 @@ public struct APIClient: Sendable {
     }
 
     /// The server's short machine-readable `reason` for a refusal, if it gave one.
-    private static func reason(in data: Data) -> String? {
+    static func reason(in data: Data) -> String? {
         (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reason"] as? String
     }
 }
@@ -802,14 +819,37 @@ public enum APIError: Error, Sendable {
     case teamNotFound
     /// The server doesn't accept this device's secret (or there isn't one).
     case deviceSecret(DeviceSecretProblem)
-    /// From the device registration routes, which act on the reason, and from the subscription and join
-    /// routes, whose refusals the app explains.
+    /// From the device registration, report and block routes, which act on the reason, and from the
+    /// subscription and join routes, whose refusals the app explains.
     case rejected(status: Int, reason: String?)
     /// `402 team_subscription_required`: the team doesn't have Team, so show the lock, not an error.
     case teamSubscriptionRequired
     /// `429 join_declined_recently`: the captain turned this device away. It can ask again after
     /// `retryAfter` seconds (a week from the decision).
     case joinDeclinedRecently(retryAfter: TimeInterval?)
+    /// The base URL isn't HTTPS, so nothing was sent: credentials never go out in the clear.
+    case insecureTransport
+    /// An id that can't be put in a path safely.
+    case invalidPath
+}
+
+/// Keeps `X-Device-Secret` (and the shared key) from following a redirect to somewhere else:
+/// `URLSession` keeps custom headers across hosts, so a redirect is only followed when it stays on
+/// the same scheme, host and port. Anything else is refused and the redirect response comes back
+/// as an ordinary error.
+final class CredentialRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static func allowedRedirect(_ proposed: URLRequest, from original: URL?) -> URLRequest? {
+        guard let target = proposed.url, let origin = original,
+              target.scheme?.lowercased() == origin.scheme?.lowercased(),
+              target.host?.lowercased() == origin.host?.lowercased(),
+              target.port == origin.port else { return nil }
+        return proposed
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.allowedRedirect(request, from: task.originalRequest?.url))
+    }
 }
 
 /// Why the server turned a device's secret away.

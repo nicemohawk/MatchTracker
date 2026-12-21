@@ -43,6 +43,23 @@ final class UploadService: ObservableObject {
         // The id exists from first launch, for the watch and widgets as well as the backend.
         _ = DeviceRegistration.credentials.deviceID
         self.apiKey = KeychainHelper.string(forKey: keychainKey)
+        teamCodeObserver = NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
+            guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
+            MainActor.assumeIsolated { self?.replaceQueuedTeamCode(old, with: new) }
+        }
+    }
+
+    private static func isRevoked(_ error: Error) -> Bool {
+        if case DeviceRegistrationError.revoked = error { return true }
+        return false
+    }
+
+    private var teamCodeObserver: NSObjectProtocol?
+
+    /// Matches still waiting go to the team's new code.
+    private func replaceQueuedTeamCode(_ oldCode: String, with newCode: String) {
+        makeQueueIfNeeded()
+        queue?.replaceTeamCode(oldCode, with: newCode)
     }
 
     // MARK: - Device registration
@@ -56,6 +73,8 @@ final class UploadService: ObservableObject {
             try await DeviceRegistration.registrar.ensureRegistered()
         } catch DeviceRegistrationError.unsupported {
             // Nothing to try on this device; everything but teams works without.
+        } catch DeviceRegistrationError.revoked {
+            // Nothing more to try, ever: teams and uploads stay off and the rest keeps working.
         } catch {
             MatchLog.error("Device registration failed: \(error.localizedDescription)", category: "register")
         }
@@ -106,7 +125,9 @@ final class UploadService: ObservableObject {
         if breaker.allowsRequest() { await TeamService.tellServerAboutTeams() }
         let remaining = await queue.flush()
         pendingUploadCount = remaining
-        if remaining > 0 {
+        if await DeviceRegistration.registrar.isRevoked {
+            status = TeamService.explain(DeviceRegistrationError.revoked)
+        } else if remaining > 0 {
             status = String(localized: "\(remaining) uploads pending retry")
         }
     }
@@ -211,7 +232,7 @@ final class UploadService: ObservableObject {
                     ? String(localized: "Uploaded \(payloads.count) matches")
                     : String(localized: "\(remaining) uploads queued for retry")
             } catch {
-                status = String(localized: "Upload failed: \(error.localizedDescription)")
+                status = Self.isRevoked(error) ? TeamService.explain(error) : String(localized: "Upload failed: \(error.localizedDescription)")
             }
         } else {
             // Nothing queued: send directly.
@@ -220,7 +241,7 @@ final class UploadService: ObservableObject {
                 if markUploaded { markIDs(sentIDs) }
                 status = String(localized: "Uploaded \(payloads.count) matches")
             } catch {
-                status = String(localized: "Upload failed: \(error.localizedDescription)")
+                status = Self.isRevoked(error) ? TeamService.explain(error) : String(localized: "Upload failed: \(error.localizedDescription)")
             }
         }
     }
@@ -303,7 +324,7 @@ final class UploadService: ObservableObject {
             do {
                 try await client.perform { try await $0.post(fields: toUpload) }
             } catch {
-                status = String(localized: "Field upload failed: \(error.localizedDescription)")
+                status = Self.isRevoked(error) ? TeamService.explain(error) : String(localized: "Field upload failed: \(error.localizedDescription)")
             }
         }
     }

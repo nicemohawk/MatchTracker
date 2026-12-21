@@ -6,15 +6,30 @@ import Security
 
 /// Tiny Keychain wrapper (Security framework) replacing the legacy Locksmith dependency.
 enum KeychainHelper {
-    static func string(forKey key: String) -> String? {
+    /// What the Keychain said about an item. A locked Keychain (before first unlock, say) is not an
+    /// absent item, and callers that would act on absence need to tell them apart.
+    enum Lookup {
+        case found(String)
+        case missing
+        case unavailable
+    }
+
+    static func lookup(forKey key: String) -> Lookup {
         var query = baseQuery(forKey: key)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        if status == errSecItemNotFound { return .missing }
+        guard status == errSecSuccess else { return .unavailable }
+        guard let data = item as? Data, let value = String(data: data, encoding: .utf8) else { return .missing }
+        return .found(value)
+    }
+
+    static func string(forKey key: String) -> String? {
+        if case .found(let value) = lookup(forKey: key) { return value }
+        return nil
     }
 
     /// - Parameter staysOnThisDevice: readable once the phone has been unlocked since it started

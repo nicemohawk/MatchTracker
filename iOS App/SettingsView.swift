@@ -33,6 +33,8 @@ struct SettingsView: View {
     @State private var privacyMessage: String?
     @State private var isExporting = false
     @State private var exportedFile: ExportedFile?
+    /// Holds the exported file until the share sheet is done with it.
+    @State private var exportDirectory: URL?
     /// Build the watch last reported over WatchConnectivity; empty until it does.
     @AppStorage(AppGroup.DefaultsKey.watchVersion, store: AppGroup.defaults) private var watchVersion = ""
 #if DEBUG
@@ -277,7 +279,7 @@ struct SettingsView: View {
                 }
             }
             .disabled(isExporting)
-            .sheet(item: $exportedFile) { ExportShareSheet(items: [$0.url]).ignoresSafeArea() }
+            .sheet(item: $exportedFile, onDismiss: removeExport) { ExportShareSheet(items: [$0.url]).ignoresSafeArea() }
             Button("Delete My Server Data", role: .destructive) { showingDeletionConfirmation = true }
                 .confirmationDialog("Delete everything this iPhone has uploaded?",
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
@@ -314,12 +316,25 @@ struct SettingsView: View {
         do {
             let data = try await uploads.exportServerData()
             let name = "Match Tracks data \(Date().formatted(.iso8601.year().month().day())).json"
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            try data.write(to: url, options: .atomic)
+            // Locations, heart rate and teammates: a folder of its own, locked when the phone is, and
+            // removed when the share sheet closes.
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.protectionKey: FileProtectionType.complete])
+            exportDirectory = directory
+            let url = directory.appendingPathComponent(name)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
             exportedFile = ExportedFile(url: url)
         } catch {
+            removeExport()
             privacyMessage = String(localized: "Couldn’t export your data. Check your connection and try again.")
         }
+    }
+
+    private func removeExport() {
+        guard let exportDirectory else { return }
+        try? FileManager.default.removeItem(at: exportDirectory)
+        self.exportDirectory = nil
     }
 
     private func requestDeletion() async {

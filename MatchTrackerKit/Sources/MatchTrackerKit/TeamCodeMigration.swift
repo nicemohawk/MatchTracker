@@ -17,9 +17,11 @@ public struct TeamCodeChange: Codable, Equatable, Identifiable, Sendable {
 /// Teams this phone started before the server handed out codes exist only here. When the server
 /// says it has never heard of one, the team is made there and takes the server's code.
 public enum TeamCodeMigration {
-    /// Whether this player started the team: it names them as captain. Older memberships carry no
-    /// better record than that.
+    /// Whether this device started the team. A team made or joined since `startedHere` was recorded
+    /// says so. Older memberships carry no better record than naming this player as captain, which
+    /// an invite link can also say, so that guess is only for those.
     public static func startedHere(_ membership: TeamMembership, playerName: String) -> Bool {
+        if let recorded = membership.startedHere { return recorded }
         let captain = membership.captainName?.trimmingCharacters(in: .whitespaces) ?? ""
         return !captain.isEmpty && captain == playerName.trimmingCharacters(in: .whitespaces)
     }

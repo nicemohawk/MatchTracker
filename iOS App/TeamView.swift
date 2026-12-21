@@ -188,9 +188,9 @@ struct TeamView: View {
                 }
                 if let players = team.season?.players, !players.isEmpty {
                     Section("Squad") {
-                        ForEach(players.map(\.name).sorted(), id: \.self) { name in
-                            TeamPlayerName(name: name).tag(TeamDestination.player(name))
-                                .teamSafety(teamCode: code, name: name, memberID: team.memberID(forName: name))
+                        ForEach(players.sorted { $0.name < $1.name }, id: \.rowID) { player in
+                            TeamPlayerName(name: player.name).tag(TeamDestination.player(player.name))
+                                .teamSafety(teamCode: code, name: player.name, memberID: player.memberID)
                         }
                     }
                 }
@@ -342,7 +342,7 @@ final class TeamModel {
     var week: TeamStats? { storedWeek.map { safety.visible($0, teamCode: code) } }
     /// The newest match anyone shared in the last few weeks, and who was in it.
     var lastMatch: TeamMatchMinutes? {
-        storedLastMatch.map { safety.visible($0, teamCode: code) { self.memberIDsByName[$0] } }
+        storedLastMatch.map { safety.visible($0, teamCode: code) { self.directory.memberID(forName: $0) } }
     }
     /// Teammates with a match going right now.
     var playing: [String] { storedPlaying.filter { !safety.isBlocked(name: $0, memberID: memberID(forName: $0), teamCode: code) } }
@@ -350,7 +350,7 @@ final class TeamModel {
     private var storedWeek: TeamStats?
     private var storedLastMatch: TeamMatchMinutes?
     private var storedPlaying: [String] = []
-    private var memberIDsByName: [String: String] = [:]
+    private var directory = MemberDirectory()
     private let safety = TeamSafetyStore.shared
     /// Set when a refresh failed but there's something older to show.
     private(set) var refreshProblem: String?
@@ -359,7 +359,7 @@ final class TeamModel {
     private static let lastMatchHours = 4 * 7 * 24
 
     /// The id the server gave this teammate, when it has said.
-    func memberID(forName name: String) -> String? { memberIDsByName[name] }
+    func memberID(forName name: String) -> String? { directory.memberID(forName: name) }
 
     func load(code newCode: String) async {
         guard !newCode.isEmpty else { return }
@@ -370,7 +370,7 @@ final class TeamModel {
             storedLastMatch = saved?.lastMatch
             storedWeek = nil
             storedPlaying = []
-            memberIDsByName = [:]
+            directory = MemberDirectory()
             remember(saved?.season.players ?? [])
             refreshProblem = nil
             phase = storedSeason == nil ? .loading : .loaded
@@ -393,7 +393,7 @@ final class TeamModel {
             // Worth having, not worth failing for.
             if let events = try? await TeamService.events(code: newCode, sinceHours: Self.lastMatchHours), newCode == code {
                 storedLastMatch = TeamMinutes.matches(from: events).first
-                for event in events { memberIDsByName[event.playerName] = event.memberID ?? memberIDsByName[event.playerName] }
+                for event in events { directory.note(name: event.playerName, memberID: event.memberID) }
             }
             guard newCode == code else { return }
             TeamCache(season: newSeason, lastMatch: storedLastMatch).save(newCode)
@@ -422,12 +422,12 @@ final class TeamModel {
     func refreshPlaying() async {
         let asked = code
         guard phase == .loaded, let players = try? await TeamService.livePlayers(code: asked), asked == code else { return }
-        for player in players { memberIDsByName[player.playerName] = player.memberID ?? memberIDsByName[player.playerName] }
+        for player in players { directory.note(name: player.playerName, memberID: player.memberID) }
         storedPlaying = players.filter { !$0.stale }.map(\.playerName).sorted()
     }
 
     private func remember(_ players: [TeamStats.Player]) {
-        for player in players { memberIDsByName[player.name] = player.memberID ?? memberIDsByName[player.name] }
+        for player in players { directory.note(name: player.name, memberID: player.memberID) }
     }
 
     /// "Maya is", "Maya and Sam are", "Maya, Sam and 3 others are".
@@ -506,15 +506,19 @@ extension SettingsStore {
 
     /// Adds a team and shows it. New matches go to the first team joined until the player says otherwise.
     /// A team that is still `pending` gets nothing shared with it, and isn't offered new matches.
-    func enterTeam(_ invite: TeamInvite, status: MembershipStatus = .active) {
+    /// `startedHere` is recorded when the player makes the team, so later decisions don't rest on a
+    /// captain's name that an invite link can set.
+    func enterTeam(_ invite: TeamInvite, status: MembershipStatus = .active, startedHere: Bool = false) {
         var memberships = teamMemberships
         let isFirst = !memberships.contains { !$0.isPending }
         if let index = memberships.firstIndex(where: { $0.code == invite.code }) {
             memberships[index].name = invite.name ?? memberships[index].name
             memberships[index].captainName = invite.captain ?? memberships[index].captainName
             memberships[index].status = status
+            if startedHere { memberships[index].startedHere = true }
         } else {
-            memberships.append(TeamMembership(code: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date(), status: status))
+            memberships.append(TeamMembership(code: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date(),
+                                              status: status, startedHere: startedHere))
         }
         teamMemberships = memberships
         if isFirst, status == .active { teamCode = invite.code }
@@ -573,10 +577,15 @@ extension AppEnvironment {
         Task { await TeamService.tellServerAboutTeams() }
     }
 
-    func joinTeam(_ invite: TeamInvite, as playerName: String, status: MembershipStatus = .active) {
+    func joinTeam(_ invite: TeamInvite, as playerName: String, status: MembershipStatus = .active, startedHere: Bool = false) {
         settings.rename(player: playerName)
-        settings.enterTeam(invite, status: status)
+        settings.enterTeam(invite, status: status, startedHere: startedHere)
         settingsChanged()
         Task { await TeamService.tellServerAboutTeams() }
     }
+}
+
+extension TeamStats.Player {
+    /// Identifies a row: two players can share a name, so the server's id wins.
+    var rowID: String { memberID ?? "name|\(name)" }
 }

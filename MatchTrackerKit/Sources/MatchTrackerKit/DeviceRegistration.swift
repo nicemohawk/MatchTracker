@@ -69,6 +69,11 @@ public enum DeviceRegistrationError: Error, Equatable, Sendable {
     case unsupported
     /// A recent attempt failed; nothing is tried before this.
     case backingOff(until: Date)
+    /// The operator has revoked this device. There is no way back for this install: teams and
+    /// uploads stay off, and everything on the device itself keeps working.
+    case revoked
+    /// The secret couldn't be saved (the Keychain refused it), so it can't be used next time.
+    case storageFailed
 }
 
 /// Anything that can run a call against the backend with this device's credentials.
@@ -97,6 +102,8 @@ public actor DeviceRegistrar: APIPerforming {
     private let jitter: @Sendable () -> Double
     private let deviceIDChanged: @Sendable () -> Void
     private var registration: Task<String, Error>?
+    private var mending: (rejected: String, task: Task<Void, Error>)?
+    private var revoked = false
 
     private static let firstDelay: TimeInterval = 30
     private static let longestDelay: TimeInterval = 21600
@@ -111,7 +118,7 @@ public actor DeviceRegistrar: APIPerforming {
                 allowsUnattested: Bool = false, sharedKey: @escaping @Sendable () -> String? = { nil },
                 deviceIDChanged: @escaping @Sendable () -> Void = {}) {
         self.init(baseURL: baseURL, attestation: attestation, store: store, allowsUnattested: allowsUnattested,
-                  sharedKey: sharedKey, deviceIDChanged: deviceIDChanged, session: URLSession(configuration: .default),
+                  sharedKey: sharedKey, deviceIDChanged: deviceIDChanged, session: APIClient.makeSession(),
                   now: { Date() }, jitter: { Double.random(in: 0..<1) })
     }
 
@@ -136,11 +143,14 @@ public actor DeviceRegistrar: APIPerforming {
 
     public var deviceID: UUID { store.deviceID }
     public var hasSecret: Bool { store.secret != nil }
+    /// The server has revoked this device for good (it learns this from a refusal, once per launch).
+    public var isRevoked: Bool { revoked }
 
     /// The device's secret, registering first if it has none. Throws `unsupported` without any
     /// request when this device can't attest, and `backingOff` while a recent failure is cooling.
     @discardableResult
     public func ensureRegistered() async throws -> String {
+        if revoked { throw DeviceRegistrationError.revoked }
         if let secret = store.secret { return secret }
         if let registration { return try await registration.value }
         if let backoff = store.backoff, backoff.nextAttempt > now() {
@@ -161,6 +171,8 @@ public actor DeviceRegistrar: APIPerforming {
             secret = try await ensureRegistered()
         } catch DeviceRegistrationError.unsupported {
             throw DeviceRegistrationError.unsupported
+        } catch DeviceRegistrationError.revoked {
+            throw DeviceRegistrationError.revoked
         } catch {
             // Dual-accept window only: with no secret yet, the shared key still works.
             guard BackendCredentials.fallsBackToSharedKeyWithoutDeviceSecret, let key = sharedKey() else { throw error }
@@ -170,7 +182,19 @@ public actor DeviceRegistrar: APIPerforming {
             return try await operation(makeClient(secret: secret))
         } catch APIError.deviceSecret(let problem) {
             try await mend(after: problem, rejecting: secret)
-            return try await operation(makeClient(secret: store.secret))
+            let mended = try await ensureRegistered()
+            do {
+                let result = try await operation(makeClient(secret: mended))
+                store.backoff = nil
+                return result
+            } catch APIError.deviceSecret(.revoked) {
+                revoked = true
+                throw DeviceRegistrationError.revoked
+            } catch let error as APIError {
+                // Still refused with a secret that was just made: don't mend again for every call.
+                if case .deviceSecret = error { recordFailure() }
+                throw error
+            }
         }
     }
 
@@ -184,9 +208,11 @@ public actor DeviceRegistrar: APIPerforming {
     private func register() async throws -> String {
         do {
             let secret = attestation.isSupported ? try await attested(rotating: false) : try await unattested()
-            store.secret = secret
+            try save(secret)
             store.backoff = nil
             return secret
+        } catch DeviceRegistrationError.revoked {
+            throw DeviceRegistrationError.revoked
         } catch {
             recordFailure()
             throw error
@@ -212,14 +238,15 @@ public actor DeviceRegistrar: APIPerforming {
                 store.attestKeyID = keyID
                 return secret
             } catch {
+                if case APIError.rejected(403, "device_secret_revoked") = error {
+                    revoked = true
+                    throw DeviceRegistrationError.revoked
+                }
                 guard let remedy = Self.remedy(for: error, rotating: rotating), spent.insert(remedy).inserted else { throw error }
                 switch remedy {
                 case .newKey, .newChallenge: store.attestKeyID = nil
                 case .rotate: rotating = true
                 case .issue: rotating = false
-                case .newDevice:
-                    startAsNewDevice()
-                    rotating = false
                 }
             }
         }
@@ -239,7 +266,7 @@ public actor DeviceRegistrar: APIPerforming {
         }
     }
 
-    private enum Remedy { case newKey, newChallenge, rotate, issue, newDevice }
+    private enum Remedy { case newKey, newChallenge, rotate, issue }
 
     private static func remedy(for error: Error, rotating: Bool) -> Remedy? {
         if let error = error as? DeviceAttestationError, error == .invalidKey { return .newKey }
@@ -249,7 +276,6 @@ public actor DeviceRegistrar: APIPerforming {
         case (409, "challenge_invalid_or_used"): return .newChallenge
         case (409, "secret_already_issued") where !rotating: return .rotate
         case (404, "no_secret_issued") where rotating: return .issue
-        case (403, "device_secret_revoked"): return .newDevice
         default: return nil
         }
     }
@@ -261,6 +287,13 @@ public actor DeviceRegistrar: APIPerforming {
         deviceIDChanged()
     }
 
+    /// Stores `secret` and checks it stuck: a store that quietly loses it would make every later call
+    /// register all over again.
+    private func save(_ secret: String) throws {
+        store.secret = secret
+        guard store.secret == secret else { throw DeviceRegistrationError.storageFailed }
+    }
+
     private func recordFailure() {
         let failures = (store.backoff?.failureCount ?? 0) + 1
         let delay = min(Self.firstDelay * pow(2, Double(failures - 1)), Self.longestDelay)
@@ -270,28 +303,53 @@ public actor DeviceRegistrar: APIPerforming {
 
     // MARK: Mending
 
-    /// The server turned `rejected` away. Unless another call has already replaced it, get a
-    /// working secret: the current one rotates itself, a lost one is re-earned by attestation, a
-    /// revoked one means starting over as a new device.
+    /// The server turned `rejected` away: get a working secret. The current one rotates itself and
+    /// a lost one is re-earned by attestation. A revoked one is final (`revoked`), because
+    /// revocation is for abuse and there is no way back from it.
+    ///
+    /// Calls that were all turned away with the same secret share one mend.
     private func mend(after problem: DeviceSecretProblem, rejecting rejected: String) async throws {
-        guard store.secret == rejected else { return }
         if problem == .revoked {
-            startAsNewDevice()
-            try await ensureRegistered()
-            return
+            revoked = true
+            throw DeviceRegistrationError.revoked
         }
+        if let mending, mending.rejected == rejected { return try await mending.task.value }
+        // Another call has already replaced it: nothing to mend, the caller tries the new one.
+        guard store.secret == rejected else { return }
+        // A server that keeps refusing doesn't get a rotation per queued upload.
+        if let backoff = store.backoff, backoff.nextAttempt > now() {
+            throw DeviceRegistrationError.backingOff(until: backoff.nextAttempt)
+        }
+        let task = Task { try await self.rotate(rejecting: rejected) }
+        mending = (rejected, task)
+        defer { mending = nil }
+        try await task.value
+    }
+
+    /// The reasons that mean the server doesn't hold a usable secret for this device. Anything
+    /// else (a captive portal's page, a proxy's 403, a 5xx) says nothing about the secret.
+    private static let secretReasons: Set<String> = [
+        "device_secret_invalid", "no_secret_issued", "device_auth_required", "device_secret_required",
+    ]
+
+    private func rotate(rejecting rejected: String) async throws {
         do {
-            store.secret = try await makeClient(secret: rejected).rotateDeviceSecret()
+            let rotated = try await makeClient(secret: rejected).rotateDeviceSecret()
+            // The server now knows only this one; whatever was stored beside it is dead.
+            do { try save(rotated) } catch { recordFailure(); throw error }
         } catch APIError.rejected(let status, let reason) {
             if reason == "device_secret_revoked" {
-                startAsNewDevice()
-            } else if status == 404 || status == 401 || status == 403 {
-                store.secret = nil
-            } else {
+                revoked = true
+                throw DeviceRegistrationError.revoked
+            }
+            guard let reason, Self.secretReasons.contains(reason) else {
+                recordFailure()
                 throw APIError.rejected(status: status, reason: reason)
             }
+            // Never wipe a secret another call stored while this one was away.
+            if store.secret == rejected { store.secret = nil }
             // The old secret is no use: re-earn one through the attestation.
-            try await ensureRegistered()
+            if store.secret == nil { try await ensureRegistered() }
         }
     }
 }

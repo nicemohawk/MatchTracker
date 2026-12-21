@@ -13,6 +13,8 @@ final class TeamSafetyStore {
 
     private(set) var blockList: BlockList
     @ObservationIgnored private let defaults: UserDefaults?
+    /// Bumped by every change made here, so a sync can tell the server's answer is out of date.
+    @ObservationIgnored private var changeCount = 0
 
     private static let defaultsKey = "teamBlockList"
 
@@ -62,6 +64,7 @@ final class TeamSafetyStore {
     // MARK: Blocking
 
     func block(name: String, memberID: String?, teamCode: String) {
+        changeCount += 1
         blockList.block(name: name, memberID: memberID, teamCode: teamCode)
         save()
         guard let memberID, talksToServer else { return }
@@ -69,6 +72,7 @@ final class TeamSafetyStore {
     }
 
     func unblock(_ member: BlockedMember) {
+        changeCount += 1
         blockList.unblock(member)
         save()
         guard let memberID = member.memberID, talksToServer else { return }
@@ -76,31 +80,37 @@ final class TeamSafetyStore {
     }
 
     private func sendBlock(_ memberID: String) async {
-        guard let client = await Self.makeClient() else { return }
         do {
-            try await client.block(memberID: memberID)
+            try await DeviceRegistration.registrar.perform { try await $0.block(memberID: memberID) }
+            changeCount += 1
             blockList.didBlockOnServer(memberID: memberID)
-        } catch TeamSafetyError.httpStatus(let status) where status == 400 || status == 404 {
-            // The server won't take this one, so the name is all that hides them.
+        } catch let error as APIError where error.refusesMember {
+            // The server says it has no such member (or it's this device's own): the name is all that hides them.
+            changeCount += 1
             blockList.keepByNameOnly(memberID: memberID)
         } catch {
-            return // Sent again at the next sync.
+            return // Anything else says nothing about them: sent again at the next sync.
         }
         save()
     }
 
     private func sendUnblock(_ memberID: String) async {
-        guard let client = await Self.makeClient(), (try? await client.unblock(memberID: memberID)) != nil else { return }
+        guard (try? await DeviceRegistration.registrar.perform({ try await $0.unblock(memberID: memberID) })) != nil else { return }
+        changeCount += 1
         blockList.didUnblockOnServer(memberID)
         save()
     }
 
     /// Brings this device's list in line with the server's, and sends what the server hasn't heard.
+    /// Blocks are only ever added here: one the server lacks is sent again, never dropped.
     func sync() async {
-        guard talksToServer, let client = await Self.makeClient() else { return }
+        guard talksToServer else { return }
+        blockList.bindToServer(deviceID: DeviceRegistration.credentials.deviceID)
         for memberID in blockList.memberIDsToUnblock { await sendUnblock(memberID) }
-        guard let remote = try? await client.blocks() else { return }
-        let unsent = blockList.reconcile(with: remote)
+        let startedAt = changeCount
+        guard let remote = try? await DeviceRegistration.registrar.perform({ try await $0.blocks() }) else { return }
+        // Blocked or unblocked while that was on its way: its list can't be trusted to be the latest.
+        let unsent = blockList.reconcile(with: remote, remoteIsCurrent: changeCount == startedAt)
         save()
         for memberID in unsent { await sendBlock(memberID) }
     }
@@ -114,8 +124,9 @@ final class TeamSafetyStore {
             return
         }
         #endif
-        guard let client = await Self.makeClient() else { throw TeamSafetyError.notReady }
-        try await client.report(target, teamCode: teamCode, reason: reason, note: note)
+        try await DeviceRegistration.registrar.perform {
+            try await $0.report(target, teamCode: teamCode, reason: reason, note: note)
+        }
     }
 
     /// What went wrong, for a person.
@@ -123,22 +134,29 @@ final class TeamSafetyStore {
         switch error {
         case let error as URLError where [.notConnectedToInternet, .dataNotAllowed, .networkConnectionLost].contains(error.code):
             return String(localized: "You're offline. Connect and try again.")
-        case TeamSafetyError.notReady:
+        case DeviceRegistrationError.revoked, APIError.deviceSecret(.revoked):
+            return TeamService.explain(DeviceRegistrationError.revoked)
+        case is DeviceRegistrationError, APIError.deviceSecret:
             return String(localized: "Reporting is still setting up on this device. Try again in a moment.")
         default:
             return String(localized: "The report didn't go through. Try again in a moment.")
         }
     }
+}
 
-    // MARK: Client
+/// The ids the server has given the names on a team screen. Two teammates can share a name (or both
+/// be "No name"), so a name only stands for an id when exactly one person has been seen with it.
+/// Rows that come with their own `memberID` should use that instead.
+struct MemberDirectory {
+    private var idsByName: [String: Set<String>] = [:]
 
-    /// The one place the device's credentials meet the safety calls. Nil until the device has an id;
-    /// without a secret the client refuses to send.
-    /// Signed in the same way as every other team call: registered first, with this device's secret.
-    private static func makeClient() async -> TeamSafetyClient? {
-        guard let secret = try? await DeviceRegistration.registrar.ensureRegistered() else { return nil }
-        return TeamSafetyClient(baseURL: SettingsStore.shared.baseURL,
-                                deviceID: DeviceRegistration.credentials.deviceID, secret: secret)
+    mutating func note(name: String, memberID: String?) {
+        guard let memberID else { return }
+        idsByName[name, default: []].insert(memberID)
     }
 
+    func memberID(forName name: String) -> String? {
+        guard let ids = idsByName[name], ids.count == 1 else { return nil }
+        return ids.first
+    }
 }

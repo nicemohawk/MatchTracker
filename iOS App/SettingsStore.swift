@@ -96,9 +96,12 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    /// Effective backend base URL: override if valid, otherwise the Kit default.
+    /// Effective backend base URL: the Kit default, or in DEBUG builds the override if valid. A
+    /// release build never reads the override, so a leftover value can't redirect the device's secret.
     var baseURL: URL {
+        #if DEBUG
         if let url = URL(string: serverURLOverride), url.scheme != nil { return url }
+        #endif
         return APIClient.defaultBaseURL
     }
 

@@ -262,16 +262,24 @@ enum TeamService {
         let name = membership.name ?? String(localized: "Team \(code)")
         do {
             let created = try await run { try await $0.createTeam(name: name, idempotencyKey: key) }
-            let outcome = TeamCodeMigration.apply(created, replacing: code, memberships: settings.teamMemberships,
-                                                  teamCode: settings.teamCode, viewedTeam: settings.viewedTeam)
-            settings.teamMemberships = outcome.memberships
-            settings.teamCode = outcome.teamCode
-            settings.viewedTeam = outcome.viewedTeam
-            settings.confirmedTeams.removeAll { $0 == code }
-            settings.pendingTeamCodeChange = outcome.change
+            // The settings publish to SwiftUI, so they change on the main actor.
+            await MainActor.run {
+                let outcome = TeamCodeMigration.apply(created, replacing: code, memberships: settings.teamMemberships,
+                                                      teamCode: settings.teamCode, viewedTeam: settings.viewedTeam)
+                settings.teamMemberships = outcome.memberships
+                settings.teamCode = outcome.teamCode
+                settings.viewedTeam = outcome.viewedTeam
+                settings.confirmedTeams.removeAll { $0 == code }
+                settings.pendingTeamCodeChange = outcome.change
+            }
             AppGroup.defaults.removeObject(forKey: keyName)
+            // Matches already waiting to upload would otherwise start a second team under the old code.
+            NotificationCenter.default.post(name: .teamCodeMigrated, object: nil,
+                                            userInfo: ["oldCode": code, "newCode": created.code])
             _ = try? await run { try await $0.joinTeam(code: created.code) }
-            if settings.teamMemberships.contains(where: { $0.code == created.code }) { settings.confirmedTeams.append(created.code) }
+            if settings.teamMemberships.contains(where: { $0.code == created.code }) {
+                await MainActor.run { settings.confirmedTeams.append(created.code) }
+            }
         } catch APIError.httpStatus(409) {
             // The team an earlier try made is gone: the next try is a new attempt.
             AppGroup.defaults.removeObject(forKey: keyName)
@@ -313,6 +321,8 @@ enum TeamService {
             return String(localized: "You're offline. Connect and try again.")
         case DeviceRegistrationError.unsupported:
             return String(localized: "Teams aren't available on this device.")
+        case DeviceRegistrationError.revoked, APIError.deviceSecret(.revoked):
+            return String(localized: "This device can't use teams anymore. Contact support.")
         case is DeviceRegistrationError, APIError.deviceSecret:
             return String(localized: "Team features are still setting up on this device. Try again in a moment.")
         case APIError.teamNotFound:
@@ -352,4 +362,9 @@ enum TeamService {
         default: return explain(error)
         }
     }
+}
+
+extension Notification.Name {
+    /// A team's code changed on the server; `userInfo` has `oldCode` and `newCode`.
+    static let teamCodeMigrated = Notification.Name("teamCodeMigrated")
 }

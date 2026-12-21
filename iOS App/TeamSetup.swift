@@ -222,7 +222,7 @@ struct TeamCreateSheet: View {
                 let made = try await TeamService.create(name: name, idempotencyKey: key)
                 let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName,
                                         kit: KitColors.isChosen ? KitColors.current.id : nil)
-                environment.joinTeam(invite, as: playerName)
+                environment.joinTeam(invite, as: playerName, startedHere: true)
                 AnalyticsCenter.shared.record(.teamCreated)
                 withAnimation { created = invite }
             } catch APIError.httpStatus(409) {
