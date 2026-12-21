@@ -84,16 +84,21 @@ jobs:
       # Plain builds, unsigned: nothing runs, so CloudKit never meets the missing signature.
       - name: Build the phone app
         run: |
-          set -o pipefail
+          mkdir -p build
+          status=0
           xcodebuild build -scheme MatchTracker -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO | tail -40
+            -derivedDataPath build/DerivedData -skipPackagePluginValidation ARCHS=arm64 \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO > build/phone.log || status=$?
+          grep -E "error:|warning: unable|BUILD (SUCCEEDED|FAILED)" build/phone.log | sort -u | head -60
+          exit $status
       - name: Build the watch app
         run: |
-          set -o pipefail
+          status=0
           xcodebuild build -scheme "MatchTracker Watch App" -destination "generic/platform=watchOS Simulator" \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO | tail -40
+            -derivedDataPath build/DerivedData -skipPackagePluginValidation ARCHS=arm64 \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO > build/watch.log || status=$?
+          grep -E "error:|warning: unable|BUILD (SUCCEEDED|FAILED)" build/watch.log | sort -u | head -60
+          exit $status
 
   ui:
     name: Phone smoke and watch UI tests (macOS)
