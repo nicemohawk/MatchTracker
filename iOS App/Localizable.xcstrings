@@ -496,6 +496,17 @@
         }
       }
     },
+    "%@’s Team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@’s Team"
+          }
+        }
+      }
+    },
     "%lld" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -966,13 +977,13 @@
         }
       }
     },
-    "2. Tap Apps, then MatchTracker." : {
+    "2. Tap Apps, then Match Tracks." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "2. Tap Apps, then MatchTracker."
+            "value" : "2. Tap Apps, then Match Tracks."
           }
         }
       }
@@ -1021,13 +1032,13 @@
         }
       }
     },
-    "A shared match's route, average heart rate and effort also go to the MatchTracker server, which uses the route to map fields. They aren't shown to your team." : {
+    "A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "A shared match's route, average heart rate and effort also go to the MatchTracker server, which uses the route to map fields. They aren't shown to your team."
+            "value" : "A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team."
           }
         }
       }
@@ -1187,13 +1198,13 @@
         }
       }
     },
-    "Add Notes with MatchTracker Team" : {
+    "Add Notes with Match Tracks Team" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Add Notes with MatchTracker Team"
+            "value" : "Add Notes with Match Tracks Team"
           }
         }
       }
@@ -1396,35 +1407,24 @@
         }
       }
     },
-    "Allow location for MatchTracker in Settings to show where you are on the map." : {
+    "Allow location for Match Tracks in Settings to show where you are on the map." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Allow location for MatchTracker in Settings to show where you are on the map."
+            "value" : "Allow location for Match Tracks in Settings to show where you are on the map."
           }
         }
       }
     },
-    "Always free: your team, its numbers, formations and live matches, recording, heat maps, importing your history and sharing." : {
+    "Always free: recording, heat maps, scores and events, your match history, sharing, importing from Health, and joining or starting a team with its roster and leaderboard." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Always free: your team, its numbers, formations and live matches, recording, heat maps, importing your history and sharing."
-          }
-        }
-      }
-    },
-    "An extra for whoever wants it." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "An extra for whoever wants it."
+            "value" : "Always free: recording, heat maps, scores and events, your match history, sharing, importing from Health, and joining or starting a team with its roster and leaderboard."
           }
         }
       }
@@ -1639,6 +1639,17 @@
         }
       }
     },
+    "Birth year" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Birth year"
+          }
+        }
+      }
+    },
     "Block" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1762,13 +1773,13 @@
         }
       }
     },
-    "Calendar access is off for MatchTracker. Turn on full access in Settings to see your fixtures." : {
+    "Calendar access is off for Match Tracks. Turn on full access in Settings to see your fixtures." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Calendar access is off for MatchTracker. Turn on full access in Settings to see your fixtures."
+            "value" : "Calendar access is off for Match Tracks. Turn on full access in Settings to see your fixtures."
           }
         }
       }
@@ -2026,6 +2037,17 @@
         }
       }
     },
+    "Choose a year" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Choose a year"
+          }
+        }
+      }
+    },
     "Choose Another Calendar" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -2059,13 +2081,13 @@
         }
       }
     },
-    "Choose the calendar your matches are in. Teams on TeamSnap or Spond can add theirs to Calendar. MatchTracker only reads it, and nothing leaves this device." : {
+    "Choose the calendar your matches are in. Teams on TeamSnap or Spond can add theirs to Calendar. Match Tracks only reads it, and nothing leaves this device." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Choose the calendar your matches are in. Teams on TeamSnap or Spond can add theirs to Calendar. MatchTracker only reads it, and nothing leaves this device."
+            "value" : "Choose the calendar your matches are in. Teams on TeamSnap or Spond can add theirs to Calendar. Match Tracks only reads it, and nothing leaves this device."
           }
         }
       }
@@ -2099,6 +2121,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Close camera"
+          }
+        }
+      }
+    },
+    "Coach dashboard" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Coach dashboard"
           }
         }
       }
@@ -3084,13 +3117,24 @@
         }
       }
     },
-    "Every soccer workout MatchTracker can see in Health is already here." : {
+    "Every run, and the ones that mattered." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Every soccer workout MatchTracker can see in Health is already here."
+            "value" : "Every run, and the ones that mattered."
+          }
+        }
+      }
+    },
+    "Every soccer workout Match Tracks can see in Health is already here." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Every soccer workout Match Tracks can see in Health is already here."
           }
         }
       }
@@ -3102,6 +3146,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Everyone"
+          }
+        }
+      }
+    },
+    "Everything in Plus" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Everything in Plus"
           }
         }
       }
@@ -3168,6 +3223,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Exporting"
+          }
+        }
+      }
+    },
+    "Exports and replays" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Exports and replays"
           }
         }
       }
@@ -3392,6 +3458,17 @@
         }
       }
     },
+    "Follow who’s on and what’s happening, as it happens." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Follow who’s on and what’s happening, as it happens."
+          }
+        }
+      }
+    },
     "For now, share a match’s FIT file from Export Data and upload it on Strava’s website." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -3403,13 +3480,13 @@
         }
       }
     },
-    "For someone without MatchTracker. The name stays on this device." : {
+    "For someone without Match Tracks. The name stays on this device." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "For someone without MatchTracker. The name stays on this device."
+            "value" : "For someone without Match Tracks. The name stays on this device."
           }
         }
       }
@@ -3778,6 +3855,17 @@
         }
       }
     },
+    "GPX, CSV and TCX files, and a replay video to share." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GPX, CSV and TCX files, and a replay video to share."
+          }
+        }
+      }
+    },
     "Great finish" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -4064,6 +4152,17 @@
         }
       }
     },
+    "How hard each match was on you." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "How hard each match was on you."
+          }
+        }
+      }
+    },
     "How hard was it?" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -4319,13 +4418,13 @@
         }
       }
     },
-    "iOS keeps reading permission private, so MatchTracker can’t tell whether it’s on. If matches are missing, it’s probably off." : {
+    "iOS keeps reading permission private, so Match Tracks can’t tell whether it’s on. If matches are missing, it’s probably off." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "iOS keeps reading permission private, so MatchTracker can’t tell whether it’s on. If matches are missing, it’s probably off."
+            "value" : "iOS keeps reading permission private, so Match Tracks can’t tell whether it’s on. If matches are missing, it’s probably off."
           }
         }
       }
@@ -4385,13 +4484,13 @@
         }
       }
     },
-    "It will be removed from MatchTracker and, when possible, from Apple Health." : {
+    "It will be removed from Match Tracks and, when possible, from Apple Health." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "It will be removed from MatchTracker and, when possible, from Apple Health."
+            "value" : "It will be removed from Match Tracks and, when possible, from Apple Health."
           }
         }
       }
@@ -4524,6 +4623,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Keep It All"
+          }
+        }
+      }
+    },
+    "Keep the moments from the sideline." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Keep the moments from the sideline."
           }
         }
       }
@@ -4788,6 +4898,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Live match"
+          }
+        }
+      }
+    },
+    "Live match view" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Live match view"
           }
         }
       }
@@ -5122,6 +5243,149 @@
         }
       }
     },
+    "Match Tracks" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks"
+          }
+        }
+      }
+    },
+    "Match Tracks couldn't confirm your subscription yet. Try again in a minute." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks couldn't confirm your subscription yet. Try again in a minute."
+          }
+        }
+      }
+    },
+    "Match Tracks couldn’t load the subscription from the App Store. Try again in a moment." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks couldn’t load the subscription from the App Store. Try again in a moment."
+          }
+        }
+      }
+    },
+    "Match Tracks couldn’t make out a field in this view. Try with one field filling the screen, or draw its corners." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks couldn’t make out a field in this view. Try with one field filling the screen, or draw its corners."
+          }
+        }
+      }
+    },
+    "Match Tracks found this outline in satellite imagery." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks found this outline in satellite imagery."
+          }
+        }
+      }
+    },
+    "Match Tracks hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record."
+          }
+        }
+      }
+    },
+    "Match Tracks is for ages 13 and up" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks is for ages 13 and up"
+          }
+        }
+      }
+    },
+    "Match Tracks is for people 13 and over, so we ask once. We keep only whether you’re 13 or over, never the year." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks is for people 13 and over, so we ask once. We keep only whether you’re 13 or over, never the year."
+          }
+        }
+      }
+    },
+    "Match Tracks isn't allowed to add to your photos. You can change that in Settings." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks isn't allowed to add to your photos. You can change that in Settings."
+          }
+        }
+      }
+    },
+    "Match Tracks matches" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks matches"
+          }
+        }
+      }
+    },
+    "Match Tracks Plus" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks Plus"
+          }
+        }
+      }
+    },
+    "Match Tracks Team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks Team"
+          }
+        }
+      }
+    },
+    "Match Tracks worked this outline out from where you ran." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks worked this outline out from where you ran."
+          }
+        }
+      }
+    },
     "Matches" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5221,50 +5485,6 @@
         }
       }
     },
-    "MatchTracker" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker"
-          }
-        }
-      }
-    },
-    "MatchTracker couldn't confirm your subscription yet. Try again in a minute." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker couldn't confirm your subscription yet. Try again in a minute."
-          }
-        }
-      }
-    },
-    "MatchTracker couldn’t load the subscription from the App Store. Try again in a moment." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker couldn’t load the subscription from the App Store. Try again in a moment."
-          }
-        }
-      }
-    },
-    "MatchTracker couldn’t make out a field in this view. Try with one field filling the screen, or draw its corners." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker couldn’t make out a field in this view. Try with one field filling the screen, or draw its corners."
-          }
-        }
-      }
-    },
     "MatchTracker couldn’t read your workouts from Health. You can import them later from Settings." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5272,72 +5492,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "MatchTracker couldn’t read your workouts from Health. You can import them later from Settings."
-          }
-        }
-      }
-    },
-    "MatchTracker found this outline in satellite imagery." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker found this outline in satellite imagery."
-          }
-        }
-      }
-    },
-    "MatchTracker hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record."
-          }
-        }
-      }
-    },
-    "MatchTracker isn't allowed to add to your photos. You can change that in Settings." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker isn't allowed to add to your photos. You can change that in Settings."
-          }
-        }
-      }
-    },
-    "MatchTracker matches" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker matches"
-          }
-        }
-      }
-    },
-    "MatchTracker Team" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker Team"
-          }
-        }
-      }
-    },
-    "MatchTracker worked this outline out from where you ran." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker worked this outline out from where you ran."
           }
         }
       }
@@ -6145,6 +6299,17 @@
         }
       }
     },
+    "Notes on moments" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Notes on moments"
+          }
+        }
+      }
+    },
     "Nothing in the next two months of %@ looks like a match." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -6200,13 +6365,13 @@
         }
       }
     },
-    "Nothing was imported. Make sure MatchTracker can read your workouts in the Health app." : {
+    "Nothing was imported. Make sure Match Tracks can read your workouts in the Health app." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Nothing was imported. Make sure MatchTracker can read your workouts in the Health app."
+            "value" : "Nothing was imported. Make sure Match Tracks can read your workouts in the Health app."
           }
         }
       }
@@ -6343,6 +6508,17 @@
         }
       }
     },
+    "One subscription covers one team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "One subscription covers one team."
+          }
+        }
+      }
+    },
     "Only on this device until you share it. Drop one player on another to swap." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -6387,13 +6563,13 @@
         }
       }
     },
-    "Open MatchTracker on your watch and tap the match you’re playing. Your iPhone can stay in your bag." : {
+    "Open Match Tracks on your watch and tap the match you’re playing. Your iPhone can stay in your bag." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Open MatchTracker on your watch and tap the match you’re playing. Your iPhone can stay in your bag."
+            "value" : "Open Match Tracks on your watch and tap the match you’re playing. Your iPhone can stay in your bag."
           }
         }
       }
@@ -6453,24 +6629,24 @@
         }
       }
     },
-    "Opens MatchTracker on your Apple Watch and starts recording." : {
+    "Opens Match Tracks on your Apple Watch and starts recording." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Opens MatchTracker on your Apple Watch and starts recording."
+            "value" : "Opens Match Tracks on your Apple Watch and starts recording."
           }
         }
       }
     },
-    "Opens MatchTracker on your watch and starts recording" : {
+    "Opens Match Tracks on your watch and starts recording" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Opens MatchTracker on your watch and starts recording"
+            "value" : "Opens Match Tracks on your watch and starts recording"
           }
         }
       }
@@ -6846,6 +7022,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Playing and resting, with your heart rate"
+          }
+        }
+      }
+    },
+    "Playing time and load for every player." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Playing time and load for every player."
           }
         }
       }
@@ -7334,6 +7521,17 @@
         }
       }
     },
+    "Run breakdown and key runs" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Run breakdown and key runs"
+          }
+        }
+      }
+    },
     "Running" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -7565,6 +7763,17 @@
         }
       }
     },
+    "Season trends and personal bests" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Season trends and personal bests"
+          }
+        }
+      }
+    },
     "Second half" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -7572,6 +7781,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Second half"
+          }
+        }
+      }
+    },
+    "See how you’re moving across the season." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "See how you’re moving across the season."
           }
         }
       }
@@ -7660,6 +7880,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Server URL override"
+          }
+        }
+      }
+    },
+    "Set the shape and who plays where." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Set the shape and who plays where."
           }
         }
       }
@@ -8192,6 +8423,17 @@
         }
       }
     },
+    "Start with 7 days free. Cancel any time." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start with 7 days free. Cancel any time."
+          }
+        }
+      }
+    },
     "Starting your team" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8666,13 +8908,13 @@
         }
       }
     },
-    "Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work." : {
+    "Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work."
+            "value" : "Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work."
           }
         }
       }
@@ -8865,13 +9107,13 @@
         }
       }
     },
-    "There’s no Team subscription on this Apple Account." : {
+    "There’s no subscription on this Apple Account." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "There’s no Team subscription on this Apple Account."
+            "value" : "There’s no subscription on this Apple Account."
           }
         }
       }
@@ -9107,6 +9349,17 @@
         }
       }
     },
+    "Training load" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Training load"
+          }
+        }
+      }
+    },
     "Training sites that don't take FIT" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9114,6 +9367,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Training sites that don't take FIT"
+          }
+        }
+      }
+    },
+    "Trends, training load, key runs, clips and exports for you." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Trends, training load, key runs, clips and exports for you."
           }
         }
       }
@@ -9129,13 +9393,13 @@
         }
       }
     },
-    "Turn on Workout Effort for MatchTracker in Health, under Sharing, Apps." : {
+    "Turn on Workout Effort for Match Tracks in Health, under Sharing, Apps." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Turn on Workout Effort for MatchTracker in Health, under Sharing, Apps."
+            "value" : "Turn on Workout Effort for Match Tracks in Health, under Sharing, Apps."
           }
         }
       }
@@ -9213,6 +9477,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "unknown"
+          }
+        }
+      }
+    },
+    "Unlock with Plus" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unlock with Plus"
+          }
+        }
+      }
+    },
+    "Unlock with Team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unlock with Team"
           }
         }
       }
@@ -9362,6 +9648,17 @@
         }
       }
     },
+    "Video clips" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Video clips"
+          }
+        }
+      }
+    },
     "vs %@" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9494,6 +9791,17 @@
         }
       }
     },
+    "We’re sorry, we can’t let you in yet. Nothing about you was saved. Thank you for being straight with us. You’re welcome back when you’re 13." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We’re sorry, we can’t let you in yet. Nothing about you was saved. Thank you for being straight with us. You’re welcome back when you’re 13."
+          }
+        }
+      }
+    },
     "What happened" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9501,6 +9809,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "What happened"
+          }
+        }
+      }
+    },
+    "What year were you born?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What year were you born?"
           }
         }
       }
@@ -9560,13 +9879,13 @@
         }
       }
     },
-    "Where you play. MatchTracker lines your heat map up with the field’s outline." : {
+    "Where you play. Match Tracks lines your heat map up with the field’s outline." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Where you play. MatchTracker lines your heat map up with the field’s outline."
+            "value" : "Where you play. Match Tracks lines your heat map up with the field’s outline."
           }
         }
       }
@@ -9776,17 +10095,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Workouts, routes, distance, energy and heart rate."
-          }
-        }
-      }
-    },
-    "Write notes on moments" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Write notes on moments"
           }
         }
       }
@@ -10023,13 +10331,13 @@
         }
       }
     },
-    "You're the captain. You'll get an invite to send to your teammates." : {
+    "You're the captain. The invite is ready to send as soon as the team is." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "You're the captain. You'll get an invite to send to your teammates."
+            "value" : "You're the captain. The invite is ready to send as soon as the team is."
           }
         }
       }
@@ -10133,13 +10441,13 @@
         }
       }
     },
-    "Your matches are workouts in Apple Health. MatchTracker needs to see them to show them." : {
+    "Your matches are workouts in Apple Health. Match Tracks needs to see them to show them." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your matches are workouts in Apple Health. MatchTracker needs to see them to show them."
+            "value" : "Your matches are workouts in Apple Health. Match Tracks needs to see them to show them."
           }
         }
       }
@@ -10155,13 +10463,13 @@
         }
       }
     },
-    "Your matches, fields and live updates are removed from the MatchTracker server. You leave your teams. What’s on this iPhone stays." : {
+    "Your matches, fields and live updates are removed from the Match Tracks server. You leave your teams. What’s on this iPhone stays." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your matches, fields and live updates are removed from the MatchTracker server. You leave your teams. What’s on this iPhone stays."
+            "value" : "Your matches, fields and live updates are removed from the Match Tracks server. You leave your teams. What’s on this iPhone stays."
           }
         }
       }
@@ -10408,13 +10716,13 @@
         }
       }
     },
-    "Your watch has a different build. Reinstall MatchTracker from the Watch app to match." : {
+    "Your watch has a different build. Reinstall Match Tracks from the Watch app to match." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your watch has a different build. Reinstall MatchTracker from the Watch app to match."
+            "value" : "Your watch has a different build. Reinstall Match Tracks from the Watch app to match."
           }
         }
       }

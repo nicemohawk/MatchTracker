@@ -131,7 +131,7 @@ private struct Pitch: View {
 
     private var subtitle: String {
         tier == .team
-            ? String(localized: "One person pays, the whole team gets it. Covers one team.")
+            ? String(localized: "One subscription covers one team.")
             : String(localized: "Start with 7 days free. Cancel any time.")
     }
 

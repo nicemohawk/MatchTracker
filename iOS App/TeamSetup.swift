@@ -236,7 +236,6 @@ struct TeamReadyView: View {
     var sendsAtOnce = false
     let onDone: () -> Void
 
-    @State private var isSharing = false
 
     var body: some View {
         ScrollView {
@@ -271,36 +270,39 @@ struct TeamReadyView: View {
         }
         .canvasBackground()
         .bottomActionBar {
-            Button("Send Invite") { isSharing = true }
+            Button("Send Invite", action: sendInvite)
                 .buttonStyle(.primaryAction)
         }
-        .sheet(isPresented: $isSharing) {
-            InviteShareSheet(message: invite.message) { AnalyticsCenter.shared.record(.inviteSent) }
-                .presentationDetents([.medium, .large])
-        }
-        .task { if sendsAtOnce { isSharing = true } }
+        .task { if sendsAtOnce { sendInvite() } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
         }
     }
+
+    private func sendInvite() {
+        InviteShareSheet.present(invite.message) { AnalyticsCenter.shared.record(.inviteSent) }
+    }
 }
 
-/// The system share sheet with a way to hear that the invite was really sent. A cancelled sheet
-/// reports `completed == false`, so `.inviteSent` is only recorded when a share went through.
-private struct InviteShareSheet: UIViewControllerRepresentable {
-    let message: String
-    let onSent: () -> Void
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
+/// The system share sheet, presented by UIKit so it looks and sizes as it does everywhere else,
+/// with a way to hear that the invite really went: a cancelled sheet isn't `.inviteSent`.
+@MainActor
+private enum InviteShareSheet {
+    static func present(_ message: String, onSent: @escaping () -> Void) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard var top = scene?.keyWindow?.rootViewController else { return }
+        while let presented = top.presentedViewController { top = presented }
         let controller = UIActivityViewController(activityItems: [message], applicationActivities: nil)
         controller.completionWithItemsHandler = { _, completed, _, _ in
             if completed { onSent() }
         }
-        return controller
+        // iPad shows it as a popover, anchored near the Send Invite bar.
+        controller.popoverPresentationController?.sourceView = top.view
+        controller.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 60, width: 0, height: 0)
+        top.present(controller, animated: true)
     }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Unavailable

@@ -721,6 +721,39 @@
         }
       }
     },
+    "Match Tracks" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks"
+          }
+        }
+      }
+    },
+    "Match Tracks is for people 13 and over, so it can’t record here." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks is for people 13 and over, so it can’t record here."
+          }
+        }
+      }
+    },
+    "Match Tracks needs permission to record workouts. Allow it under Health in the Watch app." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks needs permission to record workouts. Allow it under Health in the Watch app."
+          }
+        }
+      }
+    },
     "Match Type" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -728,28 +761,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Match Type"
-          }
-        }
-      }
-    },
-    "MatchTracker" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker"
-          }
-        }
-      }
-    },
-    "MatchTracker needs permission to record workouts. Allow it under Health in the Watch app." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker needs permission to record workouts. Allow it under Health in the Watch app."
           }
         }
       }
@@ -1119,13 +1130,13 @@
         }
       }
     },
-    "Saved to MatchTracker" : {
+    "Saved to Match Tracks" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Saved to MatchTracker"
+            "value" : "Saved to Match Tracks"
           }
         }
       }

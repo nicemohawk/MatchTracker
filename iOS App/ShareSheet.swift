@@ -16,6 +16,7 @@ struct ShareMatchSheet: View {
     @State private var kind = Kind.picture
     @AppStorage("shareShowsFieldName") private var showsFieldName = true
     @Environment(\.dismiss) private var dismiss
+    @Environment(EntitlementStore.self) private var entitlements
 
     private enum Kind: Hashable { case picture, replay }
 
@@ -46,7 +47,11 @@ struct ShareMatchSheet: View {
                         }
                         switch kind {
                         case .picture: SharePictureView(match: match, showsFieldName: $showsFieldName)
-                        case .replay: ShareReplayView(match: match, showsFieldName: $showsFieldName).gated(.replayExport)
+                        case .replay:
+                            // Anyone sharing has a match, so the lock is down to the tier alone.
+                            ShareReplayView(match: match, showsFieldName: $showsFieldName,
+                                            makesFilm: entitlements.state(of: .replayExport, hasRecordedMatch: true) == .open)
+                                .gated(.replayExport)
                         }
                     }
                 } else {
@@ -224,6 +229,8 @@ private struct SharePictureView: View {
 private struct ShareReplayView: View {
     let match: ShareMatch
     @Binding var showsFieldName: Bool
+    /// False behind the Plus lock: the poster shows, but no film is made until it can be shared.
+    var makesFilm = true
 
     @State private var stage = Stage.working(0)
     @State private var poster: UIImage?
@@ -311,6 +318,7 @@ private struct ShareReplayView: View {
         poster = await Task.detached(priority: .userInitiated) {
             (try? renderer.image(at: MatchReplayRenderer.posterTime)).map { UIImage(cgImage: $0) }
         }.value
+        guard makesFilm else { return }
         do {
             let url = try await renderer.render { progress in
                 Task { @MainActor in
