@@ -41,6 +41,18 @@ struct WatchSettingsView: View {
                 Text("On the score and controls pages. Not available while the screen is locked.")
             }
 
+            if WatchTesterBuild.isEnabled {
+                Section {
+                    NavigationLink {
+                        CalibrationWalkView()
+                    } label: {
+                        settingLabel(String(localized: "Calibration walk"), systemImage: "ruler", tint: WatchTheme.pace)
+                    }
+                } footer: {
+                    Text("Testers only. Nothing is uploaded.")
+                }
+            }
+
             if let teamCode = connectivity.teamCode, !teamCode.isEmpty {
                 Section {
                     settingLabel(teamCode, systemImage: "person.3.fill", tint: WatchTheme.bench)

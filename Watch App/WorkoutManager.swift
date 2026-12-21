@@ -155,6 +155,17 @@ final class WorkoutManager: NSObject {
     @ObservationIgnored private var recoveryOutstanding = false
     /// Matches that have ended and are being saved: on disk, but not interrupted.
     @ObservationIgnored private var savingIDs: Set<UUID> = []
+    /// Battery percent when Start was tapped, for the reliability report. Unknown after a relaunch.
+    @ObservationIgnored private var batteryAtStart: Int?
+    /// The match went through crash or interrupted-match recovery.
+    @ObservationIgnored private var recoveredThisMatch = false
+    /// Below 20% the match stops streaming live to the phone, to last to the whistle.
+    private(set) var lowBatteryMode = false
+    /// The wearer turned it off, so it stays off for this match.
+    @ObservationIgnored private var lowBatteryModeDeclined = false
+    @ObservationIgnored private var checkpointJournal: MatchCheckpointJournal?
+    @ObservationIgnored private var checkpointJournalID: UUID?
+    @ObservationIgnored private var lastCheckpoint = Date()
 
     /// Geometry-first automatic substitution detector. Non-nil only when a field was resolved for
     /// this match (no field → no boundary to reason about → detection disabled, everything else
@@ -206,6 +217,7 @@ final class WorkoutManager: NSObject {
 
     private override init() {
         super.init()
+        WatchBattery.startMonitoring()
         routeRecorder.onFixes = { [weak self] fixes in self?.ingest(fixes) }
     }
 
@@ -294,6 +306,7 @@ final class WorkoutManager: NSObject {
         detectedField = field
         keepsScore = WatchSettings.refereeMode || WatchSettings.keepsScore(format)
         resetForNewMatch(field: field)
+        batteryAtStart = WatchBattery.percent
         let start = Date()
         WatchSettings.recordFormat(format, on: start)
         matchStartDate = start
@@ -354,8 +367,56 @@ final class WorkoutManager: NSObject {
             while let self, self.matchID == id, self.isRecording {
                 self.persistQueue.async { AppGroupStorage.touchInProgress() }
                 self.considerEnding()
+                self.watchBattery()
+                self.checkpointIfDue()
                 try? await Task.sleep(for: .seconds(30))
             }
+        }
+    }
+
+    // MARK: - Low battery and checkpoints
+
+    /// At 20% the live relay to the phone goes quiet. GPS and everything else carry on unchanged.
+    @MainActor
+    private func watchBattery() {
+        guard !lowBatteryMode, !lowBatteryModeDeclined, let level = WatchBattery.level, level <= WatchBattery.lowLevel else { return }
+        lowBatteryMode = true
+        liveStreamer.stop()
+        WKInterfaceDevice.current().play(.notification)
+        MatchLog.info("battery: low battery mode on at \(Int(level * 100))%, live relay off", category: "workout")
+    }
+
+    /// Back to streaming, and not switched on again for this match.
+    @MainActor
+    func turnOffLowBatteryMode() {
+        guard lowBatteryMode else { return }
+        lowBatteryMode = false
+        lowBatteryModeDeclined = true
+        liveStreamer.start { [weak self] in self?.makeLiveUpdate() }
+        MatchLog.info("battery: low battery mode turned off by the wearer", category: "workout")
+    }
+
+    /// Every two minutes, what HealthKit alone would lose with the session: heart rate, energy, motion.
+    @MainActor
+    private func checkpointIfDue() {
+        guard Date().timeIntervalSince(lastCheckpoint) >= MatchCheckpointJournal.interval else { return }
+        lastCheckpoint = Date()
+        let id = matchID
+        if checkpointJournal == nil || checkpointJournalID != id {
+            checkpointJournal = MatchCheckpointJournal(directory: AppGroupStorage.containerURL, matchID: id)
+            checkpointJournalID = id
+        }
+        guard let journal = checkpointJournal else { return }
+        let readings = heartRates, energy = activeCalories, motion = motionRecorder.trace
+        persistQueue.async {
+            try? journal.checkpoint(heartRates: readings, activeEnergyKilocalories: energy > 0 ? energy : nil, motion: motion)
+        }
+    }
+
+    /// What checkpoints a match wrote, however it has since been resumed.
+    private func removeCheckpoints(matchID: UUID) {
+        persistQueue.async {
+            MatchCheckpointJournal.remove(directory: AppGroupStorage.containerURL, matchID: matchID)
         }
     }
 
@@ -519,6 +580,7 @@ final class WorkoutManager: NSObject {
         let endingBuilder = builder
         _ = routeRecorder.finish()
         routeRecorder.removeJournal(matchID: abandonedID)
+        removeCheckpoints(matchID: abandonedID)
         motionRecorder.reset()
         liveStreamer.stop()
         clearInProgress(matchID: abandonedID)
@@ -831,6 +893,10 @@ final class WorkoutManager: NSObject {
         let teamCode: String?
         let rejectedSubOuts: Int?
         let keepsScore: Bool
+        let reliability: MatchReliability
+        /// Only for a match HealthKit lost the session of: what the checkpoints and the live session held.
+        let recoveredHeartRates: [HeartRateSample]?
+        let recoveredEnergy: Double?
         let file = FinishedRecordFile()
 
         var track: [TrackPoint] { fixes.map(\.point) }
@@ -846,6 +912,9 @@ final class WorkoutManager: NSObject {
             record.track = fixes.isEmpty ? nil : track
             record.rejectedSubOuts = rejectedSubOuts
             record.keepsScore = keepsScore ? nil : false
+            record.reliability = reliability
+            record.recoveredHeartRates = recoveredHeartRates
+            record.recoveredActiveEnergy = recoveredEnergy
             return record
         }
     }
@@ -888,14 +957,25 @@ final class WorkoutManager: NSObject {
         if let indoorSubDetector { WatchSettings.indoorMotion = indoorSubDetector.motion }
         indoorSubDetector = nil
         if let runningLevel = autoSubDetector?.motion.runningLevel { WatchSettings.motionRunningLevel = runningLevel }
+        let fixes = isIndoor ? [] : routeRecorder.finish().filter { $0.point.timestamp <= end }
+        let reliability = MatchReliability(
+            durationMinutes: Int((end.timeIntervalSince(matchStartDate) / 60).rounded()),
+            watchModel: WatchDeviceInfo.model, watchOSVersion: WatchDeviceInfo.osVersion,
+            batteryAtStart: batteryAtStart, batteryAtEnd: WatchBattery.percent,
+            gpsComplete: MatchReliabilityChecks.gpsComplete(fixTimes: fixes.map(\.point.timestamp), isOutdoor: !isIndoor,
+                                                            from: matchStartDate, to: end),
+            heartRateComplete: MatchReliabilityChecks.covers(heartRates.map(\.date), from: matchStartDate, to: end),
+            recoveryRan: recoveredThisMatch)
         let match = FinishingMatch(
             id: matchID, start: matchStartDate, end: end, format: matchFormat, fieldID: fieldID,
-            events: events, fixes: isIndoor ? [] : routeRecorder.finish().filter { $0.point.timestamp <= end },
+            events: events, fixes: fixes,
             motion: motionRecorder.trace, context: matchContext,
             session: session, builder: builder, elapsed: elapsed,
             distanceMeters: distanceMeters, score: score,
             sportID: WatchSettings.sportProfile.id, teamCode: AppGroupStorage.teamCode,
-            rejectedSubOuts: rejectedSubOuts > 0 ? rejectedSubOuts : nil, keepsScore: keepsScore)
+            rejectedSubOuts: rejectedSubOuts > 0 ? rejectedSubOuts : nil, keepsScore: keepsScore,
+            reliability: reliability, recoveredHeartRates: recoveredThisMatch ? heartRates : nil,
+            recoveredEnergy: recoveredThisMatch && activeCalories > 0 ? activeCalories : nil)
         finishedRecordFile = match.file
         savingIDs.insert(match.id)
         session = nil
@@ -970,6 +1050,7 @@ final class WorkoutManager: NSObject {
         if recordSaved || provisionalSaved {
             clearInProgress(matchID: match.id)
             routeRecorder.removeJournal(matchID: match.id)
+            removeCheckpoints(matchID: match.id)
             savingIDs.remove(match.id)
         }
         MatchLog.info("endMatch: saved (record \(recordSaved), workout \(workout != nil), fixes \(match.fixes.count))",
@@ -1194,6 +1275,11 @@ final class WorkoutManager: NSObject {
         lastConsidered = .distantPast
         lastMovingDate = nil
         heartRates = []
+        batteryAtStart = nil
+        recoveredThisMatch = false
+        lowBatteryMode = false
+        lowBatteryModeDeclined = false
+        lastCheckpoint = Date()
         rejectedSubOuts = 0
         autoSubNoticed = nil
         indoorSubDetector = nil
@@ -1456,6 +1542,7 @@ final class WorkoutManager: NSObject {
         matchFormat = saved?.format
             ?? (recovered?.workoutConfiguration.locationType == .indoor ? .indoor : .match)
         resetForNewMatch(field: nil)
+        recoveredThisMatch = true
         matchID = saved?.id ?? matchID
         matchStartDate = saved?.startDate ?? sessionStart
         fieldID = saved?.fieldID
@@ -1474,8 +1561,12 @@ final class WorkoutManager: NSObject {
             track = routeRecorder.fixes.map(\.point)
             lastMovingDate = track.last { (1.8..<7).contains($0.speedMetersPerSecond) }?.timestamp
         }
+        // What the checkpoints hold stands in for whatever HealthKit no longer has.
+        let checkpoints = MatchCheckpointJournal(directory: AppGroupStorage.containerURL, matchID: matchID).load()
+        heartRates = checkpoints.heartRates
+        activeCalories = checkpoints.activeEnergyKilocalories ?? 0
         restoreHeartRates()
-        motionRecorder.start(at: matchStartDate)
+        motionRecorder.start(at: matchStartDate, resuming: checkpoints.motion)
         liveStreamer.start { [weak self] in self?.makeLiveUpdate() }
         phase = .active
         startHeartbeat()
@@ -1505,7 +1596,9 @@ final class WorkoutManager: NSObject {
                     .map { HeartRateSample(date: $0.endDate, bpm: $0.quantity.doubleValue(for: unit)) }
             }.value
             guard let readings, matchID == id, isRecording else { return }
-            heartRates = readings.filter { reading in heartRates.first.map { reading.date < $0.date } ?? true } + heartRates
+            // HealthKit's and the checkpoints' readings, each date once.
+            let known = Set(heartRates.map(\.date))
+            heartRates = (heartRates + readings.filter { !known.contains($0.date) }).sorted { $0.date < $1.date }
             MatchLog.info("recovery: \(readings.count) heart rate readings restored", category: "workout")
         }
     }
@@ -1547,14 +1640,29 @@ final class WorkoutManager: NSObject {
         let track = interrupted.track
         let lastSeen = interrupted.lastSeen
         if lastSeen.timeIntervalSince(record.startDate) >= minimumMatchDuration {
-            record.endDate = record.events.last { $0.kind == .matchEnd }?.date ?? lastSeen
+            let end = record.events.last { $0.kind == .matchEnd }?.date ?? lastSeen
+            record.endDate = end
             record.track = track.isEmpty ? nil : track
+            // No session to ask: the checkpoints are all there is of the heart, the energy and the wrist.
+            let checkpoints = MatchCheckpointJournal(directory: AppGroupStorage.containerURL, matchID: record.id).load()
+            record.motion = checkpoints.motion
+            record.recoveredHeartRates = checkpoints.heartRates.isEmpty ? nil : checkpoints.heartRates
+            record.recoveredActiveEnergy = checkpoints.activeEnergyKilocalories
+            record.reliability = MatchReliability(
+                durationMinutes: Int((end.timeIntervalSince(record.startDate) / 60).rounded()),
+                watchModel: WatchDeviceInfo.model, watchOSVersion: WatchDeviceInfo.osVersion,
+                batteryAtStart: nil, batteryAtEnd: WatchBattery.percent,
+                gpsComplete: MatchReliabilityChecks.gpsComplete(fixTimes: track.map(\.timestamp), isOutdoor: record.format != .indoor,
+                                                                from: record.startDate, to: end),
+                heartRateComplete: MatchReliabilityChecks.covers(checkpoints.heartRates.map(\.date), from: record.startDate, to: end),
+                recoveryRan: true)
             guard AppGroupStorage.persistFinished(record) != nil else { return }
             MatchLog.info("recovery: salvaged an interrupted match (\(record.events.count) events, \(track.count) fixes)",
                           category: "workout")
             ConnectivityManager.shared.send(matchRecord: record)
         }
         routeRecorder.removeJournal(matchID: record.id)
+        removeCheckpoints(matchID: record.id)
         AppGroupStorage.clearInProgress()
     }
 }

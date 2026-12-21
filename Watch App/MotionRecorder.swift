@@ -22,9 +22,10 @@ final class MotionRecorder {
         return queue
     }()
 
-    /// `start` is kickoff, also for a match resumed after a relaunch: the gap stays unknown.
-    func start(at start: Date) {
-        trace = MotionTrace(start: start)
+    /// `start` is kickoff, also for a match resumed after a relaunch: the gap stays unknown. A resumed
+    /// match carries on from the trace its checkpoints held.
+    func start(at start: Date, resuming earlier: MotionTrace? = nil) {
+        trace = earlier ?? MotionTrace(start: start)
         guard manager.isDeviceMotionAvailable else { return }
         manager.deviceMotionUpdateInterval = 0.1
         var sumOfSquares = 0.0, count = 0, began = Date()

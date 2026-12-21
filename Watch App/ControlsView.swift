@@ -19,8 +19,9 @@ struct ControlsView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let tileHeight = (proxy.size.height - 8) / 2
+            let tileHeight = (proxy.size.height - 8 - (workoutManager.lowBatteryMode ? 40 : 0)) / 2
             ScrollView {
+                if workoutManager.lowBatteryMode { lowBatteryNotice }
                 Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                     GridRow {
                         tile(String(localized: "End"), systemImage: "xmark", tint: WatchTheme.loss, height: tileHeight) {
@@ -65,6 +66,25 @@ struct ControlsView: View {
         } message: {
             if leftAt != nil { Text("You've left the pitch. Ending when you left keeps the way home out of it.") }
         }
+    }
+
+    /// One line, and the way back to live streaming.
+    private var lowBatteryNotice: some View {
+        HStack(spacing: 6) {
+            Text("Low battery: not sharing live")
+                .font(.caption2)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            Button("Turn Off") {
+                WatchHaptics.click()
+                workoutManager.turnOffLowBatteryMode()
+            }
+            .font(.caption2.weight(.semibold))
+            .buttonStyle(.plain)
+            .foregroundStyle(WatchTheme.turf)
+        }
+        .padding(.bottom, 4)
     }
 
     private func end(at date: Date?) {

@@ -176,6 +176,20 @@ extension ConnectivityManager: WCSessionDelegate {
         }
     }
 
+    /// One reliability event per finished match. The watch can send a match twice, first as saved on
+    /// the way out and again once HealthKit answers, under a different id, so what's remembered
+    /// is when it started: the same for both.
+    private func reportReliability(of record: MatchRecord) {
+        guard let reliability = record.reliability, record.endDate != nil else { return }
+        let key = "reliabilityReportedMatches"
+        let matchKey = String(Int(record.startDate.timeIntervalSince1970))
+        var reported = AppGroup.defaults.stringArray(forKey: key) ?? []
+        guard !reported.contains(matchKey) else { return }
+        reported = Array((reported + [matchKey]).suffix(200))
+        AppGroup.defaults.set(reported, forKey: key)
+        AnalyticsCenter.shared.record(.matchFinished(reliability))
+    }
+
     private func handleMatchRecord(data: Data?) {
         guard let data else { return }
         guard let received = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data) else { return }
@@ -183,6 +197,7 @@ extension ConnectivityManager: WCSessionDelegate {
         let existing = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: url))
         let record = existing.map(received.keepingEdits(from:)) ?? received
         try? MatchTrackerJSON.encoder().encode(record).write(to: url, options: .atomic)
+        reportReliability(of: record)
         Task { @MainActor in
             onMatchRecordReceived?(record)
         }

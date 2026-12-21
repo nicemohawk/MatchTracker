@@ -12,10 +12,20 @@ import MatchTrackerKit
 struct PaywallView: View {
     let entitlements: EntitlementStore
     var tier: EntitlementTier = .plus
+    /// The team the paywall is for, so what is known of its roster can be counted.
+    var teamCode: String?
     @Environment(\.dismiss) private var dismiss
     @State private var isLoading = false
     @State private var isRestoring = false
     @State private var restoreMessage: String?
+
+    /// The roster as last loaded for the team, 0 and 0 when it hasn't been. Every upload comes from a watch,
+    /// so anyone with a match recorded has used one.
+    private var teamPaywallEvent: AnalyticsEvent {
+        let players = teamCode.flatMap { TeamCache.load($0) }?.season.players ?? []
+        return .teamPaywallViewed(rosterSize: players.count,
+                                  membersWithWatchMatches: players.filter { $0.matchesPlayed > 0 }.count)
+    }
 
     private var products: [Product] { tier == .team ? entitlements.teamProducts : entitlements.plusProducts }
 
@@ -33,7 +43,7 @@ struct PaywallView: View {
         }
         .tint(Theme.turf)
         .task {
-            AnalyticsCenter.shared.record(tier == .team ? .teamPaywallViewed(rosterSize: 0, membersWithWatchMatches: 0) : .paywallViewed)
+            AnalyticsCenter.shared.record(tier == .team ? teamPaywallEvent : .paywallViewed)
             if products.isEmpty { await load() }
         }
         .onChange(of: entitlements.tier) { _, held in
@@ -205,7 +215,7 @@ private struct GatedPreview: ViewModifier {
                 .accessibilityHidden(true)
                 .modifier(Obscured(isSolid: reduceTransparency))
                 .overlay { unlockButton }
-                .paywall(isPresented: $showingPaywall, tier: feature.requiredTier)
+                .paywall(isPresented: $showingPaywall, tier: feature.requiredTier, teamCode: teamCode)
         } else {
             content
         }
@@ -242,18 +252,19 @@ extension View {
     }
 
     /// Opens the paywall for `tier`.
-    func paywall(isPresented: Binding<Bool>, tier: EntitlementTier) -> some View {
-        modifier(PaywallSheet(isPresented: isPresented, tier: tier))
+    func paywall(isPresented: Binding<Bool>, tier: EntitlementTier, teamCode: String? = nil) -> some View {
+        modifier(PaywallSheet(isPresented: isPresented, tier: tier, teamCode: teamCode))
     }
 }
 
 private struct PaywallSheet: ViewModifier {
     @Binding var isPresented: Bool
     let tier: EntitlementTier
+    let teamCode: String?
     @Environment(EntitlementStore.self) private var entitlements
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented) { PaywallView(entitlements: entitlements, tier: tier) }
+        content.sheet(isPresented: $isPresented) { PaywallView(entitlements: entitlements, tier: tier, teamCode: teamCode) }
     }
 }
 

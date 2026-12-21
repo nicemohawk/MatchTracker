@@ -51,6 +51,20 @@ enum ShareCardLink {
     static let url = URL(string: "https://nicemohawk.com/matchtracker/?utm_source=share&utm_medium=app&utm_campaign=card")!
 }
 
+/// The link a player sends a teammate, apart from the picture's so the two can be told apart.
+enum InviteLink {
+    static let url = URL(string: "https://nicemohawk.com/matchtracker?utm_source=app&utm_medium=share&utm_campaign=invite")!
+
+    /// What goes with the link: the team's own invite when there is one (its format is read back
+    /// by `TeamInvite(pasted:)`, so it is kept exactly), otherwise a few plain words.
+    static func message(team: TeamInvite?) -> String {
+        guard let team else {
+            return String(localized: "I track my matches with MatchTracker on my Apple Watch. Have a look:\n\(url.absoluteString)")
+        }
+        return "\(team.message)\n\n" + String(localized: "New to MatchTracker? Get it here: \(url.absoluteString)")
+    }
+}
+
 struct ShareCard: View {
     var match: ShareMatch
     var style: ShareCardStyle
