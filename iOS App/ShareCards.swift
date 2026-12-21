@@ -43,6 +43,14 @@ enum ShareCardFormat: String, CaseIterable, Identifiable {
     }
 }
 
+/// Where a shared picture sends people.
+enum ShareCardLink {
+    /// What the picture prints.
+    static let shortText = "nicemohawk.com/matchtracker"
+    /// Goes beside the picture in the system share sheet.
+    static let url = URL(string: "https://nicemohawk.com/matchtracker/?utm_source=share&utm_medium=app&utm_campaign=card")!
+}
+
 struct ShareCard: View {
     var match: ShareMatch
     var style: ShareCardStyle
@@ -92,19 +100,19 @@ struct ShareCard: View {
     }
 
     private func storyPitch(_ pitch: SharePitch) -> some View {
-        heatPitch(pitch, insets: EdgeInsets(top: 152, leading: 36, bottom: 122, trailing: 36))
+        heatPitch(pitch, insets: EdgeInsets(top: 152, leading: 36, bottom: 160, trailing: 36))
             .overlay(alignment: .top) {
                 header(scoreSize: 74)
                     .padding(.horizontal, 28)
                     .padding(.top, 56)
             }
             .overlay(alignment: .bottom) {
-                VStack(spacing: 14) {
-                    numberRow(valueSize: 30)
-                    wordmark
-                }
-                .padding(.horizontal, 28)
-                .padding(.bottom, 22)
+                numberRow(valueSize: 30)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 22)
+            }
+            .overlay(alignment: .bottom) {
+                wordmark.padding(.bottom, Self.storyBottomClearance)
             }
     }
 
@@ -133,12 +141,13 @@ struct ShareCard: View {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(numbers) { number($0, valueSize: 27, alignment: .leading) }
                     }
-                    Spacer(minLength: 0)
-                    wordmark
                 }
-                .frame(width: columnWidth, height: format.size.height - 104 - margin, alignment: .leading)
+                .frame(width: columnWidth, height: format.size.height - 104 - margin, alignment: .topLeading)
                 .padding(.trailing, margin)
                 .padding(.bottom, margin)
+            }
+            .overlay(alignment: .bottomLeading) {
+                wordmark.padding(.leading, margin).padding(.bottom, 8)
             }
     }
 
@@ -158,11 +167,12 @@ struct ShareCard: View {
                     VStack(alignment: .leading, spacing: 9) {
                         ForEach(numbers) { number($0, valueSize: 25, alignment: .leading) }
                     }
-                    Spacer(minLength: 10)
-                    wordmark
                 }
                 .frame(width: columnWidth, height: format.size.height - margin * 2, alignment: .leading)
                 .padding(.trailing, margin)
+            }
+            .overlay(alignment: .bottomLeading) {
+                wordmark.padding(.leading, margin).padding(.bottom, 6)
             }
     }
 
@@ -185,15 +195,15 @@ struct ShareCard: View {
             } else {
                 Spacer(minLength: 0)
             }
-            VStack(spacing: 10) {
-                numberRow(valueSize: 28)
-                wordmark
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 14)
-            .padding(.bottom, 26)
+            numberRow(valueSize: 28)
+                .padding(.horizontal, 24)
+                .padding(.top, 14)
+                .padding(.bottom, 26)
         }
         .background { Cloth(cornerRadius: 0, hasHem: false) }
+        .overlay(alignment: .bottom) {
+            wordmark.padding(.bottom, format == .story ? Self.storyBottomClearance : 6)
+        }
     }
 
     // MARK: Photo
@@ -230,10 +240,16 @@ struct ShareCard: View {
                     }
                 }
                 numberRow(valueSize: 25)
-                wordmark.frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, format == .story ? 40 : 20)
+        }
+        .overlay(alignment: format == .story ? .top : .topTrailing) {
+            // The top of a photo holds no figures. In a Story, below its bar is the clear spot.
+            wordmark
+                .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                .padding(.top, format == .story ? Self.storyTopClearance : 12)
+                .padding(.horizontal, 16)
         }
     }
 
@@ -241,29 +257,37 @@ struct ShareCard: View {
 
     /// Transparent, for pasting over your own photo or video. The only backing is under the pitch.
     private var stickerCard: some View {
+        let height: CGFloat = 304
+        return VStack(spacing: 8) {
+            stickerBody(height: height)
+            wordmark
+                .shadow(color: .black.opacity(0.55), radius: 4, y: 1)
+                .shadow(color: .black.opacity(0.35), radius: 1)
+        }
+        .padding(16)
+    }
+
+    private func stickerBody(height: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 18) {
             if let pitch = match.pitch {
-                let height: CGFloat = 328
                 heatPitch(pitch, insets: nil, surface: .clear)
                     .frame(width: height * HeatPitch.aspectRatio(for: pitch.size), height: height)
                     .background(Color(red: 0.02, green: 0.05, blue: 0.042).opacity(0.62),
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else if let strip = match.strip {
                 EffortStripView(levels: strip)
-                    .frame(width: 180, height: 328)
+                    .frame(width: 180, height: height)
                     .clipShape(.rect(cornerRadius: 14))
             }
             VStack(alignment: .leading, spacing: 10) {
                 hero(size: 50)
                 ForEach(numbers) { number($0, valueSize: 24, alignment: .leading, labelOpacity: 1) }
-                wordmark
             }
             // Over an unknown background, white type needs its own edge.
             .shadow(color: .black.opacity(0.55), radius: 5, y: 1)
             .shadow(color: .black.opacity(0.35), radius: 1)
             .frame(maxWidth: .infinity, alignment: match.pitch == nil ? .center : .leading)
         }
-        .padding(16)
     }
 
     // MARK: Pieces
@@ -336,10 +360,20 @@ struct ShareCard: View {
         }
     }
 
+    /// Stories covers about the top 14% and bottom 20% of the frame with its own controls.
+    private static let storyTopClearance: CGFloat = 96
+    private static let storyBottomClearance: CGFloat = 130
+
+    /// The app's name and where to find it, small and quiet, on one line.
     private var wordmark: some View {
-        Text("MatchTracker")
-            .font(.system(size: 12, weight: .semibold))
-            .opacity(0.6)
+        HStack(spacing: 6) {
+            Text("MatchTracker").font(.system(size: 11, weight: .semibold))
+            Text(ShareCardLink.shortText).font(.system(size: 10, weight: .medium)).opacity(0.8)
+        }
+        .opacity(0.62)
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 }
 
