@@ -118,6 +118,7 @@ private struct TeamLivePane: View {
                 PortraitPitch()
                 ForEach(model.players.filter(\.hasPlace), id: \.playerName) { player in
                     TeamMarker(player: player, isMe: settings.isMe(player.playerName))
+                        .teamSafety(teamCode: model.teamCode, name: player.playerName, memberID: model.memberID(for: player), allowsSwipe: false)
                         .position(PortraitPitch.point(x: player.x ?? 0, y: player.y ?? 0, in: rect))
                 }
             }
@@ -147,6 +148,7 @@ private struct TeamLivePane: View {
             Section("\(title) (\(players.count))") {
                 ForEach(players, id: \.playerName) { player in
                     TeamLiveRow(player: player)
+                        .teamSafety(teamCode: model.teamCode, name: player.playerName, memberID: model.memberID(for: player))
                 }
             }
         }
@@ -243,6 +245,7 @@ private struct TeamMinutesPane: View {
                         }
                         ForEach(rows, id: \.name) { row in
                             TeamMinutesRow(name: row.name, load: row.load)
+                                .teamSafety(teamCode: model.teamCode, name: row.name, memberID: model.memberID(forName: row.name))
                         }
                     } footer: {
                         Text("Counted from each player's watch, without half-time or time on the bench. A dash means nothing was recorded.")
@@ -376,11 +379,16 @@ private struct TeamEventsPane: View {
                     ForEach(days, id: \.day) { day in
                         Section(day.day.formatted(.dateTime.weekday(.wide).month().day())) {
                             ForEach(day.events) { event in
-                                if entitlements.entitledToTeam {
-                                    noteButton(event)
-                                } else {
-                                    row(event)
+                                Group {
+                                    if entitlements.entitledToTeam {
+                                        noteButton(event)
+                                    } else {
+                                        row(event)
+                                    }
                                 }
+                                .teamSafety(teamCode: model.teamCode, name: event.playerName,
+                                            memberID: event.memberID ?? model.memberID(forName: event.playerName),
+                                            event: event, summary: model.sentence(event))
                             }
                         }
                     }
@@ -479,12 +487,19 @@ final class TeamMatchesModel {
 
     private(set) var livePhase: Phase = .loading
     private(set) var historyPhase: Phase = .loading
-    private(set) var players: [LivePlayerStatus] = []
+    /// What the screens show: everyone below, less anyone this device has blocked.
+    var players: [LivePlayerStatus] { everyonePlaying.filter { !isBlocked(name: $0.playerName, memberID: memberID(for: $0)) } }
     /// Newest first.
     private(set) var matches: [TeamMatchMinutes] = []
-    private(set) var keyEvents: [TeamEvent] = []
-    private(set) var squad: [String] = []
+    var keyEvents: [TeamEvent] { allKeyEvents.filter { !isBlocked(name: $0.playerName, memberID: $0.memberID ?? memberID(forName: $0.playerName)) } }
+    var squad: [String] { everyoneInSquad.filter { !isBlocked(name: $0, memberID: memberID(forName: $0)) } }
     var noteProblem: String?
+
+    private var everyonePlaying: [LivePlayerStatus] = []
+    private var allKeyEvents: [TeamEvent] = []
+    private var everyoneInSquad: [String] = []
+    private var memberIDsByName: [String: String] = [:]
+    private let safety = TeamSafetyStore.shared
 
     private var events: [UUID: TeamEvent] = [:]
     let teamCode: String
@@ -495,13 +510,22 @@ final class TeamMatchesModel {
         self.teamCode = teamCode
     }
 
+    func memberID(forName name: String) -> String? { memberIDsByName[name] }
+
+    func memberID(for player: LivePlayerStatus) -> String? { player.memberID ?? memberIDsByName[player.playerName] }
+
+    private func isBlocked(name: String, memberID: String?) -> Bool {
+        safety.isBlocked(name: name, memberID: memberID, teamCode: teamCode)
+    }
+
     func loadHistory() async {
         do {
             async let history = TeamService.events(code: teamCode, sinceHours: Self.historyHours)
             async let stats = TeamService.stats(code: teamCode, since: TeamModel.seasonStart)
             let (newEvents, newStats) = try await (history, stats)
             events = Dictionary(newEvents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-            squad = Set(newStats.players.map(\.name) + newEvents.map(\.playerName)).sorted()
+            everyoneInSquad = Set(newStats.players.map(\.name) + newEvents.map(\.playerName)).sorted()
+            for player in newStats.players { memberIDsByName[player.name] = player.memberID ?? memberIDsByName[player.name] }
             summarizeEvents()
             historyPhase = .loaded
         } catch {
@@ -514,7 +538,7 @@ final class TeamMatchesModel {
         while !Task.isCancelled {
             await refreshLive()
             mergeOwnMatch(liveMatches)
-            if !players.isEmpty, let recent = try? await TeamService.events(code: teamCode, sinceHours: 6) {
+            if !everyonePlaying.isEmpty, let recent = try? await TeamService.events(code: teamCode, sinceHours: 6) {
                 events.merge(recent.map { ($0.id, $0) }) { $1 }
                 summarizeEvents()
             }
@@ -524,7 +548,8 @@ final class TeamMatchesModel {
 
     func refreshLive() async {
         do {
-            players = try await TeamService.livePlayers(code: teamCode).sorted { $0.playerName < $1.playerName }
+            everyonePlaying = try await TeamService.livePlayers(code: teamCode).sorted { $0.playerName < $1.playerName }
+            for player in everyonePlaying { memberIDsByName[player.playerName] = player.memberID ?? memberIDsByName[player.playerName] }
             livePhase = .loaded
         } catch {
             if livePhase != .loaded && !Task.isCancelled { livePhase = .failed(TeamService.explain(error)) }
@@ -536,17 +561,18 @@ final class TeamMatchesModel {
         // Only the team this match is shared with: the other one isn't watching it.
         guard liveMatches.isLive, let update = liveMatches.latest, SettingsStore.shared.teamCode == teamCode else { return }
         let name = SettingsStore.shared.playerName.isEmpty ? String(localized: "You") : SettingsStore.shared.playerName
-        let known = players.first { $0.playerName == name }
-        players.removeAll { $0.playerName == name }
-        players.append(LivePlayerStatus(playerName: name, updatedAt: update.timestamp, x: known?.x, y: known?.y,
-                                        distanceMeters: update.distanceMeters,
-                                        onPitch: update.onPitch, stale: false))
-        players.sort { $0.playerName < $1.playerName }
+        let known = everyonePlaying.first { $0.playerName == name }
+        everyonePlaying.removeAll { $0.playerName == name }
+        everyonePlaying.append(LivePlayerStatus(playerName: name, updatedAt: update.timestamp, x: known?.x, y: known?.y,
+                                                distanceMeters: update.distanceMeters,
+                                                onPitch: update.onPitch, stale: false))
+        everyonePlaying.sort { $0.playerName < $1.playerName }
     }
 
     private func summarizeEvents() {
         matches = TeamMinutes.matches(from: Array(events.values))
-        keyEvents = events.values.filter { $0.kind.map(Self.keyKinds.contains) ?? false }
+        allKeyEvents = events.values.filter { $0.kind.map(Self.keyKinds.contains) ?? false }
+        for event in events.values { memberIDsByName[event.playerName] = event.memberID ?? memberIDsByName[event.playerName] }
     }
 
     func annotate(_ event: TeamEvent, note: String) async {

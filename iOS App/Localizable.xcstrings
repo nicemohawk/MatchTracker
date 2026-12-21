@@ -1032,6 +1032,17 @@
         }
       }
     },
+    "A teammate" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A teammate"
+          }
+        }
+      }
+    },
     "A transparent picture. Copy it, then paste it over your own photo or video." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1473,6 +1484,17 @@
         }
       }
     },
+    "Anything else? (optional)" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Anything else? (optional)"
+          }
+        }
+      }
+    },
     "App not installed" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1613,6 +1635,50 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Between runs"
+          }
+        }
+      }
+    },
+    "Block" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Block"
+          }
+        }
+      }
+    },
+    "Block %@" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Block %@"
+          }
+        }
+      }
+    },
+    "Block %@?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Block %@?"
+          }
+        }
+      }
+    },
+    "Blocked" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Blocked"
           }
         }
       }
@@ -4293,6 +4359,39 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "It will be removed from MatchTracker and, when possible, from Apple Health."
+          }
+        }
+      }
+    },
+    "It's offensive or abusive" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It's offensive or abusive"
+          }
+        }
+      }
+    },
+    "It's pretending to be someone" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It's pretending to be someone"
+          }
+        }
+      }
+    },
+    "It's spam" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It's spam"
           }
         }
       }
@@ -7092,6 +7191,61 @@
         }
       }
     },
+    "Report" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Report"
+          }
+        }
+      }
+    },
+    "Report Note…" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Report Note…"
+          }
+        }
+      }
+    },
+    "Report Team Name…" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Report Team Name…"
+          }
+        }
+      }
+    },
+    "Reporting is still setting up on this device. Try again in a moment." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reporting is still setting up on this device. Try again in a moment."
+          }
+        }
+      }
+    },
+    "Report…" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Report…"
+          }
+        }
+      }
+    },
     "Restore Purchases" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -7411,6 +7565,17 @@
         }
       }
     },
+    "Send" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Send"
+          }
+        }
+      }
+    },
     "Send Feedback" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -7726,6 +7891,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Someone Else…"
+          }
+        }
+      }
+    },
+    "Something else" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Something else"
           }
         }
       }
@@ -8402,6 +8578,17 @@
         }
       }
     },
+    "Tell us more" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tell us more"
+          }
+        }
+      }
+    },
     "Terms of Use" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8409,6 +8596,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Terms of Use"
+          }
+        }
+      }
+    },
+    "Thanks. We'll look at it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Thanks. We'll look at it."
           }
         }
       }
@@ -8486,6 +8684,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "the other end"
+          }
+        }
+      }
+    },
+    "The report didn't go through. Try again in a moment." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The report didn't go through. Try again in a moment."
           }
         }
       }
@@ -8843,6 +9052,28 @@
         }
       }
     },
+    "Unblock" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unblock"
+          }
+        }
+      }
+    },
+    "Unblock %@" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unblock %@"
+          }
+        }
+      }
+    },
     "Undo" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9182,6 +9413,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "What's happened"
+          }
+        }
+      }
+    },
+    "What's wrong?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What's wrong?"
           }
         }
       }
@@ -9549,6 +9791,17 @@
         }
       }
     },
+    "You don't see their names, notes or matches in this team on this iPhone." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You don't see their names, notes or matches in this team on this iPhone."
+          }
+        }
+      }
+    },
     "You haven't recorded a match yet." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9616,6 +9869,17 @@
         }
       }
     },
+    "You won't see their name, notes or matches in your teams on this iPhone. They aren't told." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You won't see their name, notes or matches in your teams on this iPhone. They aren't told."
+          }
+        }
+      }
+    },
     "You're joining %@." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9638,6 +9902,17 @@
         }
       }
     },
+    "You're reporting" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're reporting"
+          }
+        }
+      }
+    },
     "You're the captain. You'll get an invite to send to your teammates." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9645,6 +9920,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "You're the captain. You'll get an invite to send to your teammates."
+          }
+        }
+      }
+    },
+    "You've blocked %@." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You've blocked %@."
           }
         }
       }

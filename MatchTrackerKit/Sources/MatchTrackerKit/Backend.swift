@@ -233,8 +233,10 @@ public struct TeamStats: Codable, Sendable {
         public var assists: Int
         public var minutesPlayed: Double?
         public var sprints: Int?
+        /// The opaque id blocking and reporting use. Nil from servers that don't send one.
+        public var memberID: String?
 
-        public init(name: String, matchesPlayed: Int, totalDistanceMeters: Double, averageWorkrateScore: Double, goals: Int, assists: Int, minutesPlayed: Double? = nil, sprints: Int? = nil) {
+        public init(name: String, matchesPlayed: Int, totalDistanceMeters: Double, averageWorkrateScore: Double, goals: Int, assists: Int, minutesPlayed: Double? = nil, sprints: Int? = nil, memberID: String? = nil) {
             self.name = name
             self.matchesPlayed = matchesPlayed
             self.totalDistanceMeters = totalDistanceMeters
@@ -243,6 +245,7 @@ public struct TeamStats: Codable, Sendable {
             self.assists = assists
             self.minutesPlayed = minutesPlayed
             self.sprints = sprints
+            self.memberID = memberID
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -254,6 +257,7 @@ public struct TeamStats: Codable, Sendable {
             case assists
             case minutesPlayed = "total_minutes"
             case sprints = "total_sprints"
+            case memberID = "member_id"
         }
 
         public init(from decoder: Decoder) throws {
@@ -267,6 +271,7 @@ public struct TeamStats: Codable, Sendable {
             assists = try container.decode(Int.self, forKey: .assists)
             minutesPlayed = try container.decodeIfPresent(Double.self, forKey: .minutesPlayed)
             sprints = try container.decodeIfPresent(Int.self, forKey: .sprints)
+            memberID = try container.decodeIfPresent(String.self, forKey: .memberID)
         }
     }
 

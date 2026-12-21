@@ -111,9 +111,10 @@ struct TeamWhosInView: View {
     }
 
     private func loadSquad() async {
-        squad = TeamCache.load(teamCode)?.season.players.map(\.name) ?? []
+        let safety = TeamSafetyStore.shared
+        squad = TeamCache.load(teamCode).map { safety.visible($0.season, teamCode: teamCode).players.map(\.name) } ?? []
         do {
-            squad = try await TeamService.stats(code: teamCode, since: TeamModel.seasonStart).players.map(\.name)
+            squad = safety.visible(try await TeamService.stats(code: teamCode, since: TeamModel.seasonStart), teamCode: teamCode).players.map(\.name)
             problem = nil
         } catch {
             if !Task.isCancelled { problem = TeamService.explain(error) }

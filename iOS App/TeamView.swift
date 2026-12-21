@@ -21,6 +21,7 @@ struct TeamView: View {
     @State private var path: [TeamDestination] = []
     @State private var selection: TeamDestination? = .leaderboard
     @State private var sheet: TeamSheet?
+    @State private var reportDraft: ReportDraft?
 
     enum TeamSheet: String, Identifiable {
         case join, create, manage
@@ -67,6 +68,7 @@ struct TeamView: View {
             case .manage: TeamManageSheet(sharedName: team.season?.teamName)
             }
         }
+        .sheet(item: $reportDraft) { ReportSheet(draft: $0) }
     }
 
     private struct LiveWatch: Equatable {
@@ -77,6 +79,12 @@ struct TeamView: View {
     private var code: String { settings.viewedTeam }
     private var teamName: String { settings.teamName(code, sharedName: team.season?.teamName) ?? String(localized: "Your team") }
     private var isCoach: Bool { settings.team(code)?.isCoach ?? false }
+
+    /// A name typed on this phone is the player's own; only one the server supplied is somebody else's to report.
+    private var teamNameToReport: String? {
+        guard settings.team(code)?.name?.isEmpty ?? true, let name = team.season?.teamName, !name.isEmpty else { return nil }
+        return name
+    }
 
     // MARK: No team
 
@@ -137,6 +145,7 @@ struct TeamView: View {
                     Section("Squad") {
                         ForEach(players.map(\.name).sorted(), id: \.self) { name in
                             TeamPlayerName(name: name).tag(TeamDestination.player(name))
+                                .teamSafety(teamCode: code, name: name, memberID: team.memberID(forName: name))
                         }
                     }
                 }
@@ -186,9 +195,9 @@ struct TeamView: View {
                 }
             }
         }
-        if isCoach { TeamLastMatchSection(match: team.lastMatch, isLeastFirst: true) }
+        if isCoach { TeamLastMatchSection(match: team.lastMatch, isLeastFirst: true, team: team, code: code) }
         TeamLeaderboardSections(team: team, code: code, showsSquadLink: showsSquadLink)
-        if !isCoach { TeamLastMatchSection(match: team.lastMatch, isLeastFirst: false) }
+        if !isCoach { TeamLastMatchSection(match: team.lastMatch, isLeastFirst: false, team: team, code: code) }
     }
 
     @ViewBuilder
@@ -218,6 +227,15 @@ struct TeamView: View {
                 Menu("Switch team", systemImage: "arrow.left.arrow.right") {
                     Picker("Team", selection: Binding(get: { code }, set: { settings.viewedTeam = $0 })) {
                         ForEach(settings.teamMemberships) { Text($0.name ?? $0.code).tag($0.code) }
+                    }
+                }
+            }
+        }
+        if let name = teamNameToReport {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    Button("Report Team Name…", systemImage: "flag") {
+                        reportDraft = ReportDraft(target: .teamName(name), teamCode: code, subject: name)
                     }
                 }
             }
@@ -271,48 +289,65 @@ final class TeamModel {
     }
 
     private(set) var phase: Phase = .loading
-    private(set) var season: TeamStats?
+    /// What the screens show: everything below, less anyone this device has blocked.
+    var season: TeamStats? { storedSeason.map { safety.visible($0, teamCode: code) } }
     /// Nil when the server can't say what happened this week.
-    private(set) var week: TeamStats?
+    var week: TeamStats? { storedWeek.map { safety.visible($0, teamCode: code) } }
     /// The newest match anyone shared in the last few weeks, and who was in it.
-    private(set) var lastMatch: TeamMatchMinutes?
+    var lastMatch: TeamMatchMinutes? {
+        storedLastMatch.map { safety.visible($0, teamCode: code) { self.memberIDsByName[$0] } }
+    }
     /// Teammates with a match going right now.
-    private(set) var playing: [String] = []
+    var playing: [String] { storedPlaying.filter { !safety.isBlocked(name: $0, memberID: memberID(forName: $0), teamCode: code) } }
+    private var storedSeason: TeamStats?
+    private var storedWeek: TeamStats?
+    private var storedLastMatch: TeamMatchMinutes?
+    private var storedPlaying: [String] = []
+    private var memberIDsByName: [String: String] = [:]
+    private let safety = TeamSafetyStore.shared
     /// Set when a refresh failed but there's something older to show.
     private(set) var refreshProblem: String?
     @ObservationIgnored private var code = ""
 
     private static let lastMatchHours = 4 * 7 * 24
 
+    /// The id the server gave this teammate, when it has said.
+    func memberID(forName name: String) -> String? { memberIDsByName[name] }
+
     func load(code newCode: String) async {
         guard !newCode.isEmpty else { return }
         if newCode != code {
             code = newCode
             let saved = TeamCache.load(newCode)
-            season = saved?.season
-            lastMatch = saved?.lastMatch
-            week = nil
-            playing = []
+            storedSeason = saved?.season
+            storedLastMatch = saved?.lastMatch
+            storedWeek = nil
+            storedPlaying = []
+            memberIDsByName = [:]
+            remember(saved?.season.players ?? [])
             refreshProblem = nil
-            phase = season == nil ? .loading : .loaded
+            phase = storedSeason == nil ? .loading : .loaded
         }
-        if season == nil { phase = .loading }
+        if storedSeason == nil { phase = .loading }
         await TeamService.tellServerAboutTeams()
+        Task { await safety.sync() }
         do {
             async let seasonStats = TeamService.stats(code: newCode, since: Self.seasonStart)
             async let weekStats = TeamService.stats(code: newCode, since: Self.weekStart)
             let (newSeason, newWeek) = try await (seasonStats, weekStats)
             guard newCode == code else { return }
-            season = newSeason
-            week = Self.isOneWeek(newWeek) ? newWeek : nil
+            storedSeason = newSeason
+            storedWeek = Self.isOneWeek(newWeek) ? newWeek : nil
+            remember(newSeason.players + newWeek.players)
             refreshProblem = nil
             phase = .loaded
             // Worth having, not worth failing for.
             if let events = try? await TeamService.events(code: newCode, sinceHours: Self.lastMatchHours), newCode == code {
-                lastMatch = TeamMinutes.matches(from: events).first
+                storedLastMatch = TeamMinutes.matches(from: events).first
+                for event in events { memberIDsByName[event.playerName] = event.memberID ?? memberIDsByName[event.playerName] }
             }
             guard newCode == code else { return }
-            TeamCache(season: newSeason, lastMatch: lastMatch).save(newCode)
+            TeamCache(season: newSeason, lastMatch: storedLastMatch).save(newCode)
             await refreshPlaying()
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
@@ -322,12 +357,12 @@ final class TeamModel {
                 // Perhaps it never heard; say so again next time.
                 SettingsStore.shared.confirmedTeams.removeAll { $0 == newCode }
                 TeamCache.remove(newCode)
-                season = nil
-                week = nil
-                lastMatch = nil
-                playing = []
+                storedSeason = nil
+                storedWeek = nil
+                storedLastMatch = nil
+                storedPlaying = []
                 phase = .turnedAway(TeamService.explain(error))
-            } else if season == nil {
+            } else if storedSeason == nil {
                 phase = .failed(TeamService.explain(error))
             } else {
                 refreshProblem = TeamService.explain(error)
@@ -338,7 +373,12 @@ final class TeamModel {
     func refreshPlaying() async {
         let asked = code
         guard phase == .loaded, let players = try? await TeamService.livePlayers(code: asked), asked == code else { return }
-        playing = players.filter { !$0.stale }.map(\.playerName).sorted()
+        for player in players { memberIDsByName[player.playerName] = player.memberID ?? memberIDsByName[player.playerName] }
+        storedPlaying = players.filter { !$0.stale }.map(\.playerName).sorted()
+    }
+
+    private func remember(_ players: [TeamStats.Player]) {
+        for player in players { memberIDsByName[player.name] = player.memberID ?? memberIDsByName[player.name] }
     }
 
     /// "Maya is", "Maya and Sam are", "Maya, Sam and 3 others are".
