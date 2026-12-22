@@ -127,4 +127,78 @@ final class ServerDeletionRetryTests: XCTestCase {
         XCTAssertNil(launched.deletion)
         XCTAssertFalse(launched.registrar.canRequestServerDeletion)
     }
+
+    func testARefusedSecretIsMendedThenTheDeletionIsSentAgainAfterARelaunch() async throws {
+        let asked = Counter()
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/secret/rotate") { return .init(status: 200, body: #"{"secret":"new"}"#) }
+            guard request.httpMethod == "DELETE" else { return .init(status: 200, body: "{}") }
+            if asked.next() == 1 { return .init(status: 503, body: "{}") }
+            return request.value(forHTTPHeaderField: "X-Device-Secret") == "new"
+                ? .init(status: 202, body: "{}") : .init(status: 401, body: #"{"reason":"device_secret_invalid"}"#)
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "stale"
+        do { _ = try await XCTUnwrap(launch(store: store).deletion).run(); XCTFail("no answer") } catch {}
+        let deletion = try XCTUnwrap(launch(store: store).deletion)
+        clock.now.addTimeInterval(61)
+        let outcome = await deletion.finishIfPending()
+        XCTAssertEqual(outcome, .deleted(teamEventsRemoved: nil))
+        XCTAssertFalse(ServerDataDeletion.isPending(in: defaults))
+        XCTAssertEqual(store.secret, "new")
+    }
+
+    func testASecretThatStaysRefusedLeavesTheDeletionWaitingAndNeverDeleted() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            (request.url?.path ?? "").hasSuffix("/secret/rotate")
+                ? .init(status: 200, body: #"{"secret":"also-refused"}"#) : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "stale"
+        for _ in 0..<2 {
+            clock.now.addTimeInterval(86_400)
+            let deletion = try XCTUnwrap(launch(store: store).deletion)
+            do { _ = try await deletion.run(); XCTFail("refused") } catch {
+                XCTAssertTrue(ServerDataDeletion.isLastingRefusal(error), "\(error)")
+            }
+            XCTAssertTrue(ServerDataDeletion.isPending(in: defaults))
+            XCTAssertFalse(ServerDataDeletion.awaitsTeamUse(in: defaults))
+        }
+    }
+
+    func testARevokedDeviceStaysWaitingAndIsToldSo() async throws {
+        RoutedURLProtocol.reset { _, _ in .init(status: 403, body: #"{"reason":"device_secret_revoked"}"#) }
+        let store = MemoryCredentialStore()
+        store.secret = "s"
+        for _ in 0..<2 {
+            let deletion = try XCTUnwrap(launch(store: store).deletion)
+            do { _ = try await deletion.run(); XCTFail("revoked") } catch {
+                XCTAssertTrue(ServerDataDeletion.isRevoked(error), "\(error)")
+            }
+            XCTAssertTrue(ServerDataDeletion.isPending(in: defaults))
+        }
+    }
+
+    func testADeviceThatCannotRegisterNeverCountsAsDeleted() {
+        for error: Error in [DeviceRegistrationError.unsupported, DeviceRegistrationError.revoked, APIError.deviceSecret(.invalid),
+                             APIError.deviceSecret(.required), URLError(.timedOut)] {
+            XCTAssertFalse(ServerDataDeletion.meansAlreadyGone(error), "\(error)")
+        }
+        XCTAssertTrue(ServerDataDeletion.meansAlreadyGone(APIError.httpStatus(404)))
+        XCTAssertTrue(ServerDataDeletion.meansAlreadyGone(APIError.httpStatus(410)))
+    }
+
+    func testAnotherRefusalStaysWaitingAndAsksTheServerAgainOnlyWhenTold() async throws {
+        RoutedURLProtocol.reset { _, _ in .init(status: 400, body: #"{"reason":"bad_request"}"#) }
+        let store = MemoryCredentialStore()
+        store.secret = "s"
+        let deletion = try XCTUnwrap(launch(store: store).deletion)
+        do { _ = try await deletion.run(); XCTFail() } catch {
+            XCTAssertTrue(ServerDataDeletion.isLastingRefusal(error))
+        }
+        XCTAssertTrue(ServerDataDeletion.isPending(in: defaults))
+        XCTAssertFalse(ServerDataDeletion.isLastingRefusal(APIError.httpStatus(429)))
+        XCTAssertFalse(ServerDataDeletion.isLastingRefusal(URLError(.timedOut)))
+    }
 }

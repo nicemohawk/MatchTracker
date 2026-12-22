@@ -183,9 +183,9 @@ public actor DeviceRegistrar: APIPerforming {
     }
 
     /// Run `operation` with a client that carries this device's secret. A secret the server turns
-    /// away is mended once and the call made again. Not for the request to delete the player's
-    /// server data (`isServerDeletion`): a secret turned away there is the answer, and the device
-    /// isn't registered again to be deleted.
+    /// away is mended once and the call made again. The request to delete the player's server data
+    /// (`isServerDeletion`) is mended the same way, under its own permission, and a refusal that
+    /// persists is never taken for a deletion.
     public func perform<T>(_ operation: @Sendable (APIClient) async throws -> T) async throws -> T {
         try await perform(isServerDeletion: false, operation)
     }
@@ -207,9 +207,9 @@ public actor DeviceRegistrar: APIPerforming {
         }
         do {
             return try await operation(makeClient(secret: secret))
-        } catch APIError.deviceSecret(let problem) where !isServerDeletion {
-            try await mend(after: problem, rejecting: secret)
-            let mended = try await ensureRegistered()
+        } catch APIError.deviceSecret(let problem) {
+            try await mend(after: problem, rejecting: secret, isServerDeletion: isServerDeletion)
+            let mended = try await ensureRegistered(isServerDeletion: isServerDeletion)
             do {
                 let result = try await operation(makeClient(secret: mended))
                 store.backoff = nil
@@ -335,7 +335,7 @@ public actor DeviceRegistrar: APIPerforming {
     /// revocation is for abuse and there is no way back from it.
     ///
     /// Calls that were all turned away with the same secret share one mend.
-    private func mend(after problem: DeviceSecretProblem, rejecting rejected: String) async throws {
+    private func mend(after problem: DeviceSecretProblem, rejecting rejected: String, isServerDeletion: Bool) async throws {
         if problem == .revoked {
             revoked = true
             throw DeviceRegistrationError.revoked
@@ -347,7 +347,7 @@ public actor DeviceRegistrar: APIPerforming {
         if let backoff = store.backoff, backoff.nextAttempt > now() {
             throw DeviceRegistrationError.backingOff(until: backoff.nextAttempt)
         }
-        let task = Task { try await self.rotate(rejecting: rejected) }
+        let task = Task { try await self.rotate(rejecting: rejected, isServerDeletion: isServerDeletion) }
         mending = (rejected, task)
         defer { mending = nil }
         try await task.value
@@ -359,7 +359,7 @@ public actor DeviceRegistrar: APIPerforming {
         "device_secret_invalid", "no_secret_issued", "device_auth_required", "device_secret_required",
     ]
 
-    private func rotate(rejecting rejected: String) async throws {
+    private func rotate(rejecting rejected: String, isServerDeletion: Bool) async throws {
         do {
             let rotated = try await makeClient(secret: rejected).rotateDeviceSecret()
             // The server now knows only this one; whatever was stored beside it is dead.
@@ -376,7 +376,7 @@ public actor DeviceRegistrar: APIPerforming {
             // Never wipe a secret another call stored while this one was away.
             if store.secret == rejected { store.secret = nil }
             // The old secret is no use: re-earn one through the attestation.
-            if store.secret == nil { try await ensureRegistered() }
+            if store.secret == nil { try await ensureRegistered(isServerDeletion: isServerDeletion) }
         }
     }
 }

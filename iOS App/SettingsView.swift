@@ -361,7 +361,11 @@ struct SettingsView: View {
             }
         } catch {
             isDeletionWaiting = uploads.isServerDeletionPending
-            privacyMessage = isDeletionWaiting
+            privacyMessage = ServerDataDeletion.isRevoked(error)
+                ? String(localized: "This iPhone can no longer reach our server, so the deletion can’t be sent from here. Write to us and we’ll delete your data.")
+                : isDeletionWaiting && ServerDataDeletion.isLastingRefusal(error)
+                ? String(localized: "The server hasn’t confirmed the deletion, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away and nothing new will be sent. If this doesn’t change, write to us.")
+                : isDeletionWaiting
                 ? String(localized: "The server hasn’t confirmed the deletion yet, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away, nothing new will be sent, and Match Tracks will keep trying.")
                 : String(localized: "Couldn’t reach the server, so nothing was deleted. Check your connection and try again.")
         }

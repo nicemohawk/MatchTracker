@@ -123,20 +123,34 @@ public final class ServerDataDeletion: @unchecked Sendable {
         return outcome
     }
 
-    /// On a retry: the server has no such device, or turns this device's credentials away, so there
-    /// is nothing of this device's left to delete.
+    /// On a retry: the server says it has no such device, which is what an earlier request that did
+    /// delete leaves. Only that: a refused secret, a revoked device and a device that can't attest
+    /// all leave the data where it is.
     static func meansAlreadyGone(_ error: Error) -> Bool {
         switch error {
         case APIError.httpStatus(let status), APIError.rejected(let status, _):
             return status == 404 || status == 410
-        case is APIError:
-            if case APIError.deviceSecret = error { return true }
-            return false
-        case DeviceRegistrationError.revoked, DeviceRegistrationError.unsupported:
-            return true
         default:
             return false
         }
+    }
+
+    /// The server turned the request down for a reason that waiting won't change by itself. It stays
+    /// waiting, and the player is told to write to us.
+    public static func isLastingRefusal(_ error: Error) -> Bool {
+        switch error {
+        case APIError.deviceSecret(let problem): return problem != .revoked
+        case APIError.httpStatus(let status), APIError.rejected(let status, _):
+            return (400..<500).contains(status) && ![401, 404, 408, 410, 429].contains(status)
+        default: return false
+        }
+    }
+
+    /// This device is revoked: it can no longer reach the server, so the app can't delete for it.
+    public static func isRevoked(_ error: Error) -> Bool {
+        if case DeviceRegistrationError.revoked = error { return true }
+        if case APIError.deviceSecret(.revoked) = error { return true }
+        return false
     }
 
     private func begin() -> Bool {
