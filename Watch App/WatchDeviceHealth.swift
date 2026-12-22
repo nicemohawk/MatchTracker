@@ -44,15 +44,3 @@ enum WatchDeviceInfo {
         return "\(version.majorVersion).\(version.minorVersion)"
     }
 }
-
-/// The calibration walk is for testers: builds from Xcode and TestFlight, never the App Store.
-enum WatchTesterBuild {
-    static var isEnabled: Bool {
-        #if DEBUG
-        return true
-        #else
-        // TestFlight builds carry a sandbox receipt; App Store builds carry a real one.
-        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-        #endif
-    }
-}

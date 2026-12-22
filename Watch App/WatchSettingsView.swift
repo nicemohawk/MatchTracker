@@ -41,7 +41,8 @@ struct WatchSettingsView: View {
                 Text("On the score and controls pages. Not available while the screen is locked.")
             }
 
-            if WatchTesterBuild.isEnabled {
+            // Testers only, and not while recording is off for this player.
+            if BetaFeatures.isEnabled, connectivity.recordingPermission == .allowed {
                 Section {
                     NavigationLink {
                         CalibrationWalkView()

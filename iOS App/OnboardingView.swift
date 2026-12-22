@@ -6,7 +6,6 @@
 // `@AppStorage("hasOnboarded")`.
 
 import SwiftUI
-import StoreKit
 import MatchTrackerKit
 
 struct OnboardingView: View {
@@ -22,7 +21,6 @@ struct OnboardingView: View {
     /// Held only while the question is on screen. Never saved: only the answer to "13 or over?" is.
     @State private var birthMonth: Int?
     @State private var birthYear: Int?
-    @State private var isBetaBuild = false
     @State private var isRequestingHealth = false
     @State private var isImporting = false
     @State private var importFailed = false
@@ -66,7 +64,6 @@ struct OnboardingView: View {
         .background(Theme.background.ignoresSafeArea())
         .tint(Theme.turf)
         .sensoryFeedback(.selection, trigger: step)
-        .task { isBetaBuild = await BetaBuild.isTestFlight() }
         .sensoryFeedback(.success, trigger: importer.summary) { _, summary in summary?.cancelled == false }
         .alert("Couldn’t Import", isPresented: $importFailed) {
             Button("Try Again", action: importHistory)
@@ -154,7 +151,7 @@ struct OnboardingView: View {
 
     /// The two questions come after the match page; the first is for beta builds only.
     private func finishMatchPage() {
-        advance(to: isBetaBuild ? .watchQuestion : .acquisition)
+        advance(to: BetaFeatures.isEnabled ? .watchQuestion : .acquisition)
     }
 
     // Only for people 13 and over, who are the only ones analytics runs for.
@@ -560,19 +557,5 @@ private struct OnboardingQuestion<Option: Hashable>: View {
                 }
             }
         }
-    }
-}
-
-/// Whether this is a TestFlight (or debug) build, where the beta-only question shows.
-private enum BetaBuild {
-    static func isTestFlight() async -> Bool {
-        #if DEBUG
-        return true
-        #else
-        // TestFlight builds report the sandbox environment.
-        guard let transaction = try? await AppTransaction.shared else { return false }
-        if case .verified(let appTransaction) = transaction { return appTransaction.environment == .sandbox }
-        return false
-        #endif
     }
 }
