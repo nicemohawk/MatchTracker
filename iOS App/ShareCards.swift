@@ -59,7 +59,7 @@ enum InviteLink {
     /// by `TeamInvite(pasted:)`, so it is kept exactly), otherwise a few plain words.
     static func message(team: TeamInvite?) -> String {
         guard let team else {
-            return String(localized: "I track my matches with MatchTracker on my Apple Watch. Have a look:\n\(url.absoluteString)")
+            return String(localized: "I track my matches with Match Tracks on my Apple Watch. Have a look:\n\(url.absoluteString)")
         }
         return "\(team.message)\n\n" + String(localized: "New to Match Tracks? Get it here: \(url.absoluteString)")
     }
