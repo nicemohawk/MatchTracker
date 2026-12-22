@@ -328,9 +328,17 @@ struct TeamsUnavailableContent: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Teams aren't available on this device", systemImage: "person.3")
+            if TeamService.isWaitingForServerDeletion {
+                Label("Teams are paused", systemImage: "person.3")
+            } else {
+                Label("Teams aren't available on this device", systemImage: "person.3")
+            }
         } description: {
-            Text("Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work.")
+            if TeamService.isWaitingForServerDeletion {
+                Text("Match Tracks is waiting for our server to confirm that your data is deleted. Teams will be available again after that.")
+            } else {
+                Text("Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work.")
+            }
         }
         .canvasBackground()
         .navigationBarTitleDisplayMode(.inline)

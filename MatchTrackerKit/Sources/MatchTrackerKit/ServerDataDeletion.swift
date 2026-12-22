@@ -22,17 +22,24 @@ public final class ServerDataDeletion: @unchecked Sendable {
     private static let markerKey = "serverDeletionRequestedAt"
     private static let requestCountKey = "serverDeletionRequestCount"
     private static let awaitsTeamUseKey = "serverDeletionAwaitsTeamUse"
+    private static let nextAttemptKey = "serverDeletionNextAttempt"
+    private static let failureCountKey = "serverDeletionFailureCount"
+    private static let firstWait: TimeInterval = 60
+    private static let longestWait: TimeInterval = 3600
 
     private let defaults: UserDefaults
     private let queue: UploadQueue
     private let request: @Sendable () async throws -> Int?
+    private let now: @Sendable () -> Date
     private let lock = NSLock()
     private var isRunning = false
 
     /// - Parameter request: sends the deletion to the server. Answers how many team events were removed, if told.
-    public init(defaults: UserDefaults, queue: UploadQueue, request: @escaping @Sendable () async throws -> Int?) {
+    public init(defaults: UserDefaults, queue: UploadQueue, now: @escaping @Sendable () -> Date = { Date() },
+                request: @escaping @Sendable () async throws -> Int?) {
         self.defaults = defaults
         self.queue = queue
+        self.now = now
         self.request = request
         // A kill left a request unanswered: nothing is sent until it has been.
         if Self.isPending(in: defaults) { queue.stopSending() }
@@ -84,20 +91,34 @@ public final class ServerDataDeletion: @unchecked Sendable {
             return finish(.deleted(teamEventsRemoved: try await request()))
         } catch where isRetry && Self.meansAlreadyGone(error) {
             return finish(.alreadyGone)
+        } catch {
+            waitBeforeAskingAgain()
+            throw error
         }
     }
 
-    /// At launch, and before anything is sent: asks again if the last request never got an answer.
+    /// At launch and on return to the app: asks again if the last request never got an answer, unless
+    /// the wait after the last failure isn't over. The player's own tap (`run`) never waits.
     /// - Returns: the outcome, or nil when nothing was pending or it still isn't known.
     @discardableResult
     public func finishIfPending() async -> Outcome? {
         guard isPending else { return nil }
+        if let next = defaults.object(forKey: Self.nextAttemptKey) as? Date, next > now() { return nil }
         return try? await run()
+    }
+
+    private func waitBeforeAskingAgain() {
+        let failures = defaults.integer(forKey: Self.failureCountKey) + 1
+        defaults.set(failures, forKey: Self.failureCountKey)
+        let wait = min(Self.firstWait * pow(2, Double(failures - 1)), Self.longestWait)
+        defaults.set(now().addingTimeInterval(wait), forKey: Self.nextAttemptKey)
     }
 
     private func finish(_ outcome: Outcome) -> Outcome {
         defaults.set(true, forKey: Self.awaitsTeamUseKey)
         defaults.removeObject(forKey: Self.markerKey)
+        defaults.removeObject(forKey: Self.nextAttemptKey)
+        defaults.removeObject(forKey: Self.failureCountKey)
         queue.resume()
         return outcome
     }

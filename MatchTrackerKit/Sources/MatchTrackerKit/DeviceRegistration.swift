@@ -149,8 +149,15 @@ public actor DeviceRegistrar: APIPerforming {
         self.jitter = jitter
     }
 
-    /// Whether this device can register at all, and the app allows it to talk to the backend.
-    public nonisolated var canRegister: Bool { isPermitted(false) && (attestation.isSupported || allowsUnattested) }
+    /// Whether this device could register at all, whatever the app allows at the moment.
+    public nonisolated var canAttest: Bool { attestation.isSupported || allowsUnattested }
+
+    /// Whether this device can register, and the app allows an ordinary call to the backend now.
+    public nonisolated var canRegister: Bool { isPermitted(false) && canAttest }
+
+    /// Whether the request to delete the player's server data may go: the device can attest and the
+    /// player has said they're 13 or over. A deletion that is waiting doesn't stop this one.
+    public nonisolated var canRequestServerDeletion: Bool { isPermitted(true) && canAttest }
 
     public var deviceID: UUID { store.deviceID }
     public var hasSecret: Bool { store.secret != nil }
@@ -168,7 +175,7 @@ public actor DeviceRegistrar: APIPerforming {
         if let backoff = store.backoff, backoff.nextAttempt > now() {
             throw DeviceRegistrationError.backingOff(until: backoff.nextAttempt)
         }
-        guard canRegister else { throw DeviceRegistrationError.unsupported }
+        guard canAttest else { throw DeviceRegistrationError.unsupported }
         let task = Task { try await self.register() }
         registration = task
         defer { registration = nil }
