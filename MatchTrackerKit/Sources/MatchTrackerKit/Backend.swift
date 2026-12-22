@@ -480,7 +480,7 @@ public struct APIClient: Sendable {
     @discardableResult
     public func requestDeletion() async throws -> Int? {
         let answer = try await delete(path: "/devices/\(deviceID.uuidString)")
-        return (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["team_events_removed"] as? Int
+        return (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["deleted_team_events"] as? Int
     }
 
     // MARK: - Private wire helpers

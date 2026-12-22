@@ -456,7 +456,7 @@ final class DeviceRegistrationTests: XCTestCase {
     }
 
     func testTheDeletionAnswerSaysHowManyTeamEventsWereRemoved() async throws {
-        RoutedURLProtocol.reset { _, _ in .init(status: 202, body: #"{"deletion_id":"d","team_events_removed":7}"#) }
+        RoutedURLProtocol.reset { _, _ in .init(status: 202, body: #"{"deletion_id":"d","deleted_team_events":7}"#) }
         let store = MemoryCredentialStore()
         store.secret = "s"
         let removed = try await makeRegistrar(store: store).perform(isServerDeletion: true) { try await $0.requestDeletion() }
