@@ -251,6 +251,8 @@ private struct ShareReplayView: View {
         var showsFieldName: Bool
         var pitch: SharePitch?
         var attempt: Int?
+        /// Buying Plus changes it, so the film starts being made without a tap.
+        var makesFilm: Bool
     }
 
     var body: some View {
@@ -290,7 +292,7 @@ private struct ShareReplayView: View {
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
-        .task(id: RenderKey(showsFieldName: showsFieldName, pitch: match.pitch, attempt: attempt)) { await make() }
+        .task(id: RenderKey(showsFieldName: showsFieldName, pitch: match.pitch, attempt: attempt, makesFilm: makesFilm)) { await make() }
         .onDisappear { stopPlaying() }
     }
 
@@ -318,7 +320,11 @@ private struct ShareReplayView: View {
         poster = await Task.detached(priority: .userInitiated) {
             (try? renderer.image(at: MatchReplayRenderer.posterTime)).map { UIImage(cgImage: $0) }
         }.value
-        guard makesFilm else { return }
+        // Behind the lock the poster is all there is, not a bar stuck at 0%.
+        guard makesFilm else {
+            stage = .stopped
+            return
+        }
         do {
             let url = try await renderer.render { progress in
                 Task { @MainActor in
