@@ -17,10 +17,16 @@ public struct AnalyticsInstallIdentifier: Sendable {
         return AnalyticsInstallIdentifier(file: folder.appendingPathComponent("analytics-install-id", isDirectory: false))
     }
 
-    /// The id, made on first use. Nil, and nothing made, until `isPermitted` is true.
+    /// The id, made on first use. Nil, and nothing made, until `isPermitted` is true, and nil while a
+    /// file that is there can't be read (the phone is locked after a restart): a new id isn't made then.
     public func current(isPermitted: Bool) -> String? {
         guard isPermitted else { return nil }
-        if let stored = try? String(contentsOf: file, encoding: .utf8), UUID(uuidString: stored) != nil { return stored }
+        do {
+            let stored = try String(contentsOf: file, encoding: .utf8)
+            if UUID(uuidString: stored) != nil { return stored }
+        } catch where FileManager.default.fileExists(atPath: file.path) {
+            return nil
+        } catch {}
         let made = UUID().uuidString
         var excludedFromBackup = URLResourceValues()
         excludedFromBackup.isExcludedFromBackup = true

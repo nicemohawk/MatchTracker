@@ -38,6 +38,16 @@ final class AnalyticsInstallIdentifierTests: XCTestCase {
         XCTAssertNotEqual(first, second)
     }
 
+    func testAFileThatCannotBeReadIsNotReplaced() throws {
+        let (identifier, file) = makeIdentifier()
+        let first = try XCTUnwrap(identifier.current(isPermitted: true))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+        XCTAssertNil(identifier.current(isPermitted: true), "no new id while the old one can't be read")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertEqual(identifier.current(isPermitted: true), first)
+    }
+
     func testTwoInstallsDoNotShareAnId() throws {
         XCTAssertNotEqual(try XCTUnwrap(makeIdentifier().0.current(isPermitted: true)), try XCTUnwrap(makeIdentifier().0.current(isPermitted: true)))
     }
