@@ -119,13 +119,13 @@ public struct RecentLoad: Equatable, Sendable {
     }
 
     public var summary: String {
-        guard matchesAvailable > 0 else { return "No recent matches" }
+        guard matchesAvailable > 0 else { return String(localized: "No recent matches", bundle: .module) }
         switch level {
         // "Didn't play" and "didn't wear a watch" look the same from here, so claim neither.
-        case .none: return "Nothing recorded lately"
-        case .heavy: return "Nearly every minute"
-        case .shared: return "Regular minutes"
-        case .light: return matchesPlayed == 1 && matchesAvailable > 2 ? "Only one match lately" : "Short spells"
+        case .none: return String(localized: "Nothing recorded lately", bundle: .module)
+        case .heavy: return String(localized: "Nearly every minute", bundle: .module)
+        case .shared: return String(localized: "Regular minutes", bundle: .module)
+        case .light: return matchesPlayed == 1 && matchesAvailable > 2 ? String(localized: "Only one match lately", bundle: .module) : String(localized: "Short spells", bundle: .module)
         }
     }
 }
@@ -235,14 +235,23 @@ public enum FormationShape {
         return zip(bounds.dropFirst(), bounds).map { "\($0 - $1)" }.joined(separator: "-")
     }
 
+    /// What `role(x:y:)` calls the player in goal, for callers that need to pick them out.
+    public static var goalkeeperRole: String { String(localized: "Goalkeeper", bundle: .module) }
+
     /// Where a player stands, in plain words: `x` runs up the pitch, `y` left (0) to right (1).
     public static func role(x: Double, y: Double) -> String {
-        if x < 0.14 && abs(y - 0.5) < 0.2 { return "Goalkeeper" }
-        let side = y < 0.3 ? "Left" : y > 0.7 ? "Right" : nil
+        if x < 0.14 && abs(y - 0.5) < 0.2 { return goalkeeperRole }
+        let isLeft = y < 0.3, isRight = y > 0.7
         switch x {
-        case ..<0.36: return side.map { "\($0) back" } ?? "Center back"
-        case ..<0.64: return side.map { "\($0) midfielder" } ?? "Central midfielder"
-        default: return side.map { "\($0) winger" } ?? "Striker"
+        case ..<0.36:
+            return isLeft ? String(localized: "Left back", bundle: .module) : isRight ? String(localized: "Right back", bundle: .module)
+                : String(localized: "Center back", bundle: .module)
+        case ..<0.64:
+            return isLeft ? String(localized: "Left midfielder", bundle: .module) : isRight ? String(localized: "Right midfielder", bundle: .module)
+                : String(localized: "Central midfielder", bundle: .module)
+        default:
+            return isLeft ? String(localized: "Left winger", bundle: .module) : isRight ? String(localized: "Right winger", bundle: .module)
+                : String(localized: "Striker", bundle: .module)
         }
     }
 

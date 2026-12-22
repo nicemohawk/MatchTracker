@@ -114,14 +114,14 @@ struct PaywallView: View {
         isRestoring = true
         await entitlements.restorePurchases()
         isRestoring = false
-        if !entitlements.entitledToTeam { restoreMessage = "There’s no Team subscription on this Apple Account." }
+        if !entitlements.entitledToTeam { restoreMessage = String(localized: "There’s no Team subscription on this Apple Account.") }
     }
 }
 
 /// What the money buys, and what it doesn't.
 private struct TeamPitch: View {
     private let features: [(symbol: String, title: String, detail: String)] = [
-        ("square.and.pencil", "Write notes on moments", "Say what you saw on a goal or a flag. Your whole team can read it.")
+        ("square.and.pencil", String(localized: "Write notes on moments"), String(localized: "Say what you saw on a goal or a flag. Your whole team can read it."))
     ]
 
     var body: some View {

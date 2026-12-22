@@ -88,7 +88,7 @@ final class UploadService: ObservableObject {
         let remaining = await queue.flush()
         pendingUploadCount = remaining
         if remaining > 0 {
-            status = "\(remaining) upload\(remaining == 1 ? "" : "s") pending retry"
+            status = String(localized: "\(remaining) uploads pending retry")
         }
     }
 
@@ -137,7 +137,7 @@ final class UploadService: ObservableObject {
 
     private func upload(summaries: [MatchSummary], markUploaded: Bool, onlyToTeams: Bool = false) async {
         guard let client else {
-            status = "No API key yet"
+            status = String(localized: "No API key yet")
             return
         }
         guard !summaries.isEmpty else { return }
@@ -163,7 +163,7 @@ final class UploadService: ObservableObject {
                 sentIDs.remove(at: index)
             }
         }
-        guard !payloads.isEmpty else { status = "Nothing to upload"; return }
+        guard !payloads.isEmpty else { status = String(localized: "Nothing to upload"); return }
 
         // Route through the persistent queue: an immediate flush sends them now when the network
         // cooperates, and anything that fails survives relaunches and retries with backoff.
@@ -179,19 +179,19 @@ final class UploadService: ObservableObject {
                 let remaining = await queue.flush()
                 pendingUploadCount = remaining
                 status = remaining == 0
-                    ? "Uploaded \(payloads.count) match\(payloads.count == 1 ? "" : "es")"
-                    : "\(remaining) upload\(remaining == 1 ? "" : "s") queued for retry"
+                    ? String(localized: "Uploaded \(payloads.count) matches")
+                    : String(localized: "\(remaining) uploads queued for retry")
             } catch {
-                status = "Upload failed: \(error.localizedDescription)"
+                status = String(localized: "Upload failed: \(error.localizedDescription)")
             }
         } else {
             // No API key yet: fall back to a direct attempt (legacy behavior).
             do {
                 try await client.post(matches: payloads)
                 if markUploaded { markIDs(sentIDs) }
-                status = "Uploaded \(payloads.count) match\(payloads.count == 1 ? "" : "es")"
+                status = String(localized: "Uploaded \(payloads.count) matches")
             } catch {
-                status = "Upload failed: \(error.localizedDescription)"
+                status = String(localized: "Upload failed: \(error.localizedDescription)")
             }
         }
     }
@@ -257,7 +257,7 @@ final class UploadService: ObservableObject {
 
     func uploadFields() async {
         guard settings.contributeDetectedFields else { return }
-        guard let client else { status = "No API key yet"; return }
+        guard let client else { status = String(localized: "No API key yet"); return }
         let toUpload = fields.fields
         guard !toUpload.isEmpty else { return }
         makeQueueIfNeeded()
@@ -268,7 +268,7 @@ final class UploadService: ObservableObject {
             do {
                 try await client.post(fields: toUpload)
             } catch {
-                status = "Field upload failed: \(error.localizedDescription)"
+                status = String(localized: "Field upload failed: \(error.localizedDescription)")
             }
         }
     }

@@ -262,13 +262,13 @@ private struct MatchScoreline: View {
         Button(action: onEdit) {
             VStack(spacing: 4) {
                 if let games = digest?.games {
-                    KitNumber("\(games.won) of \(games.count)", size: 72)
+                    KitNumber(String(localized: "\(games.won) of \(games.count)"), size: 72)
                     Text(games.drawn > 0 ? "games won, \(games.drawn) drawn" : "games won").font(.headline)
                 } else if let digest, let result = digest.result, let us = digest.goalsUs, let them = digest.goalsThem {
                     Text(word(result)).font(.headline).foregroundStyle(color(result))
                     KitNumber("\(us)–\(them)", size: 80).accessibilityLabel("\(us) to \(them)")
                 } else {
-                    Text(digest?.opponent.map { "vs \($0)" } ?? digest?.fieldName ?? fallbackTitle)
+                    Text(digest?.opponent.map { String(localized: "vs \($0)") } ?? digest?.fieldName ?? fallbackTitle)
                         .font(.name(.title))
                         .multilineTextAlignment(.center)
                     if keepsScore { Text("Add the Score").font(.headline).foregroundStyle(.tint).frame(minHeight: 32) }
@@ -287,7 +287,7 @@ private struct MatchScoreline: View {
         let day = startDate.formatted(sameYear ? .dateTime.weekday(.abbreviated).month(.abbreviated).day()
                                                : .dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
         let hasScore = digest?.result != nil
-        let opponent = hasScore ? digest?.opponent.map { "vs \($0)" } : nil
+        let opponent = hasScore ? digest?.opponent.map { String(localized: "vs \($0)") } : nil
         let field = hasScore || digest?.opponent != nil ? digest?.fieldName : nil
         return [opponent, day, startDate.formatted(date: .omitted, time: .shortened), field]
             .compactMap { $0 }.joined(separator: " · ")
@@ -295,9 +295,9 @@ private struct MatchScoreline: View {
 
     private func word(_ result: MatchDigest.Result) -> String {
         switch result {
-        case .won: return "Won"
-        case .drawn: return "Drew"
-        case .lost: return "Lost"
+        case .won: return String(localized: "Won")
+        case .drawn: return String(localized: "Drew", comment: "Result of a match: a tie")
+        case .lost: return String(localized: "Lost")
         }
     }
 

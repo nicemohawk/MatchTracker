@@ -150,10 +150,10 @@ struct LiveMatchView: View {
     }
 
     private static func whereabouts(_ point: CGPoint?) -> String {
-        guard let point else { return "Position unknown" }
-        let along = point.x < 1 / 3 ? "left third" : point.x > 2 / 3 ? "right third" : "middle third"
-        let across = point.y < 1 / 3 ? ", near the top touchline" : point.y > 2 / 3 ? ", near the bottom touchline" : ""
-        return "Currently in the \(along)\(across)"
+        guard let point else { return String(localized: "Position unknown") }
+        let along = point.x < 1 / 3 ? String(localized: "left third") : point.x > 2 / 3 ? String(localized: "right third") : String(localized: "middle third")
+        let across = point.y < 1 / 3 ? String(localized: ", near the top touchline") : point.y > 2 / 3 ? String(localized: ", near the bottom touchline") : ""
+        return String(localized: "Currently in the \(along)\(across)")
     }
 
     // MARK: Numbers
@@ -165,13 +165,13 @@ struct LiveMatchView: View {
         let distance = units.roughDistance(state.distanceMeters)
         let speed = store.isLive ? store.latest?.currentSpeed.map { units.speed($0) } : nil
         return layout {
-            measure("Distance", value: state.distanceMeters > 0 ? distance.value : "—",
+            measure(String(localized: "Distance"), value: state.distanceMeters > 0 ? distance.value : "—",
                     unit: state.distanceMeters > 0 ? distance.unit : "", spoken: distance.spoken)
-            measure("Heart rate", value: store.isLive ? state.heartRate.map(String.init) ?? "—" : "—",
-                    unit: state.heartRate == nil || !store.isLive ? "" : "bpm",
-                    spoken: state.heartRate.map { "\($0) beats per minute" } ?? "unknown",
+            measure(String(localized: "Heart rate"), value: store.isLive ? state.heartRate.map(String.init) ?? "—" : "—",
+                    unit: state.heartRate == nil || !store.isLive ? "" : String(localized: "bpm"),
+                    spoken: state.heartRate.map { String(localized: "\($0) beats per minute") } ?? String(localized: "unknown"),
                     tint: Theme.heart)
-            measure("Speed", value: speed?.value ?? "—", unit: speed?.unit ?? "", spoken: speed?.spoken ?? "unknown")
+            measure(String(localized: "Speed"), value: speed?.value ?? "—", unit: speed?.unit ?? "", spoken: speed?.spoken ?? String(localized: "unknown"))
         }
     }
 
@@ -197,7 +197,7 @@ struct LiveMatchView: View {
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement()
-        .accessibilityLabel("\(title), \(value == "—" ? "unknown" : spoken)")
+        .accessibilityLabel(value == "—" ? String(localized: "\(title), unknown") : String(localized: "\(title), \(spoken)"))
     }
 
     // MARK: Events
@@ -248,22 +248,22 @@ struct LiveMatchView: View {
 
     private static func sentence(_ kind: MatchEventKind) -> String {
         switch kind {
-        case .matchStart: return "Kickoff"
-        case .matchEnd: return "Full time"
-        case .periodStart: return "Play restarted"
-        case .periodEnd: return "Half-time"
-        case .subIn: return "Came on"
-        case .subOut: return "Came off"
-        case .goalForUs: return "Goal"
-        case .goalMine: return "Scored"
-        case .goalAgainstUs: return "Goal against"
-        case .assist: return "Assist"
-        case .flag: return "Moment flagged"
-        case .yellowCard: return "Yellow card"
-        case .redCard: return "Red card"
-        case .foul: return "Foul"
-        case .turnover: return "Turnover"
-        case .timeout: return "Timeout"
+        case .matchStart: return String(localized: "Kickoff")
+        case .matchEnd: return String(localized: "Full time")
+        case .periodStart: return String(localized: "Play restarted")
+        case .periodEnd: return String(localized: "Half-time")
+        case .subIn: return String(localized: "Came on")
+        case .subOut: return String(localized: "Came off")
+        case .goalForUs: return String(localized: "Goal")
+        case .goalMine: return String(localized: "Scored")
+        case .goalAgainstUs: return String(localized: "Goal against")
+        case .assist: return String(localized: "Assist")
+        case .flag: return String(localized: "Moment flagged")
+        case .yellowCard: return String(localized: "Yellow card")
+        case .redCard: return String(localized: "Red card")
+        case .foul: return String(localized: "Foul")
+        case .turnover: return String(localized: "Turnover")
+        case .timeout: return String(localized: "Timeout")
         }
     }
 }

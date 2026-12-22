@@ -75,7 +75,7 @@ struct TeamView: View {
     }
 
     private var code: String { settings.viewedTeam }
-    private var teamName: String { settings.teamName(code, sharedName: team.season?.teamName) ?? "Your team" }
+    private var teamName: String { settings.teamName(code, sharedName: team.season?.teamName) ?? String(localized: "Your team") }
     private var isCoach: Bool { settings.team(code)?.isCoach ?? false }
 
     // MARK: No team
@@ -164,11 +164,11 @@ struct TeamView: View {
     }
 
     private static let pages = [
-        Page(destination: .matches, title: "Team matches", systemImage: "clock"),
-        Page(destination: .formation, title: "Formation", systemImage: "sportscourt"),
-        Page(destination: .whosIn, title: "Who's in", systemImage: "checklist"),
-        Page(destination: .fixtures, title: "Fixtures", systemImage: "calendar"),
-        Page(destination: .comparison, title: "How you compare", systemImage: "chart.bar")
+        Page(destination: .matches, title: String(localized: "Team matches"), systemImage: "clock"),
+        Page(destination: .formation, title: String(localized: "Formation"), systemImage: "sportscourt"),
+        Page(destination: .whosIn, title: String(localized: "Who's in"), systemImage: "checklist"),
+        Page(destination: .fixtures, title: String(localized: "Fixtures"), systemImage: "calendar"),
+        Page(destination: .comparison, title: String(localized: "How you compare"), systemImage: "chart.bar")
     ]
 
     /// Who's playing, the leaderboard and the last match. A coach sees the minutes first.
@@ -343,8 +343,8 @@ final class TeamModel {
 
     /// "Maya is", "Maya and Sam are", "Maya, Sam and 3 others are".
     static func listed(_ names: [String]) -> String {
-        let shown = names.count > 3 ? Array(names.prefix(2)) + ["\(names.count - 2) others"] : names
-        return "\(shown.formatted()) \(names.count == 1 ? "is" : "are")"
+        let shown = names.count > 3 ? Array(names.prefix(2)) + [String(localized: "\(names.count - 2) others")] : names
+        return names.count == 1 ? String(localized: "\(shown.formatted()) is") : String(localized: "\(shown.formatted()) are")
     }
 
     static var weekStart: Date { Calendar.current.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date() }

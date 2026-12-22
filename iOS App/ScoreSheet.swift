@@ -49,8 +49,8 @@ struct ScoreSheet: View {
                 if keepsScore, !isSeveral {
                     Section {
                         HStack(alignment: .top) {
-                            goals("Us", $us, color: Theme.turf)
-                            goals("Them", $them, color: Theme.loss)
+                            goals(String(localized: "Us", comment: "Our team, in a score"), $us, color: Theme.turf)
+                            goals(String(localized: "Them", comment: "The opposing team, in a score"), $them, color: Theme.loss)
                         }
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
@@ -204,7 +204,7 @@ struct ScoreSheet: View {
         Section {
             ForEach(marked) { event in
                 Picker(detail.minutes.text(for: event.date), selection: kind(of: event)) {
-                    ForEach(Self.kinds, id: \.self) { Text($0 == .flag ? "Just a moment" : $0.momentTitle).tag($0) }
+                    ForEach(Self.kinds, id: \.self) { Text($0 == .flag ? String(localized: "Just a moment") : $0.momentTitle).tag($0) }
                 }
             }
         } header: {
@@ -281,9 +281,9 @@ struct ScoreSheet: View {
 private extension MatchTrackerKit.MatchFormat {
     var plural: String {
         switch self {
-        case .match: return "matches"
-        case .smallSided: return "pickup matches"
-        case .indoor: return "indoor matches"
+        case .match: return String(localized: "matches")
+        case .smallSided: return String(localized: "pickup matches")
+        case .indoor: return String(localized: "indoor matches")
         }
     }
 }

@@ -14,9 +14,9 @@ enum ShareCardStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .pitch: return "Pitch"
-        case .photo: return "Photo"
-        case .sticker: return "Sticker"
+        case .pitch: return String(localized: "Pitch")
+        case .photo: return String(localized: "Photo")
+        case .sticker: return String(localized: "Sticker")
         }
     }
 }
@@ -27,9 +27,9 @@ enum ShareCardFormat: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .story: return "Story"
-        case .portrait: return "Portrait"
-        case .square: return "Square"
+        case .story: return String(localized: "Story")
+        case .portrait: return String(localized: "Portrait")
+        case .square: return String(localized: "Square")
         }
     }
 

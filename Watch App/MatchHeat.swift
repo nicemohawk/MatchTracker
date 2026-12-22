@@ -41,7 +41,7 @@ struct MatchHeat: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement()
         .accessibilityAddTraits(.isImage)
-        .accessibilityLabel(picture?.sentence ?? "Pitch")
+        .accessibilityLabel(picture?.sentence ?? String(localized: "Pitch"))
         .modifier(OnScreen { isOnScreen = true })
         .task(id: record?.id) {
             guard let record, picture == nil else { return }

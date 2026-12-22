@@ -109,20 +109,20 @@ extension Fixture {
     var displayTitle: String {
         guard let opponent else { return title }
         switch venue {
-        case .away: return "\(opponent), away"
-        case .home: return "\(opponent), home"
-        case nil: return "vs \(opponent)"
+        case .away: return String(localized: "\(opponent), away")
+        case .home: return String(localized: "\(opponent), home")
+        case nil: return String(localized: "vs \(opponent)")
         }
     }
 
     var relativeDay: String {
-        if start <= Date() { return "now" }
+        if start <= Date() { return String(localized: "now") }
         let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()),
                                                    to: Calendar.current.startOfDay(for: start)).day ?? 0
         switch days {
-        case 0: return "today"
-        case 1: return "tomorrow"
-        default: return "in \(days) days"
+        case 0: return String(localized: "today")
+        case 1: return String(localized: "tomorrow")
+        default: return String(localized: "in \(days) days")
         }
     }
 }
@@ -178,7 +178,7 @@ struct FixturesListView: View {
                 } description: {
                     Text("Nothing in the next two months of \(calendarNames) looks like a match.")
                 } actions: {
-                    ChooseCalendarButton(store: store, title: "Choose Another Calendar")
+                    ChooseCalendarButton(store: store, title: String(localized: "Choose Another Calendar"))
                         .buttonStyle(.bordered)
                 }
             } else {
@@ -207,7 +207,7 @@ struct FixturesListView: View {
                     Text("From \(calendarNames).")
                 }
                 Section {
-                    ChooseCalendarButton(store: store, title: "Change Calendars")
+                    ChooseCalendarButton(store: store, title: String(localized: "Change Calendars"))
                     Button("Stop Using Calendar") { Task { await store.choose([]) } }
                 } footer: {
                     Text("Nothing is deleted from your calendar.")
@@ -229,7 +229,7 @@ struct FixturesListView: View {
 /// Asks for access if needed, then shows the system's calendar chooser.
 struct ChooseCalendarButton: View {
     var store: FixtureStore = .shared
-    var title = "Choose a Calendar"
+    var title = String(localized: "Choose a Calendar")
 
     @Environment(\.openURL) private var openURL
     @State private var isChoosing = false
@@ -261,7 +261,7 @@ private struct CalendarChooser: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UINavigationController {
         let chooser = EKCalendarChooser(selectionStyle: .multiple, displayStyle: .allCalendars, entityType: .event,
                                         eventStore: store.eventStore)
-        chooser.title = "Calendars with Your Matches"
+        chooser.title = String(localized: "Calendars with Your Matches")
         chooser.showsDoneButton = true
         chooser.showsCancelButton = true
         chooser.selectedCalendars = store.chosenCalendars

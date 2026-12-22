@@ -178,13 +178,13 @@ private struct MatchNumbers: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             if match.score != nil, let distance = match.distanceMeters, distance > 0 {
-                number(units.roughDistance(distance), caption: "Distance")
+                number(units.roughDistance(distance), caption: String(localized: "Distance"))
             }
-            number(UnitSystem.minutes(match.secondsOnPitch), caption: "Played")
+            number(UnitSystem.minutes(match.secondsOnPitch), caption: String(localized: "Played"))
             if dynamicTypeSize.isAccessibilitySize {
                 EmptyView()
             } else if let speed = match.topSpeedMetersPerSecond {
-                number(units.speed(speed), caption: "Top speed")
+                number(units.speed(speed), caption: String(localized: "Top speed"))
             } else if let sprints = match.sprintCount {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(sprints)").font(.headline).fontWidth(.condensed)
@@ -298,9 +298,9 @@ struct SeasonWidgetView: View {
 }
 
 extension WidgetSnapshot.Season {
-    var recordLetters: String { "\(won)W \(drawn)D \(lost)L" }
-    var matchesText: String { matchCount == 1 ? "1 match" : "\(matchCount) matches" }
-    var spokenRecord: String { "\(title). \(won) won, \(drawn) drawn, \(lost) lost" }
+    var recordLetters: String { String(localized: "\(won)W \(drawn)D \(lost)L", comment: "Season record: wins, draws and losses, each with its one-letter abbreviation") }
+    var matchesText: String { String(localized: "\(matchCount) matches") }
+    var spokenRecord: String { String(localized: "\(title). \(won) won, \(drawn) drawn, \(lost) lost") }
 }
 
 private struct SeasonSmall: View {
@@ -369,8 +369,8 @@ private struct SeasonMedium: View {
     private var totals: String {
         [season.distanceMeters > 0 ? units.totalDistance(season.distanceMeters).text : nil,
          season.hasResults ? season.matchesText : nil,
-         season.goals > 0 ? (season.goals == 1 ? "1 goal" : "\(season.goals) goals") : nil,
-         season.assists > 0 ? (season.assists == 1 ? "1 assist" : "\(season.assists) assists") : nil]
+         season.goals > 0 ? String(localized: "\(season.goals) goals") : nil,
+         season.assists > 0 ? String(localized: "\(season.assists) assists") : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -383,9 +383,9 @@ private struct RecordRow: View {
 
     var body: some View {
         HStack(spacing: spread ? 28 : 14) {
-            column(season.won, spread ? "Won" : "W", .won)
-            column(season.drawn, spread ? "Drawn" : "D", .drawn)
-            column(season.lost, spread ? "Lost" : "L", .lost)
+            column(season.won, spread ? String(localized: "Won") : "W", .won)
+            column(season.drawn, spread ? String(localized: "Drawn", comment: "Result of matches: tied") : "D", .drawn)
+            column(season.lost, spread ? String(localized: "Lost") : "L", .lost)
         }
         .accessibilityElement()
         .accessibilityLabel(season.spokenRecord)
@@ -419,7 +419,7 @@ private struct FormRow: View {
         }
         .font(.subheadline.weight(.bold)).fontWidth(.condensed)
         .accessibilityElement()
-        .accessibilityLabel("Recent results, oldest first: " + form.map(\.title).joined(separator: ", "))
+        .accessibilityLabel(String(localized: "Recent results, oldest first: ") + form.map(\.title).joined(separator: ", "))
     }
 }
 
@@ -453,7 +453,7 @@ private struct SeasonRectangular: View {
                 .font(.headline)
                 .widgetAccentable()
             if season.hasResults {
-                Text("Form " + season.form.map(\.letter).joined(separator: " "))
+                Text(String(localized: "Form \(season.form.map(\.letter).joined(separator: " "))"))
                     .font(.subheadline)
             }
             Text([season.title, season.distanceMeters > 0 ? units.totalDistance(season.distanceMeters).text : nil]

@@ -99,10 +99,10 @@ struct StartView: View {
         guard format != .indoor else { return [] }
         let gps: String?
         switch workoutManager.routeRecorder.signal {
-        case .good: gps = "GPS ready"
-        case .acquiring, .lost: gps = "Finding GPS…"
-        case .denied: gps = "Location is off"
-        case .imprecise: gps = "Precise Location is off"
+        case .good: gps = String(localized: "GPS ready")
+        case .acquiring, .lost: gps = String(localized: "Finding GPS…")
+        case .denied: gps = String(localized: "Location is off")
+        case .imprecise: gps = String(localized: "Precise Location is off")
         case .off: gps = nil
         }
         return [fieldDetector.matchedField?.name, gps].compactMap { $0 }
@@ -199,9 +199,9 @@ final class StartFieldDetector: NSObject, CLLocationManagerDelegate {
 extension MatchFormat {
     var startTitle: String {
         switch self {
-        case .match: return "Match"
-        case .smallSided: return "Pickup"
-        case .indoor: return "Indoor"
+        case .match: return String(localized: "Match")
+        case .smallSided: return String(localized: "Pickup", comment: "A casual match without formal sides, like a pickup game")
+        case .indoor: return String(localized: "Indoor", comment: "A match played on an indoor court or dome")
         }
     }
 

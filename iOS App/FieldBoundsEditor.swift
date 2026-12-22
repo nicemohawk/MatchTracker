@@ -30,7 +30,7 @@ struct CornerEditorView: View {
 
     var body: some View {
         NavigationStack {
-            FieldOutlineEditor(title: "Adjust Outline",
+            FieldOutlineEditor(title: String(localized: "Adjust Outline"),
                                initialCorners: field.rectangle.corners.map(\.clCoordinate),
                                initialRegion: field.rectangle.mapRegion,
                                route: route) { corners, rectangle in
@@ -59,17 +59,17 @@ enum FieldSizeCheck {
     static func problem(with rectangle: OrientedRectangle, corners: [CLLocationCoordinate2D]) -> String? {
         let units = UnitSystem.current
         if rectangle.lengthMeters > lengthRange.upperBound {
-            return "Too long for a field. The most is \(units.shortDistance(lengthRange.upperBound).text)."
+            return String(localized: "Too long for a field. The most is \(units.shortDistance(lengthRange.upperBound).text).")
         }
         if rectangle.widthMeters > widthRange.upperBound {
-            return "Too wide for a field. The most is \(units.shortDistance(widthRange.upperBound).text)."
+            return String(localized: "Too wide for a field. The most is \(units.shortDistance(widthRange.upperBound).text).")
         }
         if rectangle.lengthMeters < lengthRange.lowerBound || rectangle.widthMeters < widthRange.lowerBound {
             let least = units.fieldSize(length: lengthRange.lowerBound, width: widthRange.lowerBound)
-            return "Too small for a field. The least is \(least)."
+            return String(localized: "Too small for a field. The least is \(least).")
         }
         if corners.count == 4, FieldRing.area(of: corners) < 0.8 * rectangle.lengthMeters * rectangle.widthMeters {
-            return "Not square yet. Put each corner on a corner of the field."
+            return String(localized: "Not square yet. Put each corner on a corner of the field.")
         }
         return nil
     }
@@ -556,7 +556,7 @@ private struct OutlineOverlay: View {
         let offset = ENUFrame(reference: FieldRing.center(of: corners)).project(Coordinate2D(corners[index]))
         let degrees = (atan2(Double(offset.x), Double(offset.y)) * 180 / .pi + 360)
             .truncatingRemainder(dividingBy: 360)
-        let names = ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"]
+        let names = [String(localized: "North"), String(localized: "Northeast"), String(localized: "East"), String(localized: "Southeast"), String(localized: "South"), String(localized: "Southwest"), String(localized: "West"), String(localized: "Northwest")]
         return names[Int((degrees / 45).rounded()) % 8]
     }
 

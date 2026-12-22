@@ -37,7 +37,7 @@ final class StartOnWatch {
                 startedCount += 1
             } catch {
                 MatchLog.error("startWatchApp failed: \(error.localizedDescription)", category: "connectivity")
-                failure = "Your Apple Watch didn't answer. Check that it's on your wrist, unlocked and nearby, then try again."
+                failure = String(localized: "Your Apple Watch didn't answer. Check that it's on your wrist, unlocked and nearby, then try again.")
             }
             isStarting = false
         }

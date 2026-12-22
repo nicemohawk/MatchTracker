@@ -127,7 +127,7 @@ final class MatchDetailModel: ObservableObject {
         if wantsLoad, !hasSource { state = .failed(Self.unreadable) }
     }
 
-    private static let unreadable = "This match couldn’t be read from Health."
+    private static let unreadable = String(localized: "This match couldn’t be read from Health.")
 
     /// Take on whatever the store has learned about this match since the model was made.
     func update(from summary: MatchSummary) {
@@ -159,7 +159,7 @@ final class MatchDetailModel: ObservableObject {
         } catch {
             MatchLog.error("match \(matchIdentifier): load failed: \(error.localizedDescription)", category: "matchdetail")
             state = .failed(HealthKitService.isLocked(error)
-                ? "Health data is locked. Unlock your iPhone and try again."
+                ? String(localized: "Health data is locked. Unlock your iPhone and try again.")
                 : Self.unreadable)
             return
         }

@@ -81,17 +81,17 @@ struct ExportFile: Transferable, Sendable {
             case .fit: return "FIT"
             case .tcx: return "TCX"
             case .gpx: return "GPX"
-            case .trackCSV: return "Positions (CSV)"
-            case .eventsCSV: return "Events (CSV)"
+            case .trackCSV: return String(localized: "Positions (CSV)")
+            case .eventsCSV: return String(localized: "Events (CSV)")
             }
         }
 
         var purpose: String {
             switch self {
-            case .fit: return "Strava and most training sites"
-            case .tcx: return "Training sites that don't take FIT"
-            case .gpx: return "Maps"
-            case .trackCSV, .eventsCSV: return "Spreadsheets"
+            case .fit: return String(localized: "Strava and most training sites")
+            case .tcx: return String(localized: "Training sites that don't take FIT")
+            case .gpx: return String(localized: "Maps")
+            case .trackCSV, .eventsCSV: return String(localized: "Spreadsheets")
             }
         }
 

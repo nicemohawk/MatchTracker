@@ -191,7 +191,7 @@ private struct MatchingIconButton: View {
 }
 
 extension KitColors {
-    static func title(of id: String) -> String { presets.first { $0.id == id }?.title ?? "Your own" }
+    static func title(of id: String) -> String { presets.first { $0.id == id }?.title ?? String(localized: "Your own") }
 }
 
 extension SettingsStore {

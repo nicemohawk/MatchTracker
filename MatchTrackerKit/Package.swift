@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "MatchTrackerKit",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
         .watchOS(.v10),
@@ -16,7 +17,8 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "MatchTrackerKit"
+            name: "MatchTrackerKit",
+            resources: [.process("Localizable.xcstrings")]
         ),
         .testTarget(
             name: "MatchTrackerKitTests",

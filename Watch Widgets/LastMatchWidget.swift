@@ -64,7 +64,7 @@ struct LastMatchView: View {
                       systemImage: "soccerball")
             default:
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(snapshot.result ?? "Last match")
+                    Text(snapshot.result ?? String(localized: "Last match"))
                         .font(.headline)
                         .foregroundStyle(snapshot.goalsUs > snapshot.goalsThem
                                          ? AnyShapeStyle(WidgetPalette.turf) : AnyShapeStyle(.primary))
