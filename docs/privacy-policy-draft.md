@@ -16,17 +16,24 @@ address and the support email stay as they are.
 >
 > What is counted: that the app was opened, that onboarding was finished, that a first match was
 > recorded, that a match picture or film was shared (and which kind, such as story or replay), that
-> the subscription screens were viewed, and that a trial or purchase started. For teams: that a team
-> was created, an invite was sent, a member joined, and that the team plan screen was viewed or
-> bought.
+> the subscription screens were viewed, and that a trial or purchase started. How a person first
+> heard of the app, if they choose to say, is counted too, as one of a few fixed answers. For each
+> match the watch records, the app counts how it went in coarse terms: how many minutes it lasted,
+> the watch model and watchOS version, the watch battery at the start and end (rounded to the nearest
+> five percent), and whether the route and heart rate were recorded completely or the match had to be
+> recovered. For teams: that a team was created, an invite was sent or its link was shared, a member
+> joined, and that the team plan screen was viewed (with the size of the team and how many of them
+> have recorded a match from a watch) or bought. In test builds only, the answer to a question about
+> whether the watch is allowed in a match.
 >
 > What is not counted: your name, your team's name or code, matches, scores, places, routes, heart
 > rate, Health data, contacts, or anything you type. Nothing in these counts says who you are.
 >
-> Each event carries the app and system version and a randomly derived identifier that TelemetryDeck
-> creates on the device and then scrambles before it is stored. It can't be used to look you up, it
-> isn't shared with advertisers, and it isn't used to follow you across other apps or sites. We don't
-> track you.
+> Each event carries the app version, the system version, the device model, and the language and
+> region of the device, which TelemetryDeck's software adds to every event, and a randomly derived
+> identifier that TelemetryDeck creates on the device and then scrambles before it is stored. It
+> can't be used to look you up, it isn't shared with advertisers, and it isn't used to follow you
+> across other apps or sites. We don't track you.
 >
 > We don't send any of this until you have told the app you are 13 or over. A player who says they are
 > under 13 sends nothing.
@@ -46,11 +53,11 @@ address and the support email stay as they are.
 
 > **Age**
 >
-> Match Tracks is for people 13 and over. The first time you open the app it asks for your birth year.
-> The app uses the year only to work out whether you are 13 or over, then discards it. It saves a
-> single yes or no. It does not save your birth year, and it does not send your birth year to us or to
-> anyone else. If the answer is that you are under 13, the app stops and nothing is recorded or sent.
-> The app on the Apple Watch stops recording too.
+> Match Tracks is for people 13 and over. The first time you open the app it asks for your birth month
+> and year. The app uses them only to work out whether you are 13 or over, then discards them. It
+> saves a single yes or no. It does not save your birth month or year, and it does not send them to
+> us or to anyone else. Until you have answered, and if the answer is that you are under 13, the app
+> sends nothing to our server or to usage statistics, and the app on the Apple Watch doesn't record.
 >
 > We don't knowingly collect personal information from children under 13. If you believe a child has
 > used Match Tracks, write to us at the support address and we will delete what we hold.
@@ -60,8 +67,17 @@ Notes for whoever edits the page:
 - Remove any text that describes guardian consent or parent-approved accounts. The settings for that
   are hidden in 1.0 (`SettingsView.showsMinorSettings`). Bring it back only when the product has a
   real route for players under 13.
-- The year-only check treats someone born 13 calendar years ago as 13 (`AgeGate`). Say "born in the
-  year 13 years ago or earlier" only if the page needs that precision.
+- The check uses month and year, and treats someone born in this month 13 years ago as 13 (`AgeGate`),
+  so a person up to about a month short of 13 passes. Say it that precisely only if the page needs to,
+  and have counsel confirm the rule.
+- "Sends nothing" is enforced where the app talks to the server (`DeviceRegistrar.isPermitted`, which
+  answers yes only for a recorded "13 or over"), not just on screen. It covers device registration,
+  uploads, team calls, subscription receipts and the live relay, and the usage statistics are never
+  started. The Apple Watch records only once the phone has said the same.
+- TelemetryDeck's default event fields are described from its documentation as understood on the day
+  this was written (app version, system version, device model, language and region, among other
+  device settings). Check them against the SDK's current documentation (version in `Package.resolved`)
+  before the page goes live, and list anything wider.
 
 ## Add: Reports and blocks (teams)
 
@@ -113,7 +129,10 @@ In App Store Connect, the "App Privacy" answers should add, for the iPhone app:
 | Product Interaction | Analytics | No | No |
 | Crash Data | Analytics | No | No |
 | Performance Data | Analytics | No | No |
+| Device ID | App Functionality, Analytics | Yes | No |
 
-TelemetryDeck's hashed identifier is created on the device and isn't linked to a name or account. If
-Apple's review asks about it, answer that it is a Device ID used only for analytics, not linked and
-not used for tracking. Apple Watch and widget targets collect nothing of their own.
+Device ID is one row because Apple takes one answer per data type. It covers two things: the device
+registration the Match Tracks server uses to accept team requests (App Functionality, linked to the
+device's team membership), and TelemetryDeck's scrambled identifier (Analytics, not linked to a name
+or account, not used for tracking). The manifest declares the same: one Device ID entry, linked, with
+both purposes. Apple Watch and widget targets collect nothing of their own.
