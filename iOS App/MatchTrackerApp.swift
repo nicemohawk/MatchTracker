@@ -29,6 +29,9 @@ struct MatchTrackerApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                // Inside the environment below, which they read.
+                .teamCodeChangeNotice()
+                .stillOnTeamAlert()
                 .environmentObject(environment)
                 .environmentObject(environment.settings)
                 .environmentObject(environment.fields)
@@ -39,8 +42,6 @@ struct MatchTrackerApp: App {
                 .environment(environment.joinApprovals)
                 .environment(environment.seeder)
                 .environment(environment.backlogImporter)
-                .teamCodeChangeNotice()
-                .stillOnTeamAlert()
                 .task { await environment.bootstrap() }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
