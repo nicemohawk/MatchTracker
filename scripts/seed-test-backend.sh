@@ -15,14 +15,14 @@
 # script is idempotent — re-running it upserts the same rows (the backend keys
 # every write endpoint by uuid) instead of creating duplicates.
 #
-# Configuration (environment variables, all optional):
+# Configuration (environment variables):
+#   API_KEY     Value for the "APIKey" auth header  (required, no default)
 #   BASE_URL    Base URL of the backend            (default: http://localhost:8080)
-#   API_KEY     Value for the "APIKey" auth header  (default: smarmy)
 #   TEAM_CODE   Team code to seed and query         (default: TEST01)
 #
 # Usage:
-#   ./scripts/seed-test-backend.sh
-#   BASE_URL=http://192.168.1.20:8080 API_KEY=secret TEAM_CODE=U14RED ./scripts/seed-test-backend.sh
+#   API_KEY=<key for the test backend> ./scripts/seed-test-backend.sh
+#   BASE_URL=http://192.168.1.20:8080 API_KEY=<key> TEAM_CODE=U14RED ./scripts/seed-test-backend.sh
 #
 set -euo pipefail
 
@@ -30,7 +30,7 @@ set -euo pipefail
 # Configuration
 # ---------------------------------------------------------------------------
 BASE_URL="${BASE_URL:-http://localhost:8080}"
-API_KEY="${API_KEY:-smarmy}"
+API_KEY="${API_KEY:?API_KEY is required: set it to the key of the test backend, e.g. API_KEY=<key> ./scripts/seed-test-backend.sh}"
 TEAM_CODE="${TEAM_CODE:-TEST01}"
 
 # Strip any trailing slash so ${BASE_URL}${path} never doubles up.
@@ -227,7 +227,7 @@ JSON
 # ===========================================================================
 printf 'Seeding MatchTracker test backend\n'
 printf '  BASE_URL  = %s\n' "$BASE_URL"
-printf '  API_KEY   = %s\n' "$API_KEY"
+printf '  API_KEY   = (set)\n'
 printf '  TEAM_CODE = %s\n\n' "$TEAM_CODE"
 
 # 0. Liveness check (V1 §/health). Optional — a bare backend may not have it.
