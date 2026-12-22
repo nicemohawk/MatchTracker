@@ -96,8 +96,11 @@ Notes for whoever edits the page:
 Check the existing wording still matches. The app sends to the Match Tracks server, only when you
 join or share with a team:
 
-- the matches you share with a team, with their route, average heart rate and effort. The route is
-  also used to map fields. These aren't shown to your team.
+- the matches you share with a team, with their distance, sprints, effort and position, and the part of
+  their route that is on the pitch or within 15 metres of it (no route at all when the app doesn't
+  know the pitch, and nothing from the walk to and from it). Heart rate is not sent, neither as
+  readings nor as an average, though effort may be worked out partly from it on your devices. The
+  route is also used to map fields. These aren't shown to your team.
 - your team memberships, display name and a device registration that proves the request comes from a
   real iPhone running Match Tracks (App Attest).
 - contributed field outlines and names, if "Share fields" is on.
@@ -130,6 +133,9 @@ In App Store Connect, the "App Privacy" answers should add, for the iPhone app:
 | Crash Data | Analytics | No | No |
 | Performance Data | Analytics | No | No |
 | Device ID | App Functionality, Analytics | Yes | No |
+
+Health is not on the list: no heart rate, energy or other Health reading leaves the device. Precise
+Location stays, for the clipped route and for field outlines. Fitness stays, for the match figures.
 
 Device ID is one row because Apple takes one answer per data type. It covers two things: the device
 registration the Match Tracks server uses to accept team requests (App Functionality, linked to the
