@@ -43,6 +43,8 @@ final class UploadService: ObservableObject {
         // The id exists from first launch, for the watch and widgets as well as the backend.
         _ = DeviceRegistration.credentials.deviceID
         self.apiKey = KeychainHelper.string(forKey: keychainKey)
+        // Saved earlier without it, so background refresh while locked couldn't read it.
+        if let apiKey { KeychainHelper.set(apiKey, forKey: keychainKey, staysOnThisDevice: true) }
         teamCodeObserver = NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
             guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
             MainActor.assumeIsolated { self?.replaceQueuedTeamCode(old, with: new) }
@@ -100,7 +102,7 @@ final class UploadService: ObservableObject {
             let record = try await database.record(for: CKRecord.ID(recordName: "default"))
             if let key = record["apiKey"] as? String {
                 apiKey = key
-                KeychainHelper.set(key, forKey: keychainKey)
+                KeychainHelper.set(key, forKey: keychainKey, staysOnThisDevice: true)
             }
         } catch {
             if apiKey == nil {
@@ -119,11 +121,12 @@ final class UploadService: ObservableObject {
     private func makeQueueIfNeeded() {
         guard queue == nil, let client else { return }
         queue = UploadQueue(directory: AppGroup.containerURL, client: client, breaker: breaker)
-        pendingUploadCount = queue?.pending.count ?? 0
+        pendingUploadCount = queue?.retryableCount ?? 0
     }
 
     /// Attempt everything due in the retry queue; safe to call anytime.
     func flushQueue() async {
+        guard !isDeletingServerData else { return }
         makeQueueIfNeeded()
         guard let queue else { return }
         if breaker.allowsRequest() { await TeamService.tellServerAboutTeams() }
@@ -145,21 +148,37 @@ final class UploadService: ObservableObject {
               let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode,
               settings.team(teamCode)?.isPending != true,
               liveRelayPausedUntil[teamCode].map({ $0 < Date() }) ?? true else { return }
-        Task {
+        guard let first = liveRelay.offer(update) else { return }
+        Task { await sendLive(first, client: client, teamCode: teamCode) }
+    }
+
+    /// One request at a time: while this is in flight only the newest update that arrives is kept, and
+    /// it goes next, so a slow connection never stacks tasks up or delivers an older state late.
+    private func sendLive(_ first: LiveMatchUpdate, client: DeviceRegistrar, teamCode: String) async {
+        var current: LiveMatchUpdate? = first
+        while let update = current {
             do {
                 let matchUUID = update.matchID ?? deviceScopedLiveMatchID
                 try await client.perform { try await $0.postLive(update, matchUUID: matchUUID, teamCode: teamCode) }
                 breaker.recordSuccess()
+                current = liveRelay.finished()
             } catch APIError.teamSubscriptionRequired {
                 // The team doesn't have Team, so nobody there can watch. Ask again in a while, not every tick.
                 liveRelayPausedUntil[teamCode] = Date().addingTimeInterval(300)
                 TeamService.teamIsLocked(teamCode)
+                liveRelay.cancel()
+                current = nil
             } catch {
                 breaker.recordFailure(transportLevel: CircuitBreaker.isTransportFailure(error))
                 MatchLog.error("Live relay failed: \(error.localizedDescription)", category: "live")
+                // The next tick brings a newer state; this one isn't worth a retry.
+                liveRelay.cancel()
+                current = nil
             }
         }
     }
+
+    private var liveRelay = NewestWinsRelay<LiveMatchUpdate>()
 
     /// Teams the server said have no Team, so there's no point telling them about a live match yet.
     private var liveRelayPausedUntil: [String: Date] = [:]
@@ -191,6 +210,7 @@ final class UploadService: ObservableObject {
     }
 
     private func upload(summaries: [MatchSummary], markUploaded: Bool, onlyToTeams: Bool = false) async {
+        let discardCount = discardedAllUploadsCount
         guard let client else {
             status = String(localized: "Teams aren't available on this device")
             return
@@ -219,6 +239,8 @@ final class UploadService: ObservableObject {
             }
         }
         guard !payloads.isEmpty else { status = String(localized: "Nothing to upload"); return }
+        // Loading takes a while: if the player deleted their server data meanwhile, nothing is queued now.
+        guard discardCount == discardedAllUploadsCount else { return }
 
         // Route through the persistent queue: an immediate flush sends them now when the network
         // cooperates, and anything that fails survives relaunches and retries with backoff.
@@ -230,7 +252,7 @@ final class UploadService: ObservableObject {
                 }
                 if markUploaded { markIDs(sentIDs) }
                 // A team only takes matches from its members.
-                if breaker.allowsRequest() { await TeamService.tellServerAboutTeams() }
+                if breaker.allowsRequest(), !isDeletingServerData { await TeamService.tellServerAboutTeams() }
                 let remaining = await queue.flush()
                 pendingUploadCount = remaining
                 status = remaining == 0
@@ -266,15 +288,21 @@ final class UploadService: ObservableObject {
     func discardUploads(teamCode: String) {
         makeQueueIfNeeded()
         queue?.discardMatches(teamCode: teamCode)
-        pendingUploadCount = queue?.pending.count ?? 0
+        pendingUploadCount = queue?.retryableCount ?? 0
     }
 
     /// Nothing waiting is sent.
     func discardAllUploads() {
+        discardedAllUploadsCount += 1
         makeQueueIfNeeded()
         queue?.discardAll()
         pendingUploadCount = 0
     }
+
+    private var isDeletingServerData = false
+
+    /// Counts the times everything was discarded, so an upload that was being prepared can tell.
+    private var discardedAllUploadsCount = 0
 
     private func buildPayload(summary: MatchSummary, detail: MatchDetailModel) -> MatchPayload {
         // Record-only matches (no HK workout / GPS route) still upload, with empty coordinates.
@@ -309,9 +337,19 @@ final class UploadService: ObservableObject {
         return try await client.perform { try await $0.exportData() }
     }
 
+    /// Nothing is sent while the server deletes: a queued upload landing after it would put the data
+    /// back. When it's done, whatever was waiting is discarded; when it fails, sending resumes.
     func requestServerDeletion() async throws {
         guard let client else { throw PrivacyError.unavailableOnThisDevice }
+        makeQueueIfNeeded()
+        isDeletingServerData = true
+        await queue?.suspend()
+        defer {
+            isDeletingServerData = false
+            queue?.resume()
+        }
         try await client.perform { try await $0.requestDeletion() }
+        discardAllUploads()
     }
 
     // MARK: - Fields
