@@ -391,7 +391,7 @@ struct TeamPrivacyView: View {
                     Text("Your route is never sent to our server. Heart rate and effort are never sent.")
                 }
                 Section {
-                    Text("A team's captain decides who joins, and everyone on the team sees all of this. For a child, initials or a nickname are enough.")
+                    Text("On teams that require approval, the captain decides who joins. Open teams let in anyone with the invite code. Everyone on the team sees all of this. For a child, initials or a nickname are enough.")
                     Text("Leaving stops sharing. Delete My Server Data in Settings removes what you've already shared.")
                 }
             }

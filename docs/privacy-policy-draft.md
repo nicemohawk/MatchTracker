@@ -32,7 +32,8 @@ address and the support email stay as they are.
 > Counts are grouped under a random identifier that Match Tracks makes on your iPhone, after you have
 > said you are 13 or over. It isn't derived from your device or your account, it isn't shared with
 > our other apps, it isn't backed up or synced, a reinstall makes a new one, and Delete My Server Data
-> deletes it (the next start makes a new one). TelemetryDeck scrambles it again before it is stored.
+> stops the counting at once and deletes it, along with what TelemetryDeck's software kept on your
+> iPhone (the next start makes a new one). TelemetryDeck scrambles it again before it is stored.
 >
 > TelemetryDeck's software also adds these to every event: the app version, build and bundle name,
 > whether it is a TestFlight or App Store build, the system name and version, the device model and
@@ -96,9 +97,11 @@ Notes for whoever edits the page:
   `AnalyticsInstallIdentifier` (a file in the app's own Application Support folder, excluded from
   backup) and passed to the SDK as its default user; the SDK's own default is derived from the vendor
   identifier, which our other apps share, and isn't used.
-- Once the server has finished deleting routes sent by earlier versions, "Your route is never sent
-  to our server. Routes sent by earlier versions are being deleted from it." can become "We never
-  receive or store your route." Not before. Never write that a route "never leaves your devices": it is
+- The sentence below is in the future tense because routes sent by earlier test versions are
+  deleted when the updated server goes live. It becomes past tense ("Routes sent by earlier test
+  versions have been deleted") once the product owner confirms the clearing step has run, and the
+  policy isn't published before that. After that it can become "We never receive or store your
+  route." Never write that a route "never leaves your devices": it is
   saved to Apple Health, which can sync through the player's iCloud, and backups hold the app's data.
 
 ## Add: Reports and blocks (teams)
@@ -125,8 +128,8 @@ join or share with a team:
   the average position in the team's formation. Also the match's start time, its sport and the field
   it was played on (a number, not a name), and every event of the match: the goals, cards, flags and
   notes you log, and the substitutions, half time, start and end that the app detects.
-- Your route is never sent to our server. Routes sent by earlier versions are being deleted from
-  it. The only location the app sends is the outline of a pitch, and only if you turn on Share fields.
+- The app doesn't send your route to our server. Routes sent by earlier test versions will be
+  deleted when our updated server goes live. The only location the app sends is the outline of a pitch, and only if you turn on Share fields.
   A field you walked, saved or adjusted counts. Field names are not sent.
 - no heart rate is sent, as readings or as an average, and no effort score either. Distance is the only
   value that comes from Apple Health.
