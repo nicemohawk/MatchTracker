@@ -1,3 +1,4 @@
+require "shellwords"
 require "fileutils"
 require "json"
 require "tmpdir"
@@ -81,7 +82,7 @@ def export_screenshots(result_bundle_path:, destination:)
   manifest = JSON.parse(File.read(File.join(scratch, "manifest.json")))
   exported = 0
   manifest.each do |test|
-    test["attachments"].each do |attachment|
+    Array(test["attachments"]).each do |attachment|
       source = File.join(scratch, attachment["exportedFileName"])
       next unless File.extname(source).casecmp(".png").zero?
       FileUtils.cp(source, File.join(destination, stable_attachment_name(attachment["suggestedHumanReadableName"])))
@@ -114,19 +115,29 @@ platform :ios do
     require_upload_permission!
     api_key = app_store_connect_key
 
-    latest = latest_testflight_build_number(api_key: api_key, app_identifier: "com.nicemohawk.MatchTracker")
+    latest = latest_testflight_build_number(api_key: api_key, app_identifier: "com.nicemohawk.MatchTracker",
+                                            initial_build_number: 0)
     write_build_number(latest + 1)
 
-    # Testers get the calibration walk and the beta-only onboarding question. A build meant for
-    # App Review is made with `beta_features:false`, because the build itself says (see BetaFeatures).
-    beta_features = options[:beta_features] != false && options[:beta_features] != "false"
+    # Off unless asked for: any TestFlight build can be submitted to App Review, and the build itself
+    # carries the calibration walk and the beta-only onboarding question (see BetaFeatures).
+    # `fastlane beta beta_features:true` makes a build for testers only.
+    beta_features = [true, "true"].include?(options[:beta_features])
+    UI.important("Tester features are on: never submit this build to App Review.") if beta_features
     build_app(
       project: PROJECT_PATH,
       scheme: SCHEME,
-      export_method: "app-store",
+      export_method: "app-store-connect",
       output_directory: "build",
-      clean: true,
-      xcargs: beta_features ? "MT_BETA_FEATURES=YES" : nil
+      # Automatic signing on a clean machine: let Xcode fetch profiles, signed in with the same API key.
+      xcargs: [
+        "-allowProvisioningUpdates",
+        "-authenticationKeyPath", ENV.fetch("MT_ASC_KEY_PATH"),
+        "-authenticationKeyID", ENV.fetch("MT_ASC_KEY_ID"),
+        "-authenticationKeyIssuerID", ENV.fetch("MT_ASC_ISSUER_ID"),
+        *("MT_BETA_FEATURES=YES" if beta_features)
+      ].shelljoin,
+      clean: true
     )
     upload_to_testflight(
       api_key: api_key,

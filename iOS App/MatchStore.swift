@@ -812,7 +812,9 @@ final class MatchStore: ObservableObject {
     }
 
     /// Persist a record under its adopted identity, then let go of the one it had.
-    private func adopt(_ record: MatchRecord, replacing oldID: UUID, in records: inout [UUID: MatchRecord]) {
+    private func adopt(_ adopted: MatchRecord, replacing oldID: UUID, in records: inout [UUID: MatchRecord]) {
+        var record = adopted
+        record.originalID = adopted.originalID ?? oldID
         let encoder = MatchTrackerJSON.encoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(record),
@@ -869,7 +871,8 @@ final class MatchStore: ObservableObject {
     func delete(_ summary: MatchSummary) async -> DeleteOutcome {
         MatchLog.info("deleting match \(summary.id)", category: "matchstore")
         // First, and for good: the watch may still send this match, and it mustn't come back.
-        AppGroup.deletedMatchRecords.insert(summary.id)
+        // Under the id the watch sent it with as well, if the phone moved it to its workout's id.
+        AppGroup.deletedMatchRecords.insert(summary.id, summary.record?.originalID ?? summary.id)
         try? FileManager.default.removeItem(at: AppGroup.matchRecordURL(for: summary.id))
         changedDuringRefresh?[summary.id] = .some(nil)
         SidelineVideoStore.shared.removeAll(for: summary.id)

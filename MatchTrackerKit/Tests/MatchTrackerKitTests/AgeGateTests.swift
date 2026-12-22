@@ -30,15 +30,18 @@ final class AgeGateTests: XCTestCase {
         XCTAssertEqual(years.count, 101)
     }
 
-    func testTheWatchRecordsOnlyOnceThePhoneHasSaidOver() {
-        XCTAssertEqual(AgeStatus.watchRecording(received: .thirteenOrOver, hasRecordedBefore: false), .allowed)
-        XCTAssertEqual(AgeStatus.watchRecording(received: .underThirteen, hasRecordedBefore: true), .notAvailable)
-        XCTAssertEqual(AgeStatus.watchRecording(received: .unanswered, hasRecordedBefore: true), .needsPhoneSetup)
+    func testTheAnswerDecidesWhetherTheWatchRecords() {
+        for hasRecordedBefore in [true, false] {
+            XCTAssertEqual(AgeStatus.watchRecording(received: .thirteenOrOver, hasRecordedBefore: hasRecordedBefore), .allowed)
+            XCTAssertEqual(AgeStatus.watchRecording(received: .underThirteen, hasRecordedBefore: hasRecordedBefore), .notAvailable)
+        }
     }
 
-    func testAWatchThatNeverHeardAboutAgeKeepsWorkingOnlyIfItHasRecordedBefore() {
-        XCTAssertEqual(AgeStatus.watchRecording(received: nil, hasRecordedBefore: true), .allowed)
-        XCTAssertEqual(AgeStatus.watchRecording(received: nil, hasRecordedBefore: false), .needsPhoneSetup)
+    func testBeforeTheAnswerTheWatchKeepsWorkingOnlyIfItHasRecordedBefore() {
+        for received in [AgeStatus.unanswered, nil] {
+            XCTAssertEqual(AgeStatus.watchRecording(received: received, hasRecordedBefore: true), .allowed)
+            XCTAssertEqual(AgeStatus.watchRecording(received: received, hasRecordedBefore: false), .needsPhoneSetup)
+        }
     }
 
     func testAnswersMapToTheStatusSentToTheWatch() {

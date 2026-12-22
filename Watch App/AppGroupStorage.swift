@@ -99,6 +99,11 @@ enum AppGroupStorage {
         return try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data)
     }
 
+    /// Whether a match is being recorded (or was, and hasn't been settled yet).
+    static var isMatchInProgress: Bool {
+        FileManager.default.fileExists(atPath: inProgressMatchURL.path)
+    }
+
     /// When the in-progress match was last known to be recording.
     static var inProgressTouched: Date? {
         (try? FileManager.default.attributesOfItem(atPath: inProgressMatchURL.path))?[.modificationDate] as? Date

@@ -223,7 +223,7 @@ enum TeamService {
 
     private static func tell() async {
         let settings = SettingsStore.shared
-        guard DeviceRegistration.registrar.canRegister else { return }
+        guard DeviceRegistration.registrar.canRegister, !ServerDataDeletion.awaitsTeamUse(in: AppGroup.defaults) else { return }
         for code in settings.leftTeams {
             guard settings.leftTeams.contains(code) else { continue }
             do {

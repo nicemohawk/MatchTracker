@@ -335,6 +335,13 @@ public final class UploadQueue {
         }
     }
 
+    /// Stops new sends at once, without waiting for one that is already on its way.
+    public func stopSending() {
+        lock.lock()
+        defer { lock.unlock() }
+        isSuspended = true
+    }
+
     public func resume() {
         lock.lock()
         defer { lock.unlock() }

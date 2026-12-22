@@ -521,6 +521,7 @@ extension SettingsStore {
                                               status: status, startedHere: startedHere))
         }
         teamMemberships = memberships
+        ServerDataDeletion.endAwaitingTeamUse(in: defaults)
         if isFirst, status == .active { teamCode = invite.code }
         leftTeams.removeAll { $0 == invite.code }
         viewedTeam = invite.code

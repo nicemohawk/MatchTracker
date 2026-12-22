@@ -97,7 +97,8 @@ final class UploadService: ObservableObject {
     func registerDevice() async {
         guard DeviceRegistration.isSendingPermitted else { return }
         await finishPendingServerDeletion()
-        guard !isHoldingForServerDeletion else { return }
+        // After a deletion the device is registered again when the player next uses a team.
+        guard !isHoldingForServerDeletion, !ServerDataDeletion.awaitsTeamUse(in: defaults) else { return }
         #if DEBUG
         if TeamService.usesNoNetwork { return }
         #endif
@@ -153,7 +154,7 @@ final class UploadService: ObservableObject {
                                 isAllowed: { [defaults] kind in kind != .fields || SettingsStore.sharesFields(in: defaults) })
         self.queue = queue
         serverDeletion = ServerDataDeletion(defaults: defaults, queue: queue) {
-            try await client.perform { try await $0.requestDeletion() }
+            try await client.perform(isServerDeletion: true) { try await $0.requestDeletion() }
         }
         updateCounts()
     }
@@ -162,12 +163,19 @@ final class UploadService: ObservableObject {
     private func finishPendingServerDeletion() async {
         guard isHoldingForServerDeletion else { return }
         makeQueueIfNeeded()
-        guard await serverDeletion?.finishIfPending() == true else { return }
+        guard await serverDeletion?.finishIfPending() != nil else { return }
+        forgetServerView()
+        SystemSurfaces.erase()
+        for membership in settings.teamMemberships { AppEnvironment.current?.leaveTeam(membership.code) }
+        settings.leftTeams = []
+    }
+
+    /// The server has deleted: what this phone remembers it telling the server is no longer so.
+    private func forgetServerView() {
         pendingUploadCount = 0
         refusedUploadCount = 0
-        SystemSurfaces.erase()
-        settings.leftTeams = []
-        for membership in settings.teamMemberships { AppEnvironment.current?.leaveTeam(membership.code) }
+        settings.confirmedTeams = []
+        defaults.removeObject(forKey: uploadedKey)
     }
 
     /// Attempt everything due in the retry queue; safe to call anytime.
@@ -190,7 +198,7 @@ final class UploadService: ObservableObject {
     func relayLive(_ update: LiveMatchUpdate) {
         // Per-tick relay: skip entirely while the breaker is open so a broken endpoint isn't hit on
         // every live update.
-        guard breaker.allowsRequest() else { return }
+        guard breaker.allowsRequest(), !isHoldingForServerDeletion else { return }
         guard let client,
               let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode,
               settings.team(teamCode)?.isPending != true,
@@ -258,6 +266,7 @@ final class UploadService: ObservableObject {
 
     private func upload(summaries: [MatchSummary], markUploaded: Bool, onlyToTeams: Bool = false) async {
         let discardCount = discardedAllUploadsCount
+        let deletionCount = ServerDataDeletion.requestCount(in: defaults)
         guard !isHoldingForServerDeletion else { return }
         guard let client else {
             status = String(localized: "Teams aren't available on this device")
@@ -288,7 +297,8 @@ final class UploadService: ObservableObject {
         }
         guard !payloads.isEmpty else { status = String(localized: "Nothing to upload"); return }
         // Loading takes a while: if the player deleted their server data meanwhile, nothing is queued now.
-        guard discardCount == discardedAllUploadsCount, !isHoldingForServerDeletion else { return }
+        guard discardCount == discardedAllUploadsCount, deletionCount == ServerDataDeletion.requestCount(in: defaults),
+              !isHoldingForServerDeletion else { return }
 
         // Route through the persistent queue: an immediate flush sends them now when the network
         // cooperates, and anything that fails survives relaunches and retries with backoff.
@@ -396,15 +406,21 @@ final class UploadService: ObservableObject {
     /// Nothing is sent from the moment this is asked: a queued upload landing after the server has
     /// deleted would put the data back, so a marker is written first and holds uploads and registration
     /// even if the app is closed (see `ServerDataDeletion`). When it's done, whatever was waiting is
-    /// discarded; when the server refuses, sending resumes. When there is no answer, it is asked again
-    /// at the next launch.
-    func requestServerDeletion() async throws {
+    /// discarded from the start. Until the server answers, whatever happens, nothing else is sent and it
+    /// is asked again at the next launch.
+    @discardableResult
+    func requestServerDeletion() async throws -> ServerDataDeletion.Outcome {
         guard client != nil else { throw PrivacyError.unavailableOnThisDevice }
         makeQueueIfNeeded()
         guard let serverDeletion else { throw PrivacyError.unavailableOnThisDevice }
-        try await serverDeletion.run()
+        let outcome = try await serverDeletion.run()
         discardAllUploads()
+        forgetServerView()
+        return outcome
     }
+
+    /// Whether the server hasn't yet answered the player's request to delete.
+    var isServerDeletionPending: Bool { isHoldingForServerDeletion }
 
     // MARK: - Fields
 

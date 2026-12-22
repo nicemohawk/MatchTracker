@@ -18,10 +18,10 @@ public enum AgeStatus: String, Sendable {
 
     /// Whether the watch may record, and if not, which of two things it says.
     ///
-    /// Recording needs the phone to have said "over". The one exception is a watch that has never
-    /// heard from the phone about age but has recorded before: that's someone who updated mid-season
-    /// and shouldn't be locked out of their match because the phone hasn't synced yet. A watch that
-    /// has heard "unanswered" is held like a new one, because the phone has asked and not been answered.
+    /// Recording needs the phone to have said "over". The one exception is a watch that has recorded
+    /// before, while the question is still open: that's someone who updated mid-season, and they
+    /// shouldn't miss a match because the phone is in the car. Until the answer, the phone sends
+    /// nothing anywhere, so the match stays on their own devices. "Under" always stops recording.
     public enum WatchRecording: Equatable, Sendable {
         case allowed
         /// Said while the phone hasn't told the watch anything usable.
@@ -34,8 +34,7 @@ public enum AgeStatus: String, Sendable {
         switch received {
         case .thirteenOrOver?: return .allowed
         case .underThirteen?: return .notAvailable
-        case .unanswered?: return .needsPhoneSetup
-        case nil: return hasRecordedBefore ? .allowed : .needsPhoneSetup
+        case .unanswered?, nil: return hasRecordedBefore ? .allowed : .needsPhoneSetup
         }
     }
 }

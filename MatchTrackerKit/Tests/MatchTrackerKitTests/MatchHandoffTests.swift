@@ -141,15 +141,38 @@ final class MatchHandoffTests: XCTestCase {
         updated.phoneReported(version: "1.0 (2)", at: later.addingTimeInterval(86400 * 2))
         XCTAssertEqual(updated.decision(for: id, currentDigest: "a", now: later.addingTimeInterval(86400 * 2)), .send, "a new build")
 
-        let reachable = spentLedger("c.json")
-        reachable.phoneBecameReachable(at: later)
-        XCTAssertEqual(reachable.decision(for: id, currentDigest: "a", now: later), .send)
-
         let justSent = HandoffLedger(file: directory.appendingPathComponent("d.json"))
         justSent.recordSend(of: id, at: later)
         justSent.recordSend(of: id, at: later)
         justSent.phoneBecameReachable(at: later.addingTimeInterval(60))
         XCTAssertEqual(justSent.decision(for: id, currentDigest: "a", now: later.addingTimeInterval(60)), .wait, "not sent again straight away")
+    }
+
+    func testReachabilityRestartsTheScheduleOnlyForAPhoneThatHasAcknowledgedAtMostHourlyAndNeverWhileRecording() {
+        let id = UUID()
+        let start = Date()
+        let later = start.addingTimeInterval(7200)
+        func spentLedger(_ name: String, acknowledged: Bool) -> HandoffLedger {
+            let ledger = HandoffLedger(file: directory.appendingPathComponent(name))
+            for _ in 0..<(MatchHandoff.hourlySends + 2) { ledger.recordSend(of: id, at: start) }
+            if acknowledged { ledger.recordAcknowledgement(.init(recordID: UUID(), digest: "x"), at: start) }
+            return ledger
+        }
+        let silentPhone = spentLedger("silent.json", acknowledged: false)
+        silentPhone.phoneBecameReachable(at: later)
+        XCTAssertEqual(silentPhone.decision(for: id, currentDigest: "a", now: later), .wait, "an older phone keeps its daily schedule")
+
+        let busy = HandoffLedger(file: directory.appendingPathComponent("busy.json"))
+        busy.recordAcknowledgement(.init(recordID: UUID(), digest: "x"), at: start)
+        for _ in 0..<(MatchHandoff.hourlySends + 2) { busy.recordSend(of: id, at: start) }
+        busy.phoneBecameReachable(at: later, whileRecording: true)
+        XCTAssertEqual(busy.decision(for: id, currentDigest: "a", now: later), .wait, "not during a match")
+
+        busy.phoneBecameReachable(at: later)
+        XCTAssertEqual(busy.decision(for: id, currentDigest: "a", now: later), .send)
+        for _ in 0..<(MatchHandoff.hourlySends + 2) { busy.recordSend(of: id, at: later) }
+        busy.phoneBecameReachable(at: later.addingTimeInterval(1800))
+        XCTAssertEqual(busy.decision(for: id, currentDigest: "a", now: later.addingTimeInterval(1800)), .wait, "not again within the hour")
     }
 
     func testTheDigestIsOnlyWorkedOutWhenThereIsAnAcknowledgementToCompareWith() {
@@ -189,6 +212,59 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertTrue(DeletedMatchRecords(file: directory.appendingPathComponent("deleted.json")).contains(id))
         let (otherID, otherData) = try recordData()
         XCTAssertEqual(inbox.receive(otherData, recordURL: recordURL), .saved(record: otherID, acknowledgement: .init(recordID: otherID, digest: MatchHandoff.digest(of: otherData))))
+    }
+
+    func testAMatchDeletedUnderItsWorkoutIdStaysDeletedUnderTheIdTheWatchSends() throws {
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("records"), withIntermediateDirectories: true)
+        let deleted = DeletedMatchRecords(file: directory.appendingPathComponent("deleted.json"))
+        let watchID = UUID(), workoutID = UUID()
+        deleted.insert(workoutID, watchID)
+        let inbox = MatchRecordInbox(directory: directory.appendingPathComponent("inbox"), deletedRecords: deleted)
+        let (_, data) = try recordData(id: watchID)
+        if case .discarded = inbox.receive(data, recordURL: recordURL) {} else { XCTFail("the watch's own id is remembered") }
+
+        var moved = MatchRecord(id: UUID(), startDate: Date(), endDate: nil, fieldID: nil, events: [], teamCode: nil)
+        moved.originalID = watchID
+        if case .discarded = inbox.receive(try MatchTrackerJSON.encoder().encode(moved), recordURL: recordURL) {} else { XCTFail("the original id is checked too") }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recordURL(moved.id).path))
+    }
+
+    func testAnUnreadableListOfDeletedMatchesIsKeptNotOverwritten() throws {
+        let file = directory.appendingPathComponent("deleted.json")
+        try Data("not json".utf8).write(to: file)
+        let deleted = DeletedMatchRecords(file: file)
+        let id = UUID()
+        XCTAssertTrue(deleted.insert(id))
+        XCTAssertTrue(deleted.contains(id))
+        XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("unreadable")), Data("not json".utf8))
+    }
+
+    func testAnUnreadableFileIsAgedOutOnlyOnceANewerCopyOfItsRecordIsSaved() throws {
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("records"), withIntermediateDirectories: true)
+        let id = UUID()
+        let unreadable = Data(#"{"id":"\#(id.uuidString)","from":"a newer watch"}"#.utf8)
+        XCTAssertEqual(inbox.receive(unreadable, recordURL: recordURL), .unreadable)
+        XCTAssertEqual(inbox.retryWaiting(recordURL: recordURL), [.unreadable])
+        XCTAssertEqual(inbox.waitingCount, 1, "nothing newer is saved, so it is kept")
+
+        let (_, readable) = try recordData(id: id)
+        try readable.write(to: recordURL(id))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: recordURL(id).path)
+        _ = inbox.retryWaiting(recordURL: recordURL)
+        XCTAssertEqual(inbox.waitingCount, 0)
+    }
+
+    func testBytesAlreadySavedAreNotRewrittenThroughThisBuildsModel() throws {
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("records"), withIntermediateDirectories: true)
+        let (id, original) = try recordData()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        object["fromANewerWatch"] = ["kept": true]
+        let bytes = try JSONSerialization.data(withJSONObject: object)
+        _ = inbox.receive(bytes, recordURL: recordURL)
+        // The kill came after the write and before the inbox file was removed.
+        try bytes.write(to: directory.appendingPathComponent("inbox/\(MatchHandoff.digest(of: bytes)).json"))
+        _ = inbox.retryWaiting(recordURL: recordURL)
+        XCTAssertEqual(try Data(contentsOf: recordURL(id)), bytes)
     }
 
     // MARK: Bytes as received

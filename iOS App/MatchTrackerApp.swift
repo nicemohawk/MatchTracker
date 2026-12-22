@@ -203,11 +203,16 @@ final class AppEnvironment: ObservableObject {
     }
 
     /// The player has just said they're 13 or over, so what waited for it can start: the device
-    /// registers and anything queued is sent.
+    /// registers, fields get their names, and matches, fields and a subscription from before the
+    /// answer are sent.
     func ageAnsweredThirteenOrOver() async {
+        fields.nameUnnamedFields()
         await uploads.bootstrapAPIKey()
         await uploads.registerDevice()
         await reconcile()
+        uploads.autoUpload(matches.matches)
+        await uploads.uploadFields()
+        await entitlements.refreshEntitlements()
     }
 
     /// Re-push settings-derived context to the watch (team/player changes).

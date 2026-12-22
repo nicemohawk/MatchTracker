@@ -150,7 +150,8 @@ extension ConnectivityManager: WCSessionDelegate {
     /// replace the noisy rectangle with the crisp one, upgrade the source to `.satellite`, save,
     /// and mirror the updated field list back to the watch. Failures fall back silently.
     private func snapInferredField(_ field: FieldModel) {
-        guard field.source == .inferred else { return }
+        // Fetching the imagery tells Apple Maps where the field is, so it waits for the age answer.
+        guard field.source == .inferred, DeviceRegistration.isSendingPermitted else { return }
         Task { [weak self] in
             guard let snapped = await SatelliteFieldDetector().snap(rectangle: field.rectangle) else { return }
             guard let self else { return }
