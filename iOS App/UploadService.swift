@@ -182,9 +182,8 @@ final class UploadService: ObservableObject {
         refusedUploadCount = 0
         settings.confirmedTeams = []
         defaults.removeObject(forKey: uploadedKey)
-        // Usage counts start over under a new random id the next time analytics starts.
-        AnalyticsInstallIdentifier.standard.reset()
-        AnalyticsCenter.shared = NoAnalytics()
+        // Usage counts start over under a new random id the next launch (see `TelemetryDeckAnalytics.stop`).
+        Task { await TelemetryDeckAnalytics.stop() }
     }
 
     /// Attempt everything due in the retry queue; safe to call anytime.
@@ -415,6 +414,8 @@ final class UploadService: ObservableObject {
         guard deletionClient != nil else { throw PrivacyError.unavailableOnThisDevice }
         makeQueueIfNeeded()
         guard let serverDeletion else { throw PrivacyError.unavailableOnThisDevice }
+        // Analytics stops as soon as the player asks, not when the server answers.
+        await TelemetryDeckAnalytics.stop()
         let outcome = try await serverDeletion.run()
         discardAllUploads()
         forgetServerView()
