@@ -180,7 +180,7 @@ final class MatchTrackerKitTests: XCTestCase {
             workrateScore: 72.4
         )
         let position = PositionEstimate(role: .midfielder, side: .left, confidence: 0.8,
-                                        meanPoint: .zero, periodMeanPoints: [])
+                                        meanPoint: .zero, periodMeanPoints: [.zero])
         let payload = MatchPayload(
             uuid: UUID(),
             recordedAt: Date(timeIntervalSince1970: 0),
@@ -219,7 +219,7 @@ final class MatchTrackerKitTests: XCTestCase {
             sprintCount: 14, runCount: 37, averageHeartRate: 152.3, timeOnPitch: 3120,
             workrateScore: 72.4, effortSource: "gps+hr")
         let position = PositionEstimate(role: .midfielder, side: .left, confidence: 0.8,
-                                        meanPoint: CGPoint(x: 0.4, y: 0.6), periodMeanPoints: [])
+                                        meanPoint: CGPoint(x: 0.4, y: 0.6), periodMeanPoints: [CGPoint(x: 0.4, y: 0.6)])
         let withPosition = try statsKeys(MatchStats(report: report, position: position, fieldSource: .trained))
         XCTAssertEqual(withPosition, ["mean_x", "mean_y", "sprint_count", "time_on_pitch_s", "total_distance_m"])
         XCTAssertEqual(try statsKeys(MatchStats(report: report)), ["sprint_count", "time_on_pitch_s", "total_distance_m"],

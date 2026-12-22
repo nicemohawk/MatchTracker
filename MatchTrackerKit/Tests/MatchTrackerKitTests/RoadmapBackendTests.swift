@@ -221,7 +221,7 @@ final class RoadmapBackendTests: XCTestCase {
     func testMatchStatsMeanKeysFromPosition() throws {
         let report = WorkrateReport(totalDistanceMeters: 1000, timeOnPitch: 600, workrateScore: 50)
         let position = PositionEstimate(role: .midfielder, side: .center, confidence: 0.8,
-                                        meanPoint: CGPoint(x: 0.62, y: 0.31), periodMeanPoints: [])
+                                        meanPoint: CGPoint(x: 0.62, y: 0.31), periodMeanPoints: [CGPoint(x: 0.62, y: 0.31)])
         let stats = MatchStats(report: report, position: position, fieldSource: .trained)
         XCTAssertEqual(try XCTUnwrap(stats.meanX), 0.62, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(stats.meanY), 0.31, accuracy: 1e-6)
@@ -483,7 +483,7 @@ final class RoadmapBackendTests: XCTestCase {
         let stats = MatchStats(report: WorkrateReport(totalDistanceMeters: 9, speedZones: SpeedZones(standing: 1, walking: 1, jogging: 1, running: 1, sprinting: 1),
                                                       sprintCount: 2, runCount: 3, averageHeartRate: 150, timeOnPitch: 60,
                                                       workrateScore: 70, effortSource: "gps+hr"),
-                               position: PositionEstimate(role: .forward, side: .left, confidence: 1, meanPoint: CGPoint(x: 0.5, y: 0.5), periodMeanPoints: []),
+                               position: PositionEstimate(role: .forward, side: .left, confidence: 1, meanPoint: CGPoint(x: 0.5, y: 0.5), periodMeanPoints: [CGPoint(x: 0.5, y: 0.5)]),
                                fieldSource: .trained)
         let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), events: [MatchEvent(kind: .goalMine, date: Date(timeIntervalSince1970: 30), note: "n")],
                                    fieldUUID: UUID(), teamCode: "ABC123", playerName: "Sam", sportID: "soccer", format: "match", stats: stats)
