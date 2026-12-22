@@ -33,3 +33,14 @@ playground.xcworkspace
 Packages.xcodeproj
 
 .DS_Store
+
+## fastlane
+fastlane/report.xml
+fastlane/test_output
+fastlane/screenshots/**/*.png
+vendor/bundle
+# Upload switches and App Store Connect keys never belong in the repo.
+fastlane/.env*
+fastlane/Preview.html
+*.p8
+AuthKey_*
