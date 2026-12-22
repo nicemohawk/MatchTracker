@@ -99,7 +99,7 @@ public actor DeviceRegistrar: APIPerforming {
     private let attestation: DeviceAttestation
     private let store: DeviceCredentialStore
     private let allowsUnattested: Bool
-    private let isPermitted: @Sendable () -> Bool
+    private let isPermitted: @Sendable (_ isServerDeletion: Bool) -> Bool
     private let sharedKey: @Sendable () -> String?
     private let session: URLSession
     private let now: @Sendable () -> Date
@@ -115,13 +115,14 @@ public actor DeviceRegistrar: APIPerforming {
     /// - Parameters:
     ///   - allowsUnattested: DEBUG builds only. Register with no attestation on a device that can't
     ///     attest, against a server that allows it.
-    ///   - isPermitted: asked before every registration and every call. While it says no, nothing is
-    ///     sent at all: this is the one place the app's "send nothing" rule is enforced.
+    ///   - isPermitted: asked before every registration and every call, with whether the call is the
+    ///     request to delete the player's server data. While it says no, nothing is sent at all: this
+    ///     is the one place the app's "send nothing" rule is enforced.
     ///   - sharedKey: the CloudKit key, for the dual-accept window only (`BackendCredentials`).
     ///   - deviceIDChanged: called when the server has revoked this device and it starts over as a
     ///     new one, so the caller can forget what it told the server about the old one.
     public init(baseURL: @escaping @Sendable () -> URL, attestation: DeviceAttestation, store: DeviceCredentialStore,
-                allowsUnattested: Bool = false, isPermitted: @escaping @Sendable () -> Bool = { true },
+                allowsUnattested: Bool = false, isPermitted: @escaping @Sendable (_ isServerDeletion: Bool) -> Bool = { _ in true },
                 sharedKey: @escaping @Sendable () -> String? = { nil },
                 deviceIDChanged: @escaping @Sendable () -> Void = {}) {
         self.init(baseURL: baseURL, attestation: attestation, store: store, allowsUnattested: allowsUnattested,
@@ -132,7 +133,7 @@ public actor DeviceRegistrar: APIPerforming {
 
     /// Testability seam: a stubbed session, a clock, and no randomness.
     init(baseURL: @escaping @Sendable () -> URL, attestation: DeviceAttestation, store: DeviceCredentialStore,
-         allowsUnattested: Bool = false, isPermitted: @escaping @Sendable () -> Bool = { true },
+         allowsUnattested: Bool = false, isPermitted: @escaping @Sendable (_ isServerDeletion: Bool) -> Bool = { _ in true },
          sharedKey: @escaping @Sendable () -> String? = { nil },
          deviceIDChanged: @escaping @Sendable () -> Void = {}, session: URLSession,
          now: @escaping @Sendable () -> Date, jitter: @escaping @Sendable () -> Double) {
@@ -149,7 +150,7 @@ public actor DeviceRegistrar: APIPerforming {
     }
 
     /// Whether this device can register at all, and the app allows it to talk to the backend.
-    public nonisolated var canRegister: Bool { isPermitted() && (attestation.isSupported || allowsUnattested) }
+    public nonisolated var canRegister: Bool { isPermitted(false) && (attestation.isSupported || allowsUnattested) }
 
     public var deviceID: UUID { store.deviceID }
     public var hasSecret: Bool { store.secret != nil }
@@ -159,8 +160,8 @@ public actor DeviceRegistrar: APIPerforming {
     /// The device's secret, registering first if it has none. Throws `unsupported` without any
     /// request when this device can't attest, and `backingOff` while a recent failure is cooling.
     @discardableResult
-    public func ensureRegistered() async throws -> String {
-        guard isPermitted() else { throw DeviceRegistrationError.notPermitted }
+    public func ensureRegistered(isServerDeletion: Bool = false) async throws -> String {
+        guard isPermitted(isServerDeletion) else { throw DeviceRegistrationError.notPermitted }
         if revoked { throw DeviceRegistrationError.revoked }
         if let secret = store.secret { return secret }
         if let registration { return try await registration.value }
@@ -175,11 +176,17 @@ public actor DeviceRegistrar: APIPerforming {
     }
 
     /// Run `operation` with a client that carries this device's secret. A secret the server turns
-    /// away is mended once and the call made again.
+    /// away is mended once and the call made again. Not for the request to delete the player's
+    /// server data (`isServerDeletion`): a secret turned away there is the answer, and the device
+    /// isn't registered again to be deleted.
     public func perform<T>(_ operation: @Sendable (APIClient) async throws -> T) async throws -> T {
+        try await perform(isServerDeletion: false, operation)
+    }
+
+    public func perform<T>(isServerDeletion: Bool, _ operation: @Sendable (APIClient) async throws -> T) async throws -> T {
         let secret: String
         do {
-            secret = try await ensureRegistered()
+            secret = try await ensureRegistered(isServerDeletion: isServerDeletion)
         } catch DeviceRegistrationError.unsupported {
             throw DeviceRegistrationError.unsupported
         } catch DeviceRegistrationError.revoked {
@@ -193,7 +200,7 @@ public actor DeviceRegistrar: APIPerforming {
         }
         do {
             return try await operation(makeClient(secret: secret))
-        } catch APIError.deviceSecret(let problem) {
+        } catch APIError.deviceSecret(let problem) where !isServerDeletion {
             try await mend(after: problem, rejecting: secret)
             let mended = try await ensureRegistered()
             do {

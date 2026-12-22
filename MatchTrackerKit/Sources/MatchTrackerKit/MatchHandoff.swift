@@ -96,20 +96,35 @@ public struct DeletedMatchRecords: Sendable {
     }
 
     public func contains(_ id: UUID) -> Bool {
-        Self.lock.withLock { load().contains(id) }
+        Self.lock.withLock { load()?.contains(id) ?? false }
     }
 
-    public func insert(_ id: UUID) {
+    /// Remembers the ids. A list that can't be read is kept beside the new one rather than overwritten.
+    /// Reinstalling the app loses the list: a watch that still holds a record the player deleted
+    /// before that brings it back.
+    /// - Returns: whether the ids are on disk.
+    @discardableResult
+    public func insert(_ ids: UUID...) -> Bool {
         Self.lock.withLock {
-            var ids = load()
-            guard ids.insert(id).inserted, let data = try? JSONEncoder().encode(ids) else { return }
-            try? data.write(to: file, options: .atomic)
+            var known = load() ?? []
+            if load() == nil, FileManager.default.fileExists(atPath: file.path) {
+                let kept = file.appendingPathExtension("unreadable")
+                try? FileManager.default.removeItem(at: kept)
+                try? FileManager.default.moveItem(at: file, to: kept)
+            }
+            known.formUnion(ids)
+            guard let data = try? JSONEncoder().encode(known), (try? data.write(to: file, options: .atomic)) != nil else {
+                MatchLog.error("deleted match ids not saved", category: "connectivity")
+                return false
+            }
+            return true
         }
     }
 
-    /// Callers hold the lock.
-    private func load() -> Set<UUID> {
-        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Set<UUID>.self, from: $0) } ?? []
+    /// Nil when the file is there but can't be read. Callers hold the lock.
+    private func load() -> Set<UUID>? {
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        return try? JSONDecoder().decode(Set<UUID>.self, from: data)
     }
 }
 
@@ -176,25 +191,52 @@ public struct MatchRecordInbox: Sendable {
     private func process(_ file: URL, recordURL: (UUID) -> URL) -> Outcome {
         guard let data = try? Data(contentsOf: file),
               let received = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data) else {
+            removeIfSuperseded(file, recordURL: recordURL)
             MatchLog.error("watch record can't be read by this build; kept for later", category: "connectivity")
             return .unreadable
         }
         let acknowledgement = MatchHandoff.Acknowledgement(recordID: received.id, digest: MatchHandoff.digest(of: data))
-        if deletedRecords?.contains(received.id) == true {
+        func isDeleted() -> Bool {
+            deletedRecords?.contains(received.id) == true || received.originalID.map { deletedRecords?.contains($0) == true } == true
+        }
+        if isDeleted() {
             try? FileManager.default.removeItem(at: file)
             return .discarded(acknowledgement: acknowledgement)
         }
         let url = recordURL(received.id)
-        let existing = (try? Data(contentsOf: url)).flatMap { try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: $0) }
+        let existingData = try? Data(contentsOf: url)
+        let existing = existingData.flatMap { try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: $0) }
         do {
-            let bytes = try existing.map { try MatchTrackerJSON.encoder().encode(received.keepingEdits(from: $0)) } ?? data
+            // Identical bytes are written as they are: merging would drop what this build doesn't know.
+            let bytes = existingData == data ? data
+                : try existing.map { try MatchTrackerJSON.encoder().encode(received.keepingEdits(from: $0)) } ?? data
             try bytes.write(to: url, options: .atomic)
         } catch {
             MatchLog.error("watch record \(received.id) not saved: \(error.localizedDescription)", category: "connectivity")
             return .notSaved
         }
+        // Deleted while this was being written: nothing stays behind.
+        if isDeleted() {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: file)
+            return .discarded(acknowledgement: acknowledgement)
+        }
         try? FileManager.default.removeItem(at: file)
         return .saved(record: received.id, acknowledgement: acknowledgement)
+    }
+
+    /// A file this build can't read is kept for a newer build, unless the record it holds has been
+    /// saved since from a copy the watch sent later (and so was acknowledged).
+    private func removeIfSuperseded(_ file: URL, recordURL: (UUID) -> URL) {
+        struct Header: Decodable { let id: UUID }
+        guard let header = (try? Data(contentsOf: file)).flatMap({ try? JSONDecoder().decode(Header.self, from: $0) }),
+              let received = modificationDate(of: file),
+              let saved = modificationDate(of: recordURL(header.id)), saved > received else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func modificationDate(of url: URL) -> Date? {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }
 }
 
@@ -222,6 +264,7 @@ public final class HandoffLedger: @unchecked Sendable {
         var entries: [UUID: Entry] = [:]
         var everAcknowledged = false
         var phoneVersion: String?
+        var reachabilityRestartedAt: Date?
     }
 
     private let file: URL
@@ -229,6 +272,7 @@ public final class HandoffLedger: @unchecked Sendable {
     private var entries: [UUID: Entry]
     private var everAcknowledged: Bool
     private var phoneVersion: String?
+    private var reachabilityRestartedAt: Date?
 
     public init(file: URL) {
         self.file = file
@@ -238,6 +282,7 @@ public final class HandoffLedger: @unchecked Sendable {
         entries = stored.entries
         everAcknowledged = stored.everAcknowledged
         phoneVersion = stored.phoneVersion
+        reachabilityRestartedAt = stored.reachabilityRestartedAt
     }
 
     public func recordSend(of id: UUID, at date: Date = Date()) {
@@ -261,9 +306,14 @@ public final class HandoffLedger: @unchecked Sendable {
         }
     }
 
-    /// The phone became reachable: whatever it didn't take before may go now.
-    public func phoneBecameReachable(at date: Date = Date()) {
+    /// The phone became reachable: whatever it didn't take before may go now. Only for a phone that
+    /// has acknowledged something before (one that never has is on its daily schedule), at most once
+    /// an hour, and never while a match is being recorded.
+    public func phoneBecameReachable(at date: Date = Date(), whileRecording: Bool = false) {
         lock.withLock {
+            guard everAcknowledged, !whileRecording else { return }
+            if let last = reachabilityRestartedAt, date.timeIntervalSince(last) < MatchHandoff.minimumResendInterval { return }
+            reachabilityRestartedAt = date
             startOver(asOf: date)
             save()
         }
@@ -329,7 +379,8 @@ public final class HandoffLedger: @unchecked Sendable {
 
     /// Callers hold the lock.
     private func save() {
-        let stored = Stored(entries: entries, everAcknowledged: everAcknowledged, phoneVersion: phoneVersion)
+        let stored = Stored(entries: entries, everAcknowledged: everAcknowledged, phoneVersion: phoneVersion,
+                            reachabilityRestartedAt: reachabilityRestartedAt)
         guard let data = try? MatchTrackerJSON.encoder().encode(stored) else { return }
         try? data.write(to: file, options: .atomic)
     }

@@ -271,7 +271,7 @@ extension ConnectivityManager: WCSessionDelegate {
     /// The phone is in reach again: what it didn't take before may go now.
     func sessionReachabilityDidChange(_ session: WCSession) {
         guard session.isReachable else { return }
-        handoffLedger.phoneBecameReachable()
+        handoffLedger.phoneBecameReachable(whileRecording: AppGroupStorage.isMatchInProgress)
         resendPendingMatchRecords()
     }
 

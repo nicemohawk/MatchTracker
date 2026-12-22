@@ -2,31 +2,40 @@ import Foundation
 
 /// Deleting what the server holds about this player, in a way that survives the app being killed.
 ///
-/// A marker is written before the request goes out and stays until the outcome is known. While it is
-/// set nothing is uploaded: a queued upload that landed after the server deleted would put the data
-/// back. If the app is killed, or the answer is lost, the next launch asks again (deleting twice is
-/// harmless) before anything is sent.
+/// A marker is written before the request goes out, and what waits in the upload queue is thrown
+/// away with it. The marker stays until the server has answered, and while it is set nothing but
+/// this request is sent (`allowsSending`): not uploads, not live updates, not team calls. If the app
+/// is killed, or the answer is lost, the next launch asks again (deleting twice is harmless).
 public final class ServerDataDeletion: @unchecked Sendable {
     public enum DeletionError: Error, Equatable, Sendable {
         /// Another request is already on its way.
         case alreadyInProgress
     }
 
+    public enum Outcome: Equatable, Sendable {
+        /// The server deleted, and said how many team events it removed if it counted them.
+        case deleted(teamEventsRemoved: Int?)
+        /// A retry found the server no longer knows this device: an earlier request did it.
+        case alreadyGone
+    }
+
     private static let markerKey = "serverDeletionRequestedAt"
+    private static let requestCountKey = "serverDeletionRequestCount"
+    private static let awaitsTeamUseKey = "serverDeletionAwaitsTeamUse"
 
     private let defaults: UserDefaults
     private let queue: UploadQueue
-    private let request: @Sendable () async throws -> Void
+    private let request: @Sendable () async throws -> Int?
     private let lock = NSLock()
     private var isRunning = false
 
-    /// - Parameter request: sends the deletion to the server.
-    public init(defaults: UserDefaults, queue: UploadQueue, request: @escaping @Sendable () async throws -> Void) {
+    /// - Parameter request: sends the deletion to the server. Answers how many team events were removed, if told.
+    public init(defaults: UserDefaults, queue: UploadQueue, request: @escaping @Sendable () async throws -> Int?) {
         self.defaults = defaults
         self.queue = queue
         self.request = request
         // A kill left a request unanswered: nothing is sent until it has been.
-        if Self.isPending(in: defaults) { Task { await queue.suspend() } }
+        if Self.isPending(in: defaults) { queue.stopSending() }
     }
 
     /// Whether a deletion was asked for and hasn't been answered. Uploads and registration wait.
@@ -36,48 +45,73 @@ public final class ServerDataDeletion: @unchecked Sendable {
 
     public var isPending: Bool { Self.isPending(in: defaults) }
 
-    /// Asks the server to delete everything. On success what waits in the queue is discarded as well.
-    /// - Throws: what the server or the network said. After a definite refusal, sending resumes. After
-    ///   an answer that doesn't say whether it happened (no connection, a timeout, a server error), the
-    ///   marker stays and so does the hold, until a later attempt gets an answer.
-    public func run() async throws {
+    /// The registrar's answer for a call: nothing goes while a deletion waits, except the deletion.
+    public static func allowsSending(in defaults: UserDefaults, isServerDeletion: Bool) -> Bool {
+        isServerDeletion || !isPending(in: defaults)
+    }
+
+    /// How many deletions have been asked for. An upload that was being prepared compares it before
+    /// queueing, to see that one began meanwhile.
+    public static func requestCount(in defaults: UserDefaults) -> Int {
+        defaults.integer(forKey: requestCountKey)
+    }
+
+    /// After a deletion the device isn't registered again until the player uses a team feature.
+    public static func awaitsTeamUse(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: awaitsTeamUseKey)
+    }
+
+    public static func endAwaitingTeamUse(in defaults: UserDefaults) {
+        defaults.removeObject(forKey: awaitsTeamUseKey)
+    }
+
+    /// Asks the server to delete everything. Whatever waits in the queue is gone from the moment this
+    /// starts.
+    /// - Throws: what the server or the network said. Whatever it was, the marker stays and so does
+    ///   the hold, until a later attempt gets an answer.
+    @discardableResult
+    public func run() async throws -> Outcome {
         guard begin() else { throw DeletionError.alreadyInProgress }
         defer { end() }
-        if !isPending { defaults.set(Date(), forKey: Self.markerKey) }
+        let isRetry = isPending
+        if !isRetry {
+            defaults.set(Date(), forKey: Self.markerKey)
+            defaults.set(Self.requestCount(in: defaults) + 1, forKey: Self.requestCountKey)
+        }
         await queue.suspend()
+        queue.discardAll()
         do {
-            try await request()
-            queue.discardAll()
-            defaults.removeObject(forKey: Self.markerKey)
-            queue.resume()
-        } catch {
-            if Self.wasDefinitelyRefused(error) {
-                defaults.removeObject(forKey: Self.markerKey)
-                queue.resume()
-            }
-            throw error
+            return finish(.deleted(teamEventsRemoved: try await request()))
+        } catch where isRetry && Self.meansAlreadyGone(error) {
+            return finish(.alreadyGone)
         }
     }
 
     /// At launch, and before anything is sent: asks again if the last request never got an answer.
-    /// - Returns: whether the server deleted now. False when nothing was pending, or it still isn't known.
+    /// - Returns: the outcome, or nil when nothing was pending or it still isn't known.
     @discardableResult
-    public func finishIfPending() async -> Bool {
-        guard isPending else { return false }
-        return (try? await run()) != nil
+    public func finishIfPending() async -> Outcome? {
+        guard isPending else { return nil }
+        return try? await run()
     }
 
-    /// Answers where the server certainly didn't delete, so uploads may go on: it said no, or the
-    /// request never left the device.
-    static func wasDefinitelyRefused(_ error: Error) -> Bool {
+    private func finish(_ outcome: Outcome) -> Outcome {
+        defaults.set(true, forKey: Self.awaitsTeamUseKey)
+        defaults.removeObject(forKey: Self.markerKey)
+        queue.resume()
+        return outcome
+    }
+
+    /// On a retry: the server has no such device, or turns this device's credentials away, so there
+    /// is nothing of this device's left to delete.
+    static func meansAlreadyGone(_ error: Error) -> Bool {
         switch error {
         case APIError.httpStatus(let status), APIError.rejected(let status, _):
-            return (400..<500).contains(status) && status != 408 && status != 429
+            return status == 404 || status == 410
         case is APIError:
-            return true
-        case DeviceRegistrationError.backingOff:
+            if case APIError.deviceSecret = error { return true }
             return false
-        case is DeviceRegistrationError:
+        case DeviceRegistrationError.revoked, DeviceRegistrationError.unsupported:
             return true
         default:
             return false

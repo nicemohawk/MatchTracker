@@ -62,6 +62,7 @@ public extension MatchRecord {
     /// The watch's copy of a match, sent again, with what has been said about it on the phone since.
     func keepingEdits(from existing: MatchRecord) -> MatchRecord {
         var merged = self
+        merged.originalID = existing.originalID ?? originalID
         merged.opponent = existing.opponent ?? opponent
         merged.notes = existing.notes ?? notes
         merged.trimmedStart = existing.trimmedStart ?? trimmedStart

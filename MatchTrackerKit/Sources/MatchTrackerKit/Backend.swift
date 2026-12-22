@@ -548,8 +548,11 @@ public struct APIClient: Sendable {
     }
 
     /// Request full server-side deletion of this device's data (`DELETE /devices/{id}`, V2 §5).
-    public func requestDeletion() async throws {
-        try await delete(path: "/devices/\(deviceID.uuidString)")
+    /// - Returns: how many team events the server removed, when its answer says.
+    @discardableResult
+    public func requestDeletion() async throws -> Int? {
+        let answer = try await delete(path: "/devices/\(deviceID.uuidString)")
+        return (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["team_events_removed"] as? Int
     }
 
     // MARK: - Private wire helpers
@@ -719,12 +722,14 @@ public struct APIClient: Sendable {
         return data
     }
 
-    private func delete(path: String, keepsReason: Bool = false) async throws {
+    @discardableResult
+    private func delete(path: String, keepsReason: Bool = false) async throws -> Data {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = "DELETE"
         try applyHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
         try Self.validate(response, data: data, keepsReason: keepsReason)
+        return data
     }
 
     private func postJSON<Body: Encodable>(path: String, body: Body, mapsTeamNotFound: Bool = false) async throws {
