@@ -21,7 +21,7 @@ final class WatchSmokeTests: XCTestCase {
     /// big "Start Match" button), and captures `60-watch-start`. Then, if reachable, opens Settings
     /// and captures `61-watch-settings`.
     func testStartViewRenders() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
 
         // Capture whatever is on screen right after launch (often the HK sheet on a fresh install).
@@ -104,7 +104,7 @@ final class WatchSmokeTests: XCTestCase {
     /// (alphabetical ordering puts this second: "testStartViewRenders" < "testWalkInGamePages"
     /// is false — so drive the HK sheet here too, best-effort).
     func testWalkInGamePages() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 15)
         handleWatchLocationPrompt(timeout: 8)
@@ -208,7 +208,7 @@ final class WatchSmokeTests: XCTestCase {
     /// HealthKit's delegate callback, so a session that never really started left both controls
     /// looking dead.
     func testPauseResumeAndEndChangeTheUI() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 15)
         handleWatchLocationPrompt(timeout: 8)
@@ -254,7 +254,7 @@ final class WatchSmokeTests: XCTestCase {
     /// restart the route from nothing) and tapping Done before the save finished (which used to
     /// save an empty match). Assertions here are UI-level; the saved record is inspected on disk.
     func testMatchSurvivesRelaunchAndEarlyDone() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 15)
         handleWatchLocationPrompt(timeout: 8)
@@ -337,7 +337,7 @@ final class WatchSmokeTests: XCTestCase {
 
     /// An unnoticed pause in the first seconds must not make the whole match look accidental.
     func testEarlyPauseDoesNotDiscardTheMatch() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 10)
         handleWatchLocationPrompt(timeout: 5)
@@ -391,7 +391,7 @@ final class WatchSmokeTests: XCTestCase {
 
     private func startMatchAtThePitch() -> XCUIApplication {
         move(for: 2, speed: 2.6)
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 10)
         handleWatchLocationPrompt(timeout: 5)
@@ -403,6 +403,7 @@ final class WatchSmokeTests: XCTestCase {
 
     /// Asked as soon as the watch drives off; ending from the question ends when play did.
     func testDrivingOffEndsAtThePitch() throws {
+        executionTimeAllowance = 900   // played in real time; the default is ten minutes
         let app = startMatchAtThePitch()
         let kickoff = Date()
         move(for: 330, speed: 2.6)
@@ -422,6 +423,7 @@ final class WatchSmokeTests: XCTestCase {
     /// Nipping off mid-match asks once, forgets about it on the way back, and loses nothing. Ended
     /// by hand on the way home, the match ends at the pitch.
     func testDrivingAwayAndBackKeepsTheMatch() throws {
+        executionTimeAllowance = 900   // played in real time; the default is ten minutes
         let app = startMatchAtThePitch()
         let kickoff = Date()
         let heartRate = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Heart rate'")).firstMatch
@@ -469,8 +471,8 @@ final class WatchSmokeTests: XCTestCase {
 
     /// Nobody counting: no score anywhere, and the wearer's own goals one tap away.
     func testAMatchWithoutScore() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-formatsWithoutScore", "(match)"]
+        let app = watchAppAfterSetup()
+        app.launchArguments += ["-formatsWithoutScore", "(match)"]
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 10)
         handleWatchLocationPrompt(timeout: 5)
@@ -514,7 +516,7 @@ final class WatchSmokeTests: XCTestCase {
 
     /// Captures every redesigned screen of a real match, for design review.
     func testCaptureMatchDesign() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 10)
         handleWatchLocationPrompt(timeout: 5)
@@ -624,7 +626,7 @@ final class WatchSmokeTests: XCTestCase {
     /// (`67-watch-train-field`), then backs out. It deliberately never taps "Start Walking", so no
     /// GPS recording is ever started or left running.
     func testTrainFieldCapture() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 15)
         handleWatchLocationPrompt(timeout: 8)
@@ -671,7 +673,7 @@ final class WatchSmokeTests: XCTestCase {
     /// (`68b-watch-referee-flash`), ends the (auto-discarded) short session, then turns referee
     /// mode back OFF so the rest of the suite runs in the standard player layout.
     func testRefereeEventsCapture() {
-        let app = XCUIApplication()
+        let app = watchAppAfterSetup()
         app.launch()
         _ = handleWatchHealthKitPrompt(timeout: 15)
         handleWatchLocationPrompt(timeout: 8)
