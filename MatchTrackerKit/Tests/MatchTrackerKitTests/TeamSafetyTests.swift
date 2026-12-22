@@ -188,17 +188,49 @@ final class TeamSafetyTests: XCTestCase {
         XCTAssertEqual(list.reconcile(with: []), ["m-1"])
     }
 
-    func testANewDeviceIDSendsEveryBlockAgain() {
+    func testATeamCodeIsPercentEncodedInEveryPathThatHoldsOne() async throws {
+        RoutedURLProtocol.reset { _, _ in .init(status: 404, body: "{}") }
+        let code = "AB/C?D"
+        let encoded = "AB%2FC%3FD"
+        let api = client
+        _ = try? await api.teamStats(code: code)
+        _ = try? await api.team(code: code)
+        _ = try? await api.joinRequests(code: code)
+        try? await api.decide(joinRequest: "m-1", teamCode: code, accept: true)
+        try? await api.setJoinPolicy(.approval, teamCode: code)
+        try? await api.leaveTeam(code: code)
+        _ = try? await api.formation(code: code)
+        _ = try? await api.liveTeam(code: code)
+        _ = try? await api.teamEvents(code: code)
+        let urls = RoutedURLProtocol.requests.compactMap { $0.request.url }
+        XCTAssertEqual(urls.count, 9, "every call went out")
+        for url in urls {
+            XCTAssertTrue(url.absoluteString.contains("/teams/\(encoded)"), "\(url)")
+            XCTAssertFalse(url.absoluteString.contains("AB/C"), "\(url)")
+            XCTAssertNotEqual(url.query?.hasPrefix("D"), true, "\(url)")
+        }
+    }
+
+    func testANewDeviceIDDropsUnblocksStillWaitingBecauseTheBlocksOnTheServerBelongedToTheOldIDAndSendsNothingUntilEachPersonIsSeenOnATeam() {
         var list = BlockList()
         let first = UUID()
-        list.bindToServer(deviceID: first)
+        XCTAssertFalse(list.bindToServer(deviceID: first), "the first id is not a change")
         list.block(name: "Sam", memberID: "m-1", teamCode: "K7QM2P")
+        list.block(name: "Priya", memberID: "m-2", teamCode: "K7QM2P")
         list.didBlockOnServer(memberID: "m-1")
-        list.bindToServer(deviceID: first)
+        list.didBlockOnServer(memberID: "m-2")
+        list.unblock(list.entries[1])
+        XCTAssertFalse(list.bindToServer(deviceID: first))
         XCTAssertTrue(list.entries[0].isOnServer)
-        list.bindToServer(deviceID: UUID())
+
+        XCTAssertTrue(list.bindToServer(deviceID: UUID()))
         XCTAssertFalse(list.entries[0].isOnServer)
-        XCTAssertTrue(list.isBlocked(name: "Sam", memberID: "m-1", teamCode: "K7QM2P"))
+        XCTAssertTrue(list.isBlocked(name: "Sam", memberID: "m-1", teamCode: "K7QM2P"), "still hides them")
+        XCTAssertEqual(list.memberIDsToUnblock, [], "nothing for the old id")
+        XCTAssertEqual(list.reconcile(with: []), [], "nothing goes out between the new id and the sighting")
+        XCTAssertEqual(list.membersToTryAgain(seen: ["m-9"]), [])
+        XCTAssertEqual(list.membersToTryAgain(seen: ["m-1", "m-9"]), ["m-1"], "once their id is among a team's members")
+        XCTAssertEqual(list.membersToTryAgain(seen: ["m-1"]), [], "once only")
     }
 
     func testPeopleWithIDsAreNotBlockedTogetherForSharingAName() {

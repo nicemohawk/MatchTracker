@@ -185,6 +185,7 @@ struct FieldsView: View {
             MapCompass()
             MapScaleView()
         }
+        .afterAgeAnswer()
         .onMapCameraChange(frequency: .onEnd) { context in
             model.region = context.region
         }

@@ -242,6 +242,15 @@ struct SettingsView: View {
                          : "\(uploads.pendingUploadCount) uploads are waiting")
                 }
             }
+            // Matches waiting for a team to take this phone are not uploads waiting on the network.
+            ForEach(uploads.heldMatchesMessages.keys.sorted(), id: \.self) { code in
+                if let message = uploads.heldMatchesMessages[code] {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(settings.teamName(code, sharedName: nil) ?? String(localized: "Unknown team")).font(.footnote.weight(.semibold))
+                        HeldMatchesNote(message: message, teamCode: code)
+                    }
+                }
+            }
         }
     }
 
@@ -278,6 +287,9 @@ struct SettingsView: View {
                 } else {
                     Button("Record Guardian Consent") { showingConsentSheet = true }
                 }
+            }
+            if !TeamSafetyStore.shared.blockList.entries.isEmpty {
+                NavigationLink("Blocked People") { BlockedPeopleView() }
             }
             Link("Privacy Policy", destination: LegalLinks.privacyPolicy)
             Button { Task { await exportData() } } label: {
@@ -431,6 +443,8 @@ struct SettingsView: View {
             if let status = uploads.status {
                 Text(status).font(.footnote).foregroundStyle(Theme.secondaryLabel)
             }
+            // Shown whenever registration is stopped, whatever the status line says.
+            RegistrationTryAgainButton()
 
             Button {
                 runDemo { try await makeDemoFactory().generateMatch(daysAgo: 1) }

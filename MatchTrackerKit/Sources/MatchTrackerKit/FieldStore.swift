@@ -32,6 +32,34 @@ public final class FieldStore {
         try persist()
     }
 
+    /// Gives a field the uuid `newID`, in step: the new one is saved first, and the old one is deleted only after
+    /// that has worked. A save that fails changes nothing, and the old field stays.
+    /// - Returns: the renamed field, or nil when there is no field with `id`.
+    public func reissue(id: UUID, as newID: UUID) throws -> FieldModel? {
+        guard let index = fields.firstIndex(where: { $0.id == id }) else { return nil }
+        var renewed = fields[index]
+        renewed.id = newID
+        let before = fields
+        fields.insert(renewed, at: index + 1)
+        do { try persist() } catch {
+            fields = before
+            throw error
+        }
+        try? delete(id: id)
+        return renewed
+    }
+
+    /// After a crash between saving a renamed field and deleting the old one both are here: the new one
+    /// is kept and the old one dropped.
+    /// - Parameter reissues: old uuid to the new one, as the upload queue recorded them.
+    public func dropReissuedOriginals(_ reissues: [UUID: UUID]) {
+        let ids = Set(fields.map(\.id))
+        let originals = reissues.filter { ids.contains($0.key) && ids.contains($0.value) }.keys
+        guard !originals.isEmpty else { return }
+        fields.removeAll { originals.contains($0.id) }
+        try? persist()
+    }
+
     public func delete(id: UUID) throws {
         fields.removeAll { $0.id == id }
         try persist()

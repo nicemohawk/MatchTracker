@@ -854,6 +854,15 @@ final class MatchStore: ObservableObject {
         fillDigests()
     }
 
+    /// Matches played on a field whose uuid changed point at its new one.
+    func replaceFieldID(_ old: UUID, with new: UUID) {
+        for summary in matches {
+            guard var record = summary.record, record.fieldID == old else { continue }
+            record.fieldID = new
+            save(record: record)
+        }
+    }
+
     // MARK: - Match deletion
 
     /// How a delete resolved. Either way the match is gone from the app for good.

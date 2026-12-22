@@ -231,6 +231,7 @@ struct FieldOutlineEditor: View {
             }
             .mapStyle(.imagery)
             .mapControls { MapCompass() }
+            .afterAgeAnswer()
             .onMapCameraChange(frequency: .continuous) { context in
                 camera.region = context.region
                 camera.heading = context.camera.heading
@@ -598,6 +599,7 @@ private struct OutlineOverlay: View {
                    interactionModes: []) { }
         .mapStyle(.imagery)
         .mapControls { }
+        .afterAgeAnswer()
         // Oversized, so the map's own badge falls outside the circle. The full map shows it.
         .frame(width: diameter * 1.5, height: diameter * 1.5)
         .frame(width: diameter, height: diameter)

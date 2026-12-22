@@ -39,10 +39,10 @@ struct TeamJoinSheet: View {
                 Section {
                     if let invite {
                         Text(invite.name ?? String(localized: "Team \(invite.code)")).font(.name(.title3))
-                        LabeledContent("Team code", value: invite.code)
+                        LabeledContent("Invite code", value: invite.code)
                         if let captain = invite.captain { LabeledContent("Captain", value: captain) }
                     } else {
-                        TextField("Team code or invite message", text: $pasted, axis: .vertical)
+                        TextField("Invite code or invite message", text: $pasted, axis: .vertical)
                             .lineLimit(1...4)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -78,7 +78,10 @@ struct TeamJoinSheet: View {
                     }
                 }
                 if let problem {
-                    Section { Text(problem).foregroundStyle(.red) }
+                    Section {
+                        Text(problem).foregroundStyle(.red)
+                        RegistrationTryAgainButton()
+                    }
                 }
                 TeamPlayerNameSection(name: $playerName)
                 TeamSharingSection()
@@ -107,10 +110,18 @@ struct TeamJoinSheet: View {
             defer { isJoining = false }
             var status = MembershipStatus.active
             var joining = joining
+            var teamKey: String?
             do {
+                // A code, or link, for a team already here opens it.
+                if let existing = TeamMembership.matching(joining.code, in: settings.teamMemberships) {
+                    settings.viewedTeam = existing.code
+                    dismiss()
+                    return
+                }
                 let result = try await TeamService.join(code: joining.code)
-                // Kept under the server's code for the team, whatever was typed.
-                joining = TeamInvite(code: result.teamCode, name: joining.name, captain: joining.captain, kit: joining.kit)
+                // Kept under the server's key for the team, whatever was typed; the invite keeps the join code.
+                teamKey = result.teamCode
+                joining = TeamInvite(code: result.joinCode ?? joining.code, name: joining.name, captain: joining.captain, kit: joining.kit)
                 switch result.outcome {
                 case .joined: AnalyticsCenter.shared.record(.memberJoined)
                 // Counted when the captain says yes.
@@ -131,12 +142,12 @@ struct TeamJoinSheet: View {
                 problem = TeamService.explain(error)
                 return
             }
-            finishJoining(joining, status: status)
+            finishJoining(joining, teamCode: teamKey, status: status)
         }
     }
 
-    private func finishJoining(_ joining: TeamInvite, status: MembershipStatus) {
-        environment.joinTeam(joining, as: trimmedPlayerName, status: status)
+    private func finishJoining(_ joining: TeamInvite, teamCode: String?, status: MembershipStatus) {
+        environment.joinTeam(joining, teamCode: teamCode, as: trimmedPlayerName, status: status)
         if wearsTeamColor, let kit = joining.kit.flatMap(KitColors.init), kit.id != settings.kitID { settings.wear(kit) }
         dismiss()
         settings.dressEverything()
@@ -198,6 +209,7 @@ struct TeamCreateSheet: View {
                 Section {
                     Text(problem).foregroundStyle(.red)
                     Button("Try Again", action: create)
+                    RegistrationTryAgainButton()
                 }
             }
             // Someone who has told the app their name is asked nothing more.
@@ -237,9 +249,9 @@ struct TeamCreateSheet: View {
             defer { isCreating = false }
             do {
                 let made = try await TeamService.create(name: name, idempotencyKey: key)
-                let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName,
+                let invite = TeamInvite(code: made.joinCode, name: made.name ?? name, captain: playerName,
                                         kit: KitColors.isChosen ? KitColors.current.id : nil)
-                environment.joinTeam(invite, as: playerName, startedHere: true)
+                environment.joinTeam(invite, teamCode: made.teamCode, as: playerName, startedHere: true)
                 AnalyticsCenter.shared.record(.teamCreated)
                 withAnimation { created = invite }
             } catch APIError.httpStatus(409) {
@@ -280,7 +292,7 @@ struct TeamReadyView: View {
                         .padding(.bottom, 34)
                         .background { Cloth() }
                         .textSelection(.enabled)
-                        .accessibilityLabel("Team code \(invite.code.map(String.init).joined(separator: " "))")
+                        .accessibilityLabel("Invite code \(invite.code.map(String.init).joined(separator: " "))")
                     Text("Or read them the code").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Text("Anyone with the code can join and see the team, so send it to people you play with.")
@@ -444,6 +456,7 @@ struct TeamManageSheet: View {
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var uploads: UploadService
     @Environment(\.dismiss) private var dismiss
 
     /// The team this sheet is about; fields are saved to it even once another is on screen.
@@ -527,8 +540,8 @@ struct TeamManageSheet: View {
                     .textInputAutocapitalization(.words)
                     .multilineTextAlignment(.trailing)
             }
-            LabeledContent("Team code") {
-                Text(code).textSelection(.enabled)
+            LabeledContent("Invite code") {
+                Text(settings.inviteCode(code)).textSelection(.enabled)
             }
             ShareLink(item: settings.invite(code, sharedName: sharedName).message) {
                 Text("Invite Teammates")
@@ -621,7 +634,7 @@ struct TeamManageSheet: View {
                     if membership.isPending {
                         Text("Waiting for the captain").font(.footnote).foregroundStyle(.secondary)
                     } else if membership.name == nil {
-                        Text("Code \(membership.code)").font(.footnote).foregroundStyle(.secondary)
+                        Text("Invite code \(membership.codeToShare)").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
@@ -640,13 +653,15 @@ struct TeamManageSheet: View {
 
     private func title(_ membership: TeamMembership) -> String {
         if let name = membership.name, !name.isEmpty { return name }
-        return (membership.code == code ? sharedName : nil) ?? String(localized: "Team \(membership.code)")
+        return (membership.code == code ? sharedName : nil) ?? String(localized: "Team \(membership.codeToShare)")
     }
 
     private func leavingMessage(_ membership: TeamMembership) -> String {
         let next = membership.code == settings.teamCode ? settings.teamMemberships.first { $0.code != membership.code } : nil
         let sharing = next.map { String(localized: "Your new matches will go to \(title($0)) instead.") } ?? String(localized: "Your new matches won't be shared with them.")
-        return String(localized: "\(sharing) Matches you've already shared stay with the team, and it carries on without you. You can rejoin with the code.")
+        let base = String(localized: "\(sharing) Matches you've already shared stay with the team, and it carries on without you. You can rejoin with the code.")
+        guard let waiting = uploads.heldMessage(for: membership)?.count, waiting > 0 else { return base }
+        return base + " " + String(localized: "\(waiting) matches waiting to be sent won't be sent. They stay in your match history.")
     }
 
     // MARK: Actions

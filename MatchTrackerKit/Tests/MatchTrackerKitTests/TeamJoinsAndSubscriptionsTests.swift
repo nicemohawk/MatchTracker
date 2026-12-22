@@ -49,7 +49,7 @@ final class TeamJoinsAndSubscriptionsTests: XCTestCase {
     func testTheTypedCodeIsTrimmedNotUpperCasedAndTheAnswersCodeIsTheOneToKeep() async throws {
         reply(202, #"{"pending": true, "team_code": "K7QM2P", "join_code": "K7QM2P"}"#)
         let result = try await makeClient().joinTeam(code: "  k7qm2p\n")
-        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: "K7QM2P"))
+        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: "K7QM2P", joinCode: "K7QM2P"))
         let body = try XCTUnwrap(RoutedURLProtocol.requests.last?.body)
         XCTAssertEqual(String(decoding: body, as: UTF8.self), #"{"team_code":"k7qm2p"}"#)
 

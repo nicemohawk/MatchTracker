@@ -21,8 +21,8 @@ import FoundationNetworking
 /// The server lets one address make 20 bootstrap calls a minute by default, which this suite is spaced to stay under;
 /// a server started with a higher `RATE_LIMIT_BOOTSTRAP_PER_MINUTE` can be told so with `MT_BACKEND_BOOTSTRAP_PER_MINUTE`.
 ///
-/// `testLegacyTeamsOnlyTakeJoinersWithTheCaptainsSay` needs a server with test data: give the code of its older
-/// team in `MT_BACKEND_LEGACY_TEAM`, or it is skipped.
+/// `testATypedCodeIsSentAsTyped` needs a server with test data: give the code of one of its teams, written with
+/// capitals, in `MT_BACKEND_SECOND_TEAM` (and its address in `MT_BACKEND_SECOND_URL` if that is another), or it is skipped.
 final class BackendContractTests: XCTestCase {
     private var baseURL: URL!
 
@@ -37,15 +37,16 @@ final class BackendContractTests: XCTestCase {
     fileprivate struct Device {
         let store: MemoryCredentialStore
         let registrar: DeviceRegistrar
-        var deviceID: UUID { store.deviceID }
+        var deviceID: UUID { store.deviceID! }
         var secret: String { store.secret ?? "" }
     }
 
-    private func makeDevice() -> Device {
+    private func makeDevice(on url: URL? = nil) -> Device {
         BootstrapBudget.spend(1)
         let store = MemoryCredentialStore()
         store.deviceID = UUID()
-        let registrar = DeviceRegistrar(baseURL: { self.baseURL }, attestation: StubAttestation(isSupported: false),
+        let serverURL = url ?? baseURL!
+        let registrar = DeviceRegistrar(baseURL: { serverURL }, attestation: StubAttestation(isSupported: false),
                                         store: store, allowsUnattested: true)
         return Device(store: store, registrar: registrar)
     }
@@ -102,7 +103,7 @@ final class BackendContractTests: XCTestCase {
         XCTAssertFalse(created.code.isEmpty)
         XCTAssertEqual(created.name, "Contract FC")
         let replayed = try await first.registrar.perform { try await $0.createTeam(name: "Contract FC", idempotencyKey: key) }
-        XCTAssertEqual(replayed.code, created.code, "same Idempotency-Key must return the same team")
+        XCTAssertEqual(replayed.code, created.code, "asking again with the same key shows the team made first")
         let another = try await first.registrar.perform { try await $0.createTeam(name: "Contract FC", idempotencyKey: UUID()) }
         XCTAssertNotEqual(another.code, created.code, "a new key makes a new team")
 
@@ -242,7 +243,7 @@ final class BackendContractTests: XCTestCase {
         try await joiner.registrar.ensureRegistered()
         for _ in 0..<2 {
             let outcome = try await joiner.registrar.perform { try await $0.joinTeam(code: code) }
-            XCTAssertEqual(outcome, JoinResult(outcome: .pending, teamCode: code))
+            XCTAssertEqual(outcome, JoinResult(outcome: .pending, teamCode: code, joinCode: code), "a new team advertises the code it was made with")
         }
         // Pending sees nothing of the team: the reads are refused, and its own list says why.
         let notAMember: (Error) -> Bool = { if case APIError.httpStatus(403) = $0 { return true } else { return false } }
@@ -489,7 +490,7 @@ final class BackendContractTests: XCTestCase {
         let player = makeDevice(on: receiptsURL)
         try await player.registrar.ensureRegistered()
         _ = try await player.registrar.perform { try await $0.joinTeam(code: other.code) } // waits for the captain
-        await expectError("not the payer", isStatus(403, "not_payer")) {
+        await expectError("a player attaching a subscription", isStatus(403, "not_payer")) {
             try await player.registrar.perform { try await $0.attachTeamSubscription(originalTransactionID: secondID, teamCode: other.code) }
         }
         let playersOwn = "player-\(UUID().uuidString)"
@@ -519,9 +520,9 @@ final class BackendContractTests: XCTestCase {
 
 extension BackendContractTests {
     /// A request the typed client doesn't expose: the status, the machine-readable reason, and the headers.
-    fileprivate func rawRequest(_ device: Device, _ method: String, _ path: String, json: Any? = nil)
+    fileprivate func rawRequest(_ device: Device, _ method: String, _ path: String, json: Any? = nil, on url: URL? = nil)
         async throws -> (status: Int, reason: String?, headers: [AnyHashable: Any], json: [String: Any]) {
-        var request = URLRequest(url: URL(string: baseURL.absoluteString + path)!)
+        var request = URLRequest(url: URL(string: (url ?? baseURL).absoluteString + path)!)
         request.httpMethod = method
         request.setValue(device.deviceID.uuidString, forHTTPHeaderField: "X-Device-ID")
         request.setValue(device.secret, forHTTPHeaderField: "X-Device-Secret")
@@ -536,8 +537,8 @@ extension BackendContractTests {
     }
 
     /// A member of `code`, in on the captain's say-so.
-    fileprivate func member(of code: String, captain: Device) async throws -> Device {
-        let player = makeDevice()
+    fileprivate func member(of code: String, captain: Device, on url: URL? = nil) async throws -> Device {
+        let player = makeDevice(on: url)
         try await player.registrar.ensureRegistered()
         _ = try await player.registrar.perform { try await $0.joinTeam(code: code) }
         let requests = try await captain.registrar.perform { try await $0.joinRequests(code: code) }
@@ -594,29 +595,29 @@ extension BackendContractTests {
         XCTAssertNotEqual(TeamInvite(pasted: typed)?.code, code, "the app doesn't upper-case what it was given")
         XCTAssertEqual(TeamInvite(pasted: typed)?.code, code.lowercased())
         let result = try await joiner.registrar.perform { try await $0.joinTeam(code: typed) }
-        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: code), "the server's own code comes back, whatever was typed")
+        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: code, joinCode: code), "the server's own code comes back, whatever was typed, with the code it advertises now")
         let rows = try await joiner.registrar.perform { try await $0.deviceTeams() }
         XCTAssertEqual(rows.map(\.teamCode), [code])
     }
 
-    func testLegacyTeamsOnlyTakeJoinersWithTheCaptainsSay() async throws {
-        guard let legacy = ProcessInfo.processInfo.environment["MT_BACKEND_LEGACY_TEAM"] else {
-            throw XCTSkip("Set MT_BACKEND_LEGACY_TEAM to the code of an older team (see this file's header).")
+    func testATypedCodeIsSentAsTyped() async throws {
+        guard let typed = ProcessInfo.processInfo.environment["MT_BACKEND_SECOND_TEAM"] else {
+            throw XCTSkip("Set MT_BACKEND_SECOND_TEAM to the code of a team (see this file's header).")
         }
-        let url = ProcessInfo.processInfo.environment["MT_BACKEND_LEGACY_URL"].flatMap(URL.init) ?? baseURL!
+        let url = ProcessInfo.processInfo.environment["MT_BACKEND_SECOND_URL"].flatMap(URL.init) ?? baseURL!
         let store = MemoryCredentialStore()
         store.deviceID = UUID()
         let joiner = Device(store: store, registrar: DeviceRegistrar(baseURL: { url }, attestation: StubAttestation(isSupported: false),
                                                                       store: store, allowsUnattested: true))
         try await joiner.registrar.ensureRegistered()
 
-        let result = try await joiner.registrar.perform { try await $0.joinTeam(code: "  \(legacy) ") }
-        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: legacy), "kept as the team is spelled, not as upper case")
+        let result = try await joiner.registrar.perform { try await $0.joinTeam(code: "  \(typed) ") }
+        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: typed, joinCode: typed), "kept as typed, not as upper case")
         let rows = try await joiner.registrar.perform { try await $0.deviceTeams() }
         XCTAssertEqual(rows.map(\.status), [.pending])
-        // A legacy code with capitals resolves only as it was stored, which is why the app mustn't change its case.
-        await expectError("legacy code in the wrong case", { if case APIError.teamNotFound = $0 { return true } else { return false } }) {
-            try await joiner.registrar.perform { try await $0.joinTeam(code: legacy.lowercased()) }
+        // The app sends the code as it was typed, never in another case.
+        await expectError("code in another case", { if case APIError.teamNotFound = $0 { return true } else { return false } }) {
+            try await joiner.registrar.perform { try await $0.joinTeam(code: typed.lowercased()) }
         }
     }
 
@@ -849,13 +850,13 @@ extension BackendContractTests {
 
     // MARK: Registration
 
-    func testRegistrationAgainstTheRealServerWithAnAttestationThatRepeatsAKey() async throws {
+    func testANewKeyIsMadeWhenTheFirstIsRefused() async throws {
         let duplicate = "key-\(UUID().uuidString)"
         let first = makeAttestedDevice(keys: [duplicate])
         try await first.registrar.ensureRegistered()
         XCTAssertEqual(first.store.attestKeyID, duplicate)
 
-        // The second install is handed a key the server already holds, so it makes a new one and attests again.
+        // Its first key is refused, so it makes another.
         let fresh = "key-\(UUID().uuidString)"
         let second = makeAttestedDevice(keys: [duplicate, fresh])
         let secret = try await second.registrar.ensureRegistered()
@@ -865,11 +866,11 @@ extension BackendContractTests {
         try await second.registrar.perform { try await $0.post(matches: [self.samplePayload(teamCode: nil)]) }
     }
 
-    func testALostSecretOnARegisteredDeviceBecomesANewDevice() async throws {
+    func testARefusedRegistrationStartsANewDevice() async throws {
         let device = makeAttestedDevice(keys: [])
         try await device.registrar.ensureRegistered()
         let before = device.deviceID
-        // The Keychain lost the secret: the server still holds one, and an attestation can't take it back.
+        // The registration is refused.
         BootstrapBudget.spend(4)
         device.store.secret = nil
         let secret = try await device.registrar.ensureRegistered()
@@ -935,4 +936,256 @@ private struct SafetyCalls {
     func block(memberID: String) async throws { try await registrar.perform { try await $0.block(memberID: memberID) } }
     func unblock(memberID: String) async throws { try await registrar.perform { try await $0.unblock(memberID: memberID) } }
     func blocks() async throws -> [RemoteBlock] { try await registrar.perform { try await $0.blocks() } }
+}
+
+// MARK: - Contract at backend 21669a6
+
+/// What the app sees from the backend at 21669a6. Run against a server like the rest of this suite.
+extension BackendContractTests {
+    private func isRefusal(_ statuses: Set<Int>) -> (Error) -> Bool {
+        { error in
+            switch error {
+            case APIError.httpStatus(let status), APIError.rejected(let status, _): return statuses.contains(status)
+            default: return false
+            }
+        }
+    }
+
+    /// A pitch-sized rectangle somewhere no earlier run has been, so fields from other runs don't merge with it.
+    private func fieldOutline(latitude: Double = Double.random(in: -50..<50), longitude: Double = Double.random(in: -170..<170)) -> [Coordinate2D] {
+        [(0.0, 0.0), (0.0, 0.0009), (0.0006, 0.0009), (0.0006, 0.0)].map { Coordinate2D(latitude: latitude + $0.0, longitude: longitude + $0.1) }
+    }
+
+    private func fieldModel(id: UUID = UUID(), corners: [Coordinate2D], source: FieldSource) -> FieldModel {
+        FieldModel(id: id, name: "Contract pitch", createdAt: Date(), outline: corners + [corners[0]],
+                   rectangle: OrientedRectangle(center: Coordinate2D(latitude: corners[0].latitude + 0.0003, longitude: corners[0].longitude + 0.00045),
+                                                lengthMeters: 100, widthMeters: 66, headingDegrees: 90, corners: corners),
+                   source: source, observationCount: 1)
+    }
+
+    // MARK: Timestamps, uploads
+
+    func testTimestampsInAMatchTheAppReadsBackEndInZ() async throws {
+        let device = makeDevice()
+        try await device.registrar.ensureRegistered()
+        let payload = samplePayload(teamCode: nil)
+        try await device.registrar.perform { try await $0.post(matches: [payload]) }
+        let list = try await rawRequest(device, "GET", "/devices/\(device.deviceID.uuidString)/matches")
+        let rows = try XCTUnwrap(list.json["matches"] as? [[String: Any]])
+        XCTAssertTrue(try XCTUnwrap(rows.first?["recorded_at"] as? String).hasSuffix("Z"))
+        let detail = try await rawRequest(device, "GET", "/devices/\(device.deviceID.uuidString)/matches/\(payload.uuid.uuidString.lowercased())")
+        let match = try XCTUnwrap(detail.json["match"] as? [String: Any], "the answer wraps the match in \"match\"")
+        XCTAssertTrue(try XCTUnwrap(match["recorded_at"] as? String).hasSuffix("Z"))
+        XCTAssertTrue(try XCTUnwrap(match["created_at"] as? String).hasSuffix("Z"))
+    }
+
+    func testAMatchUploadMakesNoFieldAndItsStatsComeBackWithTheFiveKeys() async throws {
+        let device = makeDevice()
+        try await device.registrar.ensureRegistered()
+        let payload = MatchPayload(uuid: UUID(), recordedAt: Date().addingTimeInterval(-3600), events: [], fieldUUID: UUID(), teamCode: nil,
+                                   stats: MatchStats(totalDistanceMeters: 4200, timeOnPitch: 1800, sprintCount: 3, meanX: 0.4, meanY: 0.5))
+        try await device.registrar.perform { try await $0.post(matches: [payload]) }
+        let after = try await rawRequest(device, "GET", "/devices/\(device.deviceID.uuidString)/fields/")
+        XCTAssertEqual(after.status, 200, "the list is there once a match has been uploaded")
+        XCTAssertEqual((after.json["fields"] as? [Any])?.count, 0, "no field came of the match")
+        let detail = try await rawRequest(device, "GET", "/devices/\(device.deviceID.uuidString)/matches/\(payload.uuid.uuidString.lowercased())")
+        let match = try XCTUnwrap(detail.json["match"] as? [String: Any], "the answer wraps the match in \"match\"")
+        let stats = try XCTUnwrap(match["stats"] as? [String: Any])
+        XCTAssertEqual(Set(stats.keys), ["total_distance_m", "time_on_pitch_s", "sprint_count", "mean_x", "mean_y"])
+    }
+
+    func testDetectedTrueIsAcceptedAndAnythingElseIsRefusedWithAReason() async throws {
+        let device = makeDevice()
+        try await device.registrar.ensureRegistered()
+        func post(detected: Any?) async throws -> [String: Any] {
+            let corners = fieldOutline()
+            var field: [String: Any] = ["track": ["coordinates": corners.map { [$0.latitude, $0.longitude] }],
+                                        "recorded_at": ISO8601DateFormatter().string(from: Date()), "uuid": UUID().uuidString.lowercased()]
+            if let detected { field["detected"] = detected }
+            return try await rawRequest(device, "POST", "/devices/\(device.deviceID.uuidString)/fields/", json: ["fields": [field]]).json
+        }
+        let accepted = try await post(detected: true)
+        XCTAssertEqual((accepted["added_fields"] as? [Any])?.count, 1)
+        XCTAssertEqual((accepted["rejected_fields"] as? [Any])?.count, 0)
+        let walked = try await post(detected: nil)
+        XCTAssertEqual((walked["added_fields"] as? [Any])?.count, 1, "a walked field carries no detected")
+        for notABoolean: Any in ["yes", 1, ["a": 1]] {
+            let refused = try await post(detected: notABoolean)
+            XCTAssertEqual((refused["rejected_fields"] as? [[String: Any]])?.first?["reason"] as? String, "invalid_detected", "\(notABoolean)")
+        }
+    }
+
+    func testAFieldWalkedSomewhereElseIsDifferentAndTheOneRetryUnderANewUUIDIsTaken() async throws {
+        let device = makeDevice()
+        try await device.registrar.ensureRegistered()
+        let found = fieldModel(corners: fieldOutline(), source: .satellite)
+        try await device.registrar.perform { try await $0.post(fields: [found]) }
+        // The same uuid walked a long way from where it was found.
+        let walkedElsewhere = fieldModel(id: found.id, corners: fieldOutline(), source: .trained)
+        let refused = try await device.registrar.perform { try await $0.post(fields: [walkedElsewhere]) }
+        XCTAssertEqual(refused.rejectedFields.map(\.reason), ["different_field"])
+        // Once more, under a new uuid.
+        let again = fieldModel(corners: walkedElsewhere.rectangle.corners, source: .trained)
+        let retried = try await device.registrar.perform { try await $0.post(fields: [again]) }
+        XCTAssertTrue(retried.rejectedFields.isEmpty)
+    }
+
+    /// A team with Team (a subscription attached), on a server that skips Apple's signature check.
+    /// Skipped when there is none (`MT_BACKEND_RECEIPTS_URL`).
+    fileprivate func teamWithTeam(name: String) async throws -> (captain: Device, code: String, url: URL) {
+        let url = ProcessInfo.processInfo.environment["MT_BACKEND_RECEIPTS_URL"].flatMap(URL.init) ?? baseURL!
+        let captain = makeDevice(on: url)
+        try await captain.registrar.ensureRegistered()
+        let transaction = "team-\(UUID().uuidString)"
+        do {
+            _ = try await captain.registrar.perform { try await $0.postReceipt(jws: self.signedTransaction(originalTransactionID: transaction)) }
+        } catch APIError.rejected(503, "verifier_unavailable") {
+            throw XCTSkip("Needs a server that skips Apple's signature check: set MT_BACKEND_RECEIPTS_URL.")
+        }
+        let created = try await captain.registrar.perform { try await $0.createTeam(name: name, idempotencyKey: UUID()) }
+        _ = try await captain.registrar.perform { try await $0.joinTeam(code: created.code) }
+        _ = try await captain.registrar.perform { try await $0.attachTeamSubscription(originalTransactionID: transaction, teamCode: created.code) }
+        return (captain, created.code, url)
+    }
+
+    func testLivePlayersCarryNoPositionOrSpeed() async throws {
+        let (captain, code, url) = try await teamWithTeam(name: "Live FC")
+        let update = LiveMatchUpdate(sequence: 1, timestamp: Date(), elapsed: 60, distanceMeters: 120, onPitch: true)
+        try await captain.registrar.perform { try await $0.postLive(update, matchUUID: UUID(), teamCode: code) }
+        let live = try await rawRequest(captain, "GET", "/teams/\(code)/live", on: url)
+        let players = try XCTUnwrap(live.json["players"] as? [[String: Any]])
+        XCTAssertFalse(players.isEmpty)
+        for player in players {
+            for key in ["x", "y", "current_speed"] { XCTAssertNil(player[key], key) }
+        }
+    }
+
+    // MARK: Team codes
+
+    func testATeamKeepsItsTeamCodeEverywhereWhenItsJoinCodeChanges() async throws {
+        let captain = makeDevice()
+        let original = try await newTeam(by: captain, name: "Rotating FC")
+        let player = try await member(of: original, captain: captain)
+        let roster = try await captain.registrar.perform { try await $0.team(code: original) }
+        let playerID = try XCTUnwrap(roster.members.first { $0.memberID != roster.myMemberID }?.memberID)
+        try await captain.registrar.perform { try await $0.block(memberID: playerID) }
+
+        let rotated = try await rawRequest(captain, "POST", "/teams/\(original)/code")
+        XCTAssertEqual(rotated.status, 200)
+        let newJoinCode = try XCTUnwrap(rotated.json["join_code"] as? String)
+        XCTAssertNotEqual(newJoinCode.lowercased(), original.lowercased())
+
+        let rows = try await captain.registrar.perform { try await $0.deviceTeams() }
+        XCTAssertEqual(rows.map { $0.teamCode.lowercased() }, [original.lowercased()], "the team's own code never changes")
+        XCTAssertEqual(rows.first?.joinCode?.lowercased(), newJoinCode.lowercased())
+        let blocks = try await captain.registrar.perform { try await $0.blocks() }
+        XCTAssertEqual(blocks.compactMap { $0.teamCode?.lowercased() }, [original.lowercased()], "a block is under the same code")
+        let playerRows = try await player.registrar.perform { try await $0.deviceTeams() }
+        XCTAssertEqual(playerRows.map { $0.teamCode.lowercased() }, [original.lowercased()])
+    }
+
+    // MARK: Blocks
+
+    func testABlockIsARowWithANameATeamAndADateAndItFollowsSomeoneWhoLeavesAndJoinsAgain() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Rejoin FC")
+        let player = try await member(of: code, captain: captain)
+        let roster = try await captain.registrar.perform { try await $0.team(code: code) }
+        let oldID = try XCTUnwrap(roster.members.first { $0.memberID != roster.myMemberID }?.memberID)
+        try await captain.registrar.perform { try await $0.block(memberID: oldID) }
+
+        let rows = try await captain.registrar.perform { try await $0.blocks() }
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.memberID, oldID)
+        XCTAssertEqual(row.teamCode?.lowercased(), code.lowercased())
+        XCTAssertNotNil(row.createdAt)
+        XCTAssertEqual(row.currentMemberID, oldID, "still on the team under the same id")
+
+        // They leave and join again: a new id, and the block names it.
+        try await player.registrar.perform { try await $0.leaveTeam(code: code) }
+        _ = try await player.registrar.perform { try await $0.joinTeam(code: code) }
+        let requests = try await captain.registrar.perform { try await $0.joinRequests(code: code) }
+        let request = try XCTUnwrap(requests.last)
+        try await captain.registrar.perform { try await $0.decide(joinRequest: request.memberID, teamCode: code, accept: true) }
+        let afterRows = try await captain.registrar.perform { try await $0.blocks() }
+        let after = try XCTUnwrap(afterRows.first)
+        XCTAssertEqual(after.memberID, oldID)
+        XCTAssertNotNil(after.currentMemberID)
+        XCTAssertNotEqual(after.currentMemberID, oldID, "the id they have now")
+        var list = BlockList()
+        list.block(name: "Contract Tester", memberID: oldID, teamCode: code)
+        list.reconcile(with: [after])
+        XCTAssertTrue(list.isBlocked(name: "Contract Tester", memberID: after.currentMemberID, teamCode: code))
+    }
+
+    func testABlockCanBeLiftedAfterTheBlockedPersonLeftAndAPendingRequesterCannotBeBlocked() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Lift FC")
+        let player = try await member(of: code, captain: captain)
+        let roster = try await captain.registrar.perform { try await $0.team(code: code) }
+        let playerID = try XCTUnwrap(roster.members.first { $0.memberID != roster.myMemberID }?.memberID)
+        try await captain.registrar.perform { try await $0.block(memberID: playerID) }
+        try await player.registrar.perform { try await $0.leaveTeam(code: code) }
+        try await captain.registrar.perform { try await $0.unblock(memberID: playerID) }
+        let left = try await captain.registrar.perform { try await $0.blocks() }
+        XCTAssertTrue(left.isEmpty)
+
+        // Somebody who has only asked to join isn't a member yet.
+        let requester = makeDevice()
+        try await requester.registrar.ensureRegistered()
+        _ = try await requester.registrar.perform { try await $0.joinTeam(code: code) }
+        let requests = try await captain.registrar.perform { try await $0.joinRequests(code: code) }
+        let pending = try XCTUnwrap(requests.last)
+        do {
+            try await captain.registrar.perform { try await $0.block(memberID: pending.memberID) }
+            XCTFail("a requester can't be blocked yet")
+        } catch let error as APIError {
+            XCTAssertTrue(error.refusesMember, "404 member_not_found")
+        }
+    }
+
+    // MARK: Export, captaincy
+
+    func testAnExportNamesNoTeamForALeaverAndAMemberTheCaptainRemovedKeepsARowWithNone() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Export FC")
+        let leaver = try await member(of: code, captain: captain)
+        let withLeaver = try await captain.registrar.perform { try await $0.team(code: code) }
+        let captainID = try XCTUnwrap(withLeaver.myMemberID)
+        let removed = try await member(of: code, captain: captain)
+        let withBoth = try await captain.registrar.perform { try await $0.team(code: code) }
+        let knownIDs = Set(withLeaver.members.map(\.memberID))
+        let removedID = try XCTUnwrap(withBoth.members.first { !knownIDs.contains($0.memberID) }?.memberID)
+        // The leaver blocks the captain, then leaves.
+        try await leaver.registrar.perform { try await $0.block(memberID: captainID) }
+        try await leaver.registrar.perform { try await $0.leaveTeam(code: code) }
+        let left = try await exportJSON(leaver)
+        let leftMemberships = try XCTUnwrap(left["memberships"] as? [[String: Any]])
+        let leftBlocks = try XCTUnwrap(left["blocks"] as? [[String: Any]])
+        XCTAssertFalse(leftMemberships.contains { ($0["team_code"] as? String)?.lowercased() == code.lowercased() }, "leaving deletes the membership row")
+        XCTAssertEqual(leftBlocks.count, 1, "the block is still there, so this can't pass on an empty export")
+        XCTAssertTrue(leftBlocks.allSatisfy { $0["team_code"] is NSNull }, "and names no team")
+
+        // A member the captain took off keeps a row, with no team code.
+        let taken = try await rawRequest(captain, "DELETE", "/teams/\(code)/members/\(removedID)")
+        XCTAssertEqual(taken.status, 204)
+        let afterRemoval = try await exportJSON(removed)
+        let rows = try XCTUnwrap(afterRemoval["memberships"] as? [[String: Any]])
+        XCTAssertFalse(rows.isEmpty)
+        XCTAssertTrue(rows.allSatisfy { $0["team_code"] is NSNull })
+    }
+
+    func testTheTeamKeepsTeamWhenCaptaincyMovesAndThePreviousCaptainLeaves() async throws {
+        let (previousCaptain, code, url) = try await teamWithTeam(name: "Handover FC")
+        let next = try await member(of: code, captain: previousCaptain, on: url)
+        let roster = try await previousCaptain.registrar.perform { try await $0.team(code: code) }
+        let nextID = try XCTUnwrap(roster.members.first { $0.memberID != roster.myMemberID }?.memberID)
+        let handed = try await rawRequest(previousCaptain, "POST", "/teams/\(code)/captain", json: ["member_id": nextID], on: url)
+        XCTAssertEqual(handed.status, 204)
+        try await previousCaptain.registrar.perform { try await $0.leaveTeam(code: code) }
+
+        let info = try await next.registrar.perform { try await $0.team(code: code) }
+        XCTAssertEqual(info.teamFeatures, true, "the team still has Team")
+        XCTAssertTrue(info.isCaptain)
+    }
 }

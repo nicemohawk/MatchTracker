@@ -40,11 +40,13 @@ struct MatchTrackerApp: App {
                 .environment(environment.seeder)
                 .environment(environment.backlogImporter)
                 .teamCodeChangeNotice()
+                .stillOnTeamAlert()
                 .task { await environment.bootstrap() }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
                         LiveActivityController.shared.appBecameActive()
+                        Task { await TeamSafetyStore.shared.syncAndRetryOnce() }
                         Task { await AppEnvironment.current?.reconcile() }
                     case .background:
                         // Debounced cache writes flush now, before a possible process kill.
@@ -126,6 +128,8 @@ final class AppEnvironment: ObservableObject {
         MatchLog.enableJournal(
             at: AppGroup.containerURL.appendingPathComponent("journal-phone.jsonl"),
             deviceTag: "phone")
+        // Before anything reads the device id: a new identity forgets the confirmed teams this marks.
+        TeamService.markKnownTeams()
         let fields = FieldsModel()
         let matches = MatchStore(fields: fields)
         let uploads = UploadService(settings: settings, fields: fields, matches: matches)
@@ -172,6 +176,8 @@ final class AppEnvironment: ObservableObject {
     func bootstrap() async {
         // All of these send nothing until the player has said they're 13 or over.
         await uploads.registerDevice()
+        await TeamService.rebuildTeamsIfNeeded()
+        await TeamService.reconcileTeamCodes()
 #if DEBUG
         // Headless diagnostic import: `-ImportDiagnostics YES` loads Documents/diagnostics-import.
         // matchtrackerdiag into HealthKit + the app group before the first match refresh.
@@ -198,6 +204,8 @@ final class AppEnvironment: ObservableObject {
         await uploads.flushQueue()
         // Renewals, grace periods and refunds reach the server from Apple, which is what decides.
         await entitlements.refreshEntitlements()
+        await TeamService.rebuildTeamsIfNeeded()
+        await TeamService.reconcileTeamCodes()
         // A captain's newest requests, and whether this player's own has been answered.
         await TeamService.refreshWaitingTeams()
         await joinApprovals.refresh(learningCaptaincy: true)

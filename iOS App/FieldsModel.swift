@@ -46,6 +46,21 @@ final class FieldsModel: ObservableObject {
         }
     }
 
+    /// Gives a field a new uuid, in step everywhere it is kept: the field list the watch reads, and the
+    /// matches played on it. For a field the server refused as another field or as taken. Nil for one that isn't kept here.
+    func reissueUUID(of id: UUID, as newID: UUID) -> FieldModel? {
+        guard let renewed = try? store.reissue(id: id, as: newID) else { return nil }
+        fields = store.fields
+        onFieldsChanged?()
+        return renewed
+    }
+
+    /// A launch after a crash between saving a renamed field and deleting the old one.
+    func dropReissuedOriginals(_ reissues: [UUID: UUID]) {
+        store.dropReissuedOriginals(reissues)
+        fields = store.fields
+    }
+
     /// Names whatever was saved before the player had said they're 13 or over.
     func nameUnnamedFields() {
         for field in fields where Self.placeholderNames.contains(field.name) {

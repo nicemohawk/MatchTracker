@@ -23,7 +23,9 @@ enum DeviceRegistration {
             isSendingPermitted && ServerDataDeletion.allowsSending(in: AppGroup.defaults, isServerDeletion: isServerDeletion)
         },
         // A new device id has told the server nothing yet: every team has to be joined again.
-        deviceIDChanged: forgetConfirmedTeams
+        deviceIDChanged: forgetConfirmedTeams,
+        // An update clears a stopped registration once.
+        buildID: { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
     )
 
     /// Whether anything at all may be sent to the backend from this phone.
@@ -76,45 +78,42 @@ struct AppAttestService: DeviceAttestation {
 /// The secret and its App Attest key live in the Keychain, readable after first unlock (background
 /// refresh uploads while the phone is locked) and never restored from a backup. Both are filed under
 /// the device id. The id and the retry schedule are in the app group, which a backup does restore,
-/// so the Keychain also holds a marker of the id it belongs to (also this-device-only): an id that
-/// comes back without its marker or secret is a restored phone, and it becomes a new device rather
-/// than taking over the old phone's identity.
+/// so the Keychain also holds a marker of the id (also this-device-only). What to do when the
+/// two disagree is decided in `DeviceIdentityPolicy`: devices updating from earlier builds keep
+/// their identity, and an id restored from another phone becomes a new device.
 final class KeychainDeviceCredentialStore: DeviceCredentialStore, @unchecked Sendable {
     private let defaults = AppGroup.defaults
-    private let deviceIDKey = "deviceID"
     private let backoffKey = "deviceRegistrationBackoff"
-    private let markerKey = "deviceIDMarker"
-    private let lock = NSLock()
-    private let onNewIdentity: @Sendable () -> Void
+    private let keeper: DeviceIdentityKeeper
 
-    /// - Parameter onNewIdentity: called when the id was replaced because this install was restored
-    ///   from a backup, so the caller can forget what it told the server about the old one.
+    /// - Parameter onNewIdentity: called when the id was replaced, so the caller can forget what it
+    ///   told the server about the old one.
     init(onNewIdentity: @escaping @Sendable () -> Void = {}) {
-        self.onNewIdentity = onNewIdentity
+        keeper = DeviceIdentityKeeper(keychain: KeychainIdentity(), defaults: AppGroupIdentityDefaults(backoffKey: backoffKey),
+                                      onNewIdentity: onNewIdentity)
     }
 
-    /// Minted on first use. The watch and widgets keep their own use of it; none of it is the backend's.
-    var deviceID: UUID {
-        get {
-            let (id, isNew) = lock.withLock { currentDeviceID() }
-            if isNew { onNewIdentity() }
-            return id
-        }
-        set {
-            lock.withLock {
-                defaults.set(newValue.uuidString, forKey: deviceIDKey)
-                markKeychain(as: newValue)
-            }
-        }
+    /// Minted on first use, and nil while the Keychain can't be read and there is none yet.
+    var deviceID: UUID? {
+        get { keeper.deviceID }
+        set { if let newValue { keeper.replace(with: newValue) } }
+    }
+
+    var isLocked: Bool { keeper.isLocked }
+
+    var restoredFromAnotherPhone: Bool {
+        get { defaults.bool(forKey: AppGroupIdentityDefaults.restoredKey) }
+        set { defaults.set(newValue, forKey: AppGroupIdentityDefaults.restoredKey) }
     }
 
     var secret: String? {
-        get { KeychainHelper.string(forKey: key("deviceSecret")) }
-        set { store(newValue, forKey: key("deviceSecret")) }
+        get { keychainKey("deviceSecret").flatMap { KeychainHelper.string(forKey: $0) } }
+        set { store(newValue, forKey: keychainKey("deviceSecret")) }
     }
 
     var secretState: DeviceSecretState {
-        switch KeychainHelper.lookup(forKey: key("deviceSecret")) {
+        guard let key = keychainKey("deviceSecret") else { return .unavailable }
+        return switch KeychainHelper.lookup(forKey: key) {
         case .found: .found
         case .missing: .missing
         case .unavailable: .unavailable
@@ -122,8 +121,31 @@ final class KeychainDeviceCredentialStore: DeviceCredentialStore, @unchecked Sen
     }
 
     var attestKeyID: String? {
-        get { KeychainHelper.string(forKey: key("attestKeyID")) }
-        set { store(newValue, forKey: key("attestKeyID")) }
+        get { keychainKey("attestKeyID").flatMap { KeychainHelper.string(forKey: $0) } }
+        set { store(newValue, forKey: keychainKey("attestKeyID")) }
+    }
+
+    private static let pendingSecretRequestKey = "pendingSecretRequest"
+
+    /// The request for the first secret, kept until a secret is stored. In the Keychain beside the secret,
+    /// on this device only; never logged or exported.
+    var pendingSecretRequest: PendingSecretRequest? {
+        get {
+            KeychainHelper.string(forKey: Self.pendingSecretRequestKey)
+                .flatMap { Data($0.utf8) }.flatMap { try? JSONDecoder().decode(PendingSecretRequest.self, from: $0) }
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue), let text = String(data: data, encoding: .utf8) {
+                KeychainHelper.set(text, forKey: Self.pendingSecretRequestKey, staysOnThisDevice: true)
+            } else {
+                KeychainHelper.remove(forKey: Self.pendingSecretRequestKey)
+            }
+        }
+    }
+
+    var registrationStop: RegistrationStop? {
+        get { defaults.data(forKey: "deviceRegistrationStop").flatMap { try? JSONDecoder().decode(RegistrationStop.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "deviceRegistrationStop") }
     }
 
     var backoff: DeviceRegistrationBackoff? {
@@ -131,49 +153,89 @@ final class KeychainDeviceCredentialStore: DeviceCredentialStore, @unchecked Sen
         set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: backoffKey) }
     }
 
-    private func key(_ name: String) -> String { "\(name).\(deviceID.uuidString)" }
-
-    /// The id to use, and whether it was just replaced. Called with the lock held.
-    private func currentDeviceID() -> (UUID, isNew: Bool) {
-        guard let id = defaults.string(forKey: deviceIDKey).flatMap(UUID.init) else { return (mintDeviceID(), false) }
-        switch KeychainHelper.lookup(forKey: markerKey) {
-        case .found(let marked):
-            return marked == id.uuidString ? (id, false) : (mintDeviceID(), true)
-        case .missing:
-            // An id from before the marker, with its secret still in the Keychain, is this install.
-            switch KeychainHelper.lookup(forKey: "deviceSecret.\(id.uuidString)") {
-            case .found:
-                markKeychain(as: id)
-                return (id, false)
-            case .unavailable:
-                return (id, false)
-            case .missing:
-                return (mintDeviceID(), true)
-            }
-        case .unavailable:
-            // Locked: nothing is known, so nothing is changed.
-            return (id, false)
-        }
+    /// After the server has erased this device: nothing in the Keychain or the defaults brings it back.
+    func forgetIdentity() {
+        pendingSecretRequest = nil
+        registrationStop = nil
+        NotificationCenter.default.post(name: .registrationStopChanged, object: nil)
+        keeper.forget()
     }
 
-    private func mintDeviceID() -> UUID {
-        let id = UUID()
-        defaults.set(id.uuidString, forKey: deviceIDKey)
-        defaults.removeObject(forKey: backoffKey)
-        markKeychain(as: id)
-        return id
-    }
-
-    private func markKeychain(as id: UUID) {
-        KeychainHelper.set(id.uuidString, forKey: markerKey, staysOnThisDevice: true)
-    }
+    private func keychainKey(_ name: String) -> String? { deviceID.map { "\(name).\($0.uuidString)" } }
 
     /// A write that fails leaves the old value, which the registrar notices by reading it back.
-    private func store(_ value: String?, forKey key: String) {
+    private func store(_ value: String?, forKey key: String?) {
+        guard let key else { return }
         if let value {
             KeychainHelper.set(value, forKey: key, staysOnThisDevice: true)
         } else {
             KeychainHelper.remove(forKey: key)
         }
     }
+}
+
+/// The Keychain items the identity depends on.
+private struct KeychainIdentity: IdentityKeychain {
+    private let markerKey = "deviceIDMarker"
+
+    func marker() -> KeychainReading { Self.reading(KeychainHelper.lookup(forKey: markerKey)) }
+    func setMarker(_ id: UUID) -> Bool { KeychainHelper.set(id.uuidString, forKey: markerKey, staysOnThisDevice: true) }
+    func secret(for id: UUID) -> KeychainReading { Self.reading(KeychainHelper.lookup(forKey: "deviceSecret.\(id.uuidString)")) }
+
+    func removeEverything(for id: UUID) -> Bool {
+        let secret = KeychainHelper.remove(forKey: "deviceSecret.\(id.uuidString)")
+        let key = KeychainHelper.remove(forKey: "attestKeyID.\(id.uuidString)")
+        // The marker goes only while it holds this id: a newer id's marker is never taken.
+        var marker = true
+        switch KeychainHelper.lookup(forKey: markerKey) {
+        case .found(let value) where value.caseInsensitiveCompare(id.uuidString) == .orderedSame: marker = KeychainHelper.remove(forKey: markerKey)
+        case .unavailable: marker = false
+        default: break
+        }
+        return secret && key && marker
+    }
+
+    private static func reading(_ lookup: KeychainHelper.Lookup) -> KeychainReading {
+        switch lookup {
+        case .found(let value): .found(value)
+        case .missing: .missing
+        case .unavailable: .unavailable
+        }
+    }
+}
+
+/// The identity's part of the app group's defaults.
+private final class AppGroupIdentityDefaults: IdentityDefaults, @unchecked Sendable {
+    static let restoredKey = "restoredFromAnotherPhone"
+    private let defaults = AppGroup.defaults
+    private let backoffKey: String
+
+    init(backoffKey: String) { self.backoffKey = backoffKey }
+
+    var deviceID: UUID? {
+        get { defaults.string(forKey: "deviceID").flatMap(UUID.init) }
+        set { defaults.set(newValue?.uuidString, forKey: "deviceID") }
+    }
+
+    var deviceIDIsInKeychain: Bool {
+        get { defaults.bool(forKey: "deviceIDIsInKeychain") }
+        set { defaults.set(newValue, forKey: "deviceIDIsInKeychain") }
+    }
+
+    var forgetIsPending: Bool {
+        get { defaults.bool(forKey: "deviceIdentityForgetPending") }
+        set { defaults.set(newValue, forKey: "deviceIdentityForgetPending") }
+    }
+
+    var erasedDeviceIDs: [UUID] {
+        get { (defaults.stringArray(forKey: "erasedDeviceIDs") ?? []).compactMap(UUID.init) }
+        set { defaults.set(newValue.map(\.uuidString), forKey: "erasedDeviceIDs") }
+    }
+
+    var restoredFromAnotherPhone: Bool {
+        get { defaults.bool(forKey: Self.restoredKey) }
+        set { defaults.set(newValue, forKey: Self.restoredKey) }
+    }
+
+    func clearRegistrationBackoff() { defaults.removeObject(forKey: backoffKey) }
 }

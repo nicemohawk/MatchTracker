@@ -83,8 +83,9 @@ final class SettingsStore: ObservableObject {
 
     private func share(with code: String) {
         guard code != teamCode else { return }
+        let isNewChoice = TeamSharing.isNewChoice(from: teamCode, to: code, aliases: teamAliases)
         defaults.set(code, forKey: Key.teamCode)
-        defaults.set(Date(), forKey: Key.teamChosenAt)
+        if isNewChoice { defaults.set(Date(), forKey: Key.teamChosenAt) }
     }
 
     var serverURLOverride: String {
@@ -178,13 +179,22 @@ final class SettingsStore: ObservableObject {
                 defaults.set(data, forKey: Key.teamMemberships)
             }
             // Keep the legacy default-team code in sync for the watch + uploads.
-            if let first = newValue.first, !teamCode.isEmpty, !newValue.contains(where: { $0.code == teamCode }) {
-                share(with: first.code)
-            }
-            if newValue.isEmpty {
-                share(with: "")
+            if let code = TeamSharing.fallbackCode(chosen: teamCode, among: newValue.map(\.code)) {
+                share(with: code)
             }
             bump()
+        }
+    }
+
+    /// A team held under another code now: written as one step, in the order the outcome gives.
+    func apply(_ outcome: TeamCodeMigration.Outcome) {
+        for step in outcome.steps {
+            switch step {
+            case .alias(let old, let new): teamAliases[old] = new
+            case .teamCode(let code): teamCode = code
+            case .memberships(let memberships): teamMemberships = memberships
+            case .viewedTeam(let code): viewedTeam = code
+            }
         }
     }
 
@@ -199,9 +209,17 @@ final class SettingsStore: ObservableObject {
 
     /// Teams the server knows this device is on, and teams it has yet to hear this device left.
     var confirmedTeams: [String] {
-        get { defaults.stringArray(forKey: Key.confirmedTeams) ?? [] }
-        set { defaults.set(newValue, forKey: Key.confirmedTeams) }
+        get { confirmed.codes }
+        set { confirmed.replace(with: newValue) }
     }
+
+    /// Changes to the list go through here, so two at the same moment can't overwrite each other.
+    func changeConfirmedTeams(_ edit: (inout [String]) -> Void) { confirmed.change(edit) }
+
+    private lazy var confirmed: ConfirmedTeams = {
+        let defaults = defaults, key = Key.confirmedTeams
+        return ConfirmedTeams(read: { defaults.stringArray(forKey: key) ?? [] }, write: { defaults.set($0, forKey: key) })
+    }()
 
     /// A team's code the server changed, until the player has been told.
     var pendingTeamCodeChange: TeamCodeChange? {
@@ -216,6 +234,60 @@ final class SettingsStore: ObservableObject {
     var joinNotice: String? {
         get { defaults.string(forKey: Key.joinNotice) }
         set { defaults.set(newValue, forKey: Key.joinNotice); bump() }
+    }
+
+    /// Codes a team was once held under, and the key it is held under now. Matches recorded under
+    /// an old code still go to the team.
+    var teamAliases: [String: String] {
+        get { defaults.dictionary(forKey: "teamAliases") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "teamAliases") }
+    }
+
+    /// What the player is told about a team the server couldn't find, until they have seen it. The team stays.
+    var teamNotFoundNotices: [String: TeamNotFoundNotice] {
+        get { defaults.data(forKey: "teamNotFoundNotices").flatMap { try? JSONDecoder().decode([String: TeamNotFoundNotice].self, from: $0) } ?? [:] }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "teamNotFoundNotices"); bump() }
+    }
+
+    /// Teams an earlier build recorded as left. Their leaves wait for the server's own list before anything is sent.
+    var teamsLeftInEarlierBuild: [String] {
+        get { defaults.stringArray(forKey: "teamsLeftInEarlierBuild") ?? [] }
+        set { defaults.set(newValue, forKey: "teamsLeftInEarlierBuild") }
+    }
+
+    /// Notes the leaves already recorded the first time this build runs; a fresh install has none.
+    /// Once, before anything is sent: a waiting match for a team the earlier build recorded leaving is recorded as ended.
+    func recordEarlierBuildEndingsOnce(queuedTeamCodes: Set<String>) {
+        guard !defaults.bool(forKey: "earlierBuildEndingsRecorded") else { return }
+        let codes = EarlierBuildEndings.codesToEnd(queuedTeamCodes: queuedTeamCodes, memberships: teamMemberships,
+                                                   aliases: teamAliases, leftInEarlierBuild: teamsLeftInEarlierBuild)
+        for code in codes where !endedTeams.contains(code) { endedTeams.append(code) }
+        defaults.set(true, forKey: "earlierBuildEndingsRecorded")
+    }
+
+    func recordEarlierBuildLeavesOnce() {
+        guard !defaults.bool(forKey: "earlierBuildLeavesRecorded") else { return }
+        teamsLeftInEarlierBuild = leftTeams
+        defaults.set(true, forKey: "earlierBuildLeavesRecorded")
+    }
+
+    /// Teams the player left on this phone that the server still lists them on, until they answer. Asked again at each launch.
+    var stillOnTeamQuestions: [StillOnTeamQuestion] = [] { didSet { bump() } }
+
+    /// Which of those the player captains, as far as the server said.
+    var stillOnTeamCaptains: Set<String> = []
+
+    /// Whether the one pass that marks what an earlier build held as known or not known to the server has run.
+    var knownTeamsMarked: Bool {
+        get { defaults.bool(forKey: "knownTeamsMarked") }
+        set { defaults.set(newValue, forKey: "knownTeamsMarked") }
+    }
+
+    /// Teams that ended for this player: left or deleted by them, or declined, removed or closed by the server.
+    /// A match held for one is dropped; a team missing for any other reason keeps its matches.
+    var endedTeams: [String] {
+        get { defaults.stringArray(forKey: "endedTeams") ?? [] }
+        set { defaults.set(newValue, forKey: "endedTeams") }
     }
 
     var leftTeams: [String] {

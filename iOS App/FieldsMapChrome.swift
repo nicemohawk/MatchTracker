@@ -136,6 +136,8 @@ enum FieldSnapshotter {
     private static let cache = NSCache<NSString, UIImage>()
 
     static func image(for request: Request) async -> UIImage? {
+        // Not before the player has said they are 13 or over, and not from the cache either.
+        guard AgeStatus.mayLoadMaps(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return nil }
         if let cached = cache.object(forKey: request.cacheKey) { return cached }
 
         let options = MKMapSnapshotter.Options()
@@ -179,4 +181,22 @@ enum FieldSnapshotter {
         return MKMapCamera(lookingAtCenter: rectangle.center.clCoordinate, fromDistance: distance,
                            pitch: 0, heading: heading < 0 ? heading + 360 : heading)
     }
+}
+
+/// A map loads from Apple's servers, which tells them where the player is looking. Until the player
+/// has said they are 13 or over it stays blank.
+private struct AfterAgeAnswer: ViewModifier {
+    @ObservedObject private var settings = SettingsStore.shared
+
+    func body(content: Content) -> some View {
+        if !AgeStatus.mayLoadMaps(isThirteenOrOver: settings.isThirteenOrOver) {
+            Color.clear
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func afterAgeAnswer() -> some View { modifier(AfterAgeAnswer()) }
 }

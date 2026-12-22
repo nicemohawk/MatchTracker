@@ -3,9 +3,12 @@
 
 import Foundation
 import MatchTrackerKit
+import os
 
 /// Who this device has blocked, and sending reports. Blocking hides somebody here at once and tells
-/// the server when it can; the server hides their notes and events from this device too.
+/// the server when it can; the server then leaves their comments and events out for this device.
+/// A note a coach added to somebody else's event isn't covered, so a blocked coach's notes can still
+/// show there; Report Note is how to flag one.
 @Observable
 @MainActor
 final class TeamSafetyStore {
@@ -17,6 +20,10 @@ final class TeamSafetyStore {
     @ObservationIgnored private var changeCount = 0
 
     private static let defaultsKey = "teamBlockList"
+    private static let seenKey = "teamSeenMembers"
+    private static let unreadableKey = "teamBlockList.unreadable"
+    @ObservationIgnored private var seenMembers = SeenMembers()
+    @ObservationIgnored private var retryIsScheduled = false
 
     private init() {
         #if DEBUG
@@ -28,7 +35,27 @@ final class TeamSafetyStore {
         }
         #endif
         defaults = AppGroup.defaults
-        blockList = AppGroup.defaults.data(forKey: Self.defaultsKey).flatMap { try? JSONDecoder().decode(BlockList.self, from: $0) } ?? BlockList()
+        let saved = BlockListStorage.read(AppGroup.defaults.data(forKey: Self.defaultsKey))
+        blockList = saved.list
+        if let unreadable = saved.unreadable {
+            // Kept beside the list that replaces it, never written over; the first one stays.
+            if AppGroup.defaults.data(forKey: Self.unreadableKey) == nil { AppGroup.defaults.set(unreadable, forKey: Self.unreadableKey) }
+            Logger(subsystem: "MatchTracker", category: "blocks").error("The saved list of blocks could not be read; it was kept aside (\(unreadable.count) bytes).")
+        }
+        seenMembers = AppGroup.defaults.data(forKey: Self.seenKey).flatMap { try? JSONDecoder().decode(SeenMembers.self, from: $0) } ?? SeenMembers()
+        // A team held under a new code keeps its blocks.
+        NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
+            guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
+            MainActor.assumeIsolated {
+                self?.blockList.moveTeam(from: old, to: new)
+                self?.save()
+            }
+        }
+    }
+
+    /// What Blocked People says about a saved list that could not be read, if it could not.
+    var unreadableNotice: UnreadableBlocksNotice? {
+        UnreadableBlocksNotice.of(savedListWasUnreadable: defaults?.data(forKey: Self.unreadableKey) != nil, in: blockList)
     }
 
     private var talksToServer: Bool {
@@ -71,48 +98,102 @@ final class TeamSafetyStore {
         Task { await sendBlock(memberID) }
     }
 
+    /// Lifts every block of this person, on every team.
+    func unblock(_ person: BlockedPerson) {
+        changeCount += 1
+        let ids = person.entries.compactMap(\.memberID)
+        blockList.unblock(person)
+        save()
+        guard talksToServer else { return }
+        Task { await sendUnblocks(ids) }
+    }
+
     func unblock(_ member: BlockedMember) {
         changeCount += 1
         blockList.unblock(member)
         save()
         guard let memberID = member.memberID, talksToServer else { return }
-        Task { await sendUnblock(memberID) }
+        Task { await sendUnblocks([memberID]) }
     }
 
     private func sendBlock(_ memberID: String) async {
-        do {
-            try await DeviceRegistration.registrar.perform { try await $0.block(memberID: memberID) }
-            changeCount += 1
-            blockList.didBlockOnServer(memberID: memberID)
-        } catch let error as APIError where error.refusesMember {
-            // The server says it has no such member (or it's this device's own): the name is all that hides them.
-            changeCount += 1
-            blockList.keepByNameOnly(memberID: memberID)
-        } catch {
-            return // Anything else says nothing about them: sent again at the next sync.
-        }
+        let outcome = await BlockSendOutcome.of { try await DeviceRegistration.registrar.perform { try await $0.block(memberID: memberID) } }
+        guard blockList.apply(outcome, toBlockOf: memberID) else { return }
+        changeCount += 1
         save()
     }
 
-    private func sendUnblock(_ memberID: String) async {
-        guard (try? await DeviceRegistration.registrar.perform({ try await $0.unblock(memberID: memberID) })) != nil else { return }
+    /// - Returns: whether the server lifted a block. That takes every block of the person.
+    private func sendUnblock(_ memberID: String) async -> Bool {
+        let outcome = await UnblockOutcome.of { try await DeviceRegistration.registrar.perform { try await $0.unblock(memberID: memberID) } }
+        guard blockList.apply(outcome, toUnblockOf: memberID) else { return false }
+        if outcome == .lifted { blockList.didLift() }
         changeCount += 1
-        blockList.didUnblockOnServer(memberID)
         save()
+        return outcome == .lifted
+    }
+
+    /// Then reads the list again, so blocks of the same person on other teams that the server lifted with them aren't sent again.
+    private func sendUnblocks(_ memberIDs: [String]) async {
+        var didLift = false
+        for memberID in memberIDs {
+            if await sendUnblock(memberID) { didLift = true }
+        }
+        if didLift { await sync(afterLifting: true) }
     }
 
     /// Brings this device's list in line with the server's, and sends what the server hasn't heard.
-    /// Blocks are only ever added here: one the server lacks is sent again, never dropped.
-    func sync() async {
-        guard talksToServer else { return }
-        blockList.bindToServer(deviceID: DeviceRegistration.credentials.deviceID)
-        for memberID in blockList.memberIDsToUnblock { await sendUnblock(memberID) }
+    /// Blocks are only ever added here: one the server lacks is sent again, never dropped. After a new
+    /// device id they wait until the person is seen on a team (see `BlockList.bindToServer`).
+    /// - Returns: whether the blocks are known to be read: true too when there was no need to read them.
+    @discardableResult
+    func sync(afterLifting: Bool = false) async -> Bool {
+        guard talksToServer else { return true }
+        guard let deviceID = DeviceRegistration.credentials.deviceID else { return false }
+        if blockList.bindToServer(deviceID: deviceID) {
+            // Everybody is new to a device the server hasn't met: each person's block goes when they are next seen.
+            seenMembers = SeenMembers()
+            defaults?.set(try? JSONEncoder().encode(seenMembers), forKey: Self.seenKey)
+        }
+        guard blockList.needsRead(hasTeam: SettingsStore.shared.teamMemberships.contains { !$0.isPending }) else { return true }
+        var didLift = afterLifting
+        for memberID in blockList.memberIDsToUnblock {
+            if await sendUnblock(memberID) { didLift = true }
+        }
         let startedAt = changeCount
-        guard let remote = try? await DeviceRegistration.registrar.perform({ try await $0.blocks() }) else { return }
+        guard let remote = try? await DeviceRegistration.registrar.perform({ try await $0.blocks() }) else { return false }
+        blockList.didRead()
         // Blocked or unblocked while that was on its way: its list can't be trusted to be the latest.
-        let unsent = blockList.reconcile(with: remote, remoteIsCurrent: changeCount == startedAt)
+        let unsent = blockList.reconcile(with: remote, remoteIsCurrent: changeCount == startedAt, afterLifting: didLift)
         save()
         for memberID in unsent { await sendBlock(memberID) }
+        return true
+    }
+
+    /// Reads the server's blocks, and once more soon if that failed, so the team shows meanwhile.
+    func syncAndRetryOnce() async {
+        guard talksToServer, DeviceRegistration.credentials.deviceID != nil else { return }
+        let didRead = await sync()
+        guard !didRead, !retryIsScheduled else { return }
+        retryIsScheduled = true
+        try? await Task.sleep(for: .seconds(30))
+        retryIsScheduled = false
+        await sync()
+    }
+
+    /// A member id not seen on this team before: the blocks are read first, so nobody blocked is shown for a moment.
+    /// The ids count as seen only once that read has worked, so a failed one is made again the next time.
+    /// A block the server didn't know whose id appears is sent once more.
+    func noteMembers(_ memberIDs: [String], teamCode: String) async {
+        guard talksToServer else { return }
+        if !seenMembers.unseen(memberIDs, inTeam: teamCode).isEmpty, await sync() {
+            seenMembers.note(memberIDs, inTeam: teamCode)
+            defaults?.set(try? JSONEncoder().encode(seenMembers), forKey: Self.seenKey)
+        }
+        let again = blockList.membersToTryAgain(seen: Set(memberIDs))
+        guard !again.isEmpty else { return }
+        save()
+        for memberID in again { await sendBlock(memberID) }
     }
 
     // MARK: Reporting

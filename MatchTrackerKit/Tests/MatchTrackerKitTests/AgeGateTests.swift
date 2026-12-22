@@ -50,3 +50,11 @@ final class AgeGateTests: XCTestCase {
         XCTAssertEqual(AgeStatus(isThirteenOrOver: false).rawValue, "under")
     }
 }
+
+final class MapAgeGateTests: XCTestCase {
+    func testMapsNeedAnAnswerOfThirteenOrOverLikeEverythingElse() {
+        XCTAssertTrue(AgeStatus.mayLoadMaps(isThirteenOrOver: true))
+        XCTAssertFalse(AgeStatus.mayLoadMaps(isThirteenOrOver: false))
+        XCTAssertFalse(AgeStatus.mayLoadMaps(isThirteenOrOver: nil))
+    }
+}
