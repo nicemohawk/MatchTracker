@@ -1,0 +1,21 @@
+MatchTracker records a soccer match on your Apple Watch and shows you the game afterwards on your iPhone.
+
+Wear the watch, press start, and play. The watch keeps the score, notes goals and substitutions, and saves your route and heart rate with the match. When you walk off the pitch, the phone already has the summary: how far you went, how hard you worked, and where you spent the match.
+
+Made for adult rec leagues, pickup games, indoor and small-sided play, and for referees who want a record of the match they ran.
+
+What you get
+
+- A heatmap and a map of your runs, so you can see where you played and where your sprints started.
+- A plain-words summary of effort, distance and top speed. Numbers have one meaning everywhere in the app.
+- Goals and substitutions, noted from the watch and fixable on the phone.
+- Indoor mode for futsal and small courts. It follows heart rate and time, because GPS does not work well indoors.
+- A season view, so you can see whether you are getting better from match to match.
+- Replay and share cards you can send to the group chat.
+- Optional teams: share a match with your squad and see who played where.
+
+Your matches are saved to Apple Health as soccer workouts. You decide what leaves your phone.
+
+MatchTracker uses the sensors in your Apple Watch. It is a record of your own match, not a replacement for a professional tracking vest.
+
+Playing in a league? Check that your league allows a watch on the pitch before you wear one.
