@@ -99,16 +99,24 @@ enum TeamService {
     static var usesNoNetwork: Bool { TeamStub.current != nil || TeamDebugGallery.screen != nil }
     #endif
 
+    /// The team was made but its maker isn't on it yet. Trying again with the same key finds the same
+    /// team and joins it, so nobody gets the invite before its captain is on the team.
+    enum CreateError: Error { case makerNotOnTeam }
+
     /// Makes a team on the server, which picks its code, and joins it. `idempotencyKey` stays the same
     /// across retries of one attempt. The first to join is the captain, and a team asks its captain
-    /// about everyone after, so the maker joins before anybody has the code.
+    /// about everyone after, so the maker joins before anybody has the code: if that doesn't work,
+    /// this throws `CreateError.makerNotOnTeam` and the invite doesn't go out.
     static func create(name: String, idempotencyKey: UUID) async throws -> TeamCreated {
         #if DEBUG
         if usesNoNetwork { return TeamCreated(code: TeamInvite.newCode(), name: name) }
         #endif
         let created = try await run { try await $0.createTeam(name: name, idempotencyKey: idempotencyKey) }
-        // If this doesn't get through, the next catch-up with the server does it.
-        _ = try? await run { try await $0.joinTeam(code: created.code) }
+        do {
+            guard try await run({ try await $0.joinTeam(code: created.code) }) == .joined else { throw CreateError.makerNotOnTeam }
+        } catch {
+            throw CreateError.makerNotOnTeam
+        }
         return created
     }
 
@@ -319,6 +327,8 @@ enum TeamService {
         switch error {
         case let error as URLError where [.notConnectedToInternet, .dataNotAllowed, .networkConnectionLost].contains(error.code):
             return String(localized: "You're offline. Connect and try again.")
+        case CreateError.makerNotOnTeam:
+            return String(localized: "Your team is made, but you're not on it yet. Try Again.")
         case DeviceRegistrationError.unsupported:
             return String(localized: "Teams aren't available on this device.")
         case DeviceRegistrationError.revoked, APIError.deviceSecret(.revoked):
