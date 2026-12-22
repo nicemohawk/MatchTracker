@@ -18,12 +18,14 @@ jobs:
     concurrency:
       group: linux-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
-    # A label changes no code, so it needs no second Linux run.
-    if: github.event.action != 'labeled'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      builds: ${{ steps.changes.outputs.builds }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
       - name: Lint workflows
         uses: docker://rhysd/actionlint:1.7.12
         with:
@@ -32,6 +34,17 @@ jobs:
         run: python3 scripts/ci-checks.py
       - name: The Mac check script is there and runnable
         run: test -x scripts/ci-local.sh && bash -n scripts/ci-local.sh
+      - name: Does this change affect the build?
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only "$BASE" HEAD)
+          printf '%s\n' "$changed"
+          # Words alone don't need a Mac; everything else, the CI itself included, does.
+          builds=$(printf '%s\n' "$changed" | grep -vE '^(docs/.*|.*\.md|LICENSE)$' | grep -c . || true)
+          echo "builds=$([ "$builds" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   build-and-test:
     name: Kit tests and app builds (mini)
@@ -52,3 +65,23 @@ jobs:
       # No secrets, signing or deploys here. UI tests stay out until they pass on the mini.
       - name: Kit tests, iOS and watch builds
         run: scripts/ci-local.sh
+
+  # The one check the branch rules require. A skipped Mac job counts as passing on GitHub, so this
+  # fails unless the Mac job really ran green, or the change touches nothing that's built.
+  ci-passed:
+    name: CI passed
+    needs: [checks, build-and-test]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Linux checks, and the Mac job when the change affects the build
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          MAC: ${{ needs.build-and-test.result }}
+          BUILDS: ${{ needs.checks.outputs.builds }}
+        run: |
+          echo "Linux checks: $CHECKS; Mac build and tests: $MAC; affects the build: $BUILDS"
+          [ "$CHECKS" = success ] || { echo "The Linux checks didn't pass."; exit 1; }
+          if [ "$BUILDS" = false ]; then exit 0; fi
+          [ "$MAC" = success ] || { echo "The Mac build and tests haven't run green. Add the ready-to-merge label once the review is answered."; exit 1; }
