@@ -152,15 +152,36 @@ public struct ServerEntitlements: Codable, Equatable, Sendable {
         teamSubscriptions = try container.decodeIfPresent([TeamSubscription].self, forKey: .teamSubscriptions) ?? []
     }
 
-    public var hasPlus: Bool { plus?.status.grantsAccess ?? false }
+    /// How long past its stated end a subscription that the server last called paid up keeps working,
+    /// when the server can't be reached to say otherwise. A lost signal doesn't take Plus away, but not
+    /// for ever: renewals and a refresh normally move `expiresAt` on well before this runs out.
+    public static let expiryGrace: TimeInterval = 3 * 24 * 60 * 60
+
+    private static func grantsAccess(_ status: SubscriptionStatus, expiresAt: Date?, at now: Date) -> Bool {
+        guard status.grantsAccess else { return false }
+        guard let expiresAt else { return true }
+        return expiresAt.addingTimeInterval(expiryGrace) > now
+    }
+
+    public var hasPlus: Bool { holdsPlus(at: Date()) }
+
+    public func holdsPlus(at now: Date) -> Bool {
+        plus.map { Self.grantsAccess($0.status, expiresAt: $0.expiresAt, at: now) } ?? false
+    }
 
     /// The Team subscriptions that are paid up.
-    public var activeTeamSubscriptions: [TeamSubscription] { teamSubscriptions.filter { $0.status.grantsAccess } }
+    public var activeTeamSubscriptions: [TeamSubscription] { activeTeamSubscriptions(at: Date()) }
+
+    public func activeTeamSubscriptions(at now: Date) -> [TeamSubscription] {
+        teamSubscriptions.filter { Self.grantsAccess($0.status, expiresAt: $0.expiresAt, at: now) }
+    }
 
     /// The best this device pays for.
-    public var tier: EntitlementTier {
-        if !activeTeamSubscriptions.isEmpty { return .team }
-        return hasPlus ? .plus : .free
+    public var tier: EntitlementTier { tier(at: Date()) }
+
+    public func tier(at now: Date) -> EntitlementTier {
+        if !activeTeamSubscriptions(at: now).isEmpty { return .team }
+        return holdsPlus(at: now) ? .plus : .free
     }
 
     /// Paid-up Team subscriptions that don't cover a team yet.

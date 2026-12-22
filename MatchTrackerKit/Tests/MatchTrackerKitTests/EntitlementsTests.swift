@@ -45,4 +45,22 @@ final class EntitlementsTests: XCTestCase {
             XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: false), .open)
         }
     }
+
+    func testASubscriptionTheServerLastCalledActiveStopsCountingLongAfterItsEnd() {
+        let end = Date(timeIntervalSince1970: 1_000_000)
+        let held = ServerEntitlements(plus: .init(productID: "plus", status: .active, expiresAt: end))
+        XCTAssertEqual(held.tier(at: end.addingTimeInterval(-60)), .plus)
+        XCTAssertEqual(held.tier(at: end.addingTimeInterval(ServerEntitlements.expiryGrace - 60)), .plus, "a lost signal is forgiven for a while")
+        XCTAssertEqual(held.tier(at: end.addingTimeInterval(ServerEntitlements.expiryGrace + 60)), .free)
+        XCTAssertEqual(ServerEntitlements(plus: .init(productID: "plus", status: .active)).tier(at: end), .plus, "no end date: the status decides")
+    }
+
+    func testAnExpiredTeamSubscriptionCoversNothing() {
+        let end = Date(timeIntervalSince1970: 1_000_000)
+        let held = ServerEntitlements(teamSubscriptions: [
+            .init(originalTransactionID: "1", productID: "team", status: .active, expiresAt: end, teamCode: nil)
+        ])
+        XCTAssertEqual(held.activeTeamSubscriptions(at: end).count, 1)
+        XCTAssertTrue(held.activeTeamSubscriptions(at: end.addingTimeInterval(ServerEntitlements.expiryGrace + 1)).isEmpty)
+    }
 }
