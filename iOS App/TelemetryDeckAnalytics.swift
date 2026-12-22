@@ -28,7 +28,7 @@ struct TelemetryDeckAnalytics: Analytics {
         let installIdentifier = AnalyticsInstallIdentifier.standard.current(isPermitted: SettingsStore.shared.isThirteenOrOver == true)
         Task {
             try? await TelemetryDeck.initialize(
-                configuration: Config(appID: appID, namespace: namespace),
+                configuration: TelemetryDeck.Config(appID: appID, namespace: namespace),
                 processors: TelemetryDeck.defaultProcessors(defaultUser: installIdentifier),
                 cache: DefaultEventCache(fileURL: eventCacheFile),
                 storage: UserDefaultsProcessorStorage(suiteName: stateSuiteName)
