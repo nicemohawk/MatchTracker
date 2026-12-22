@@ -102,13 +102,15 @@ public struct TeamEvent: Codable, Identifiable, Sendable {
     public var coachLabel: String?
     /// `manual` / `automatic` when known; decoded tolerantly (unknown strings ⇒ nil).
     public var source: MatchEventSource?
+    /// The opaque id of whoever logged it, which blocking and reporting use. Nil from servers that don't send one.
+    public var memberID: String?
 
     /// The parsed event kind, or nil when this build doesn't recognize `kindRawValue`.
     public var kind: MatchEventKind? { MatchEventKind(rawValue: kindRawValue) }
 
     public init(id: UUID = UUID(), playerName: String, matchUUID: UUID, kindRawValue: String,
                 date: Date, note: String? = nil, coachLabel: String? = nil,
-                source: MatchEventSource? = nil) {
+                source: MatchEventSource? = nil, memberID: String? = nil) {
         self.id = id
         self.playerName = playerName
         self.matchUUID = matchUUID
@@ -117,6 +119,7 @@ public struct TeamEvent: Codable, Identifiable, Sendable {
         self.note = note
         self.coachLabel = coachLabel
         self.source = source
+        self.memberID = memberID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -128,6 +131,7 @@ public struct TeamEvent: Codable, Identifiable, Sendable {
         case note
         case coachLabel = "coach_label"
         case source
+        case memberID = "member_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -142,6 +146,7 @@ public struct TeamEvent: Codable, Identifiable, Sendable {
         coachLabel = try container.decodeIfPresent(String.self, forKey: .coachLabel)
         // Tolerant: an unknown/garbage source string decodes to nil rather than throwing.
         source = (try? container.decodeIfPresent(MatchEventSource.self, forKey: .source)) ?? nil
+        memberID = try container.decodeIfPresent(String.self, forKey: .memberID)
     }
 }
 
@@ -162,12 +167,15 @@ public struct TeamFormation: Codable, Sendable {
         public var x: Double
         public var y: Double
         public var role: String
+        /// The opaque id blocking uses. Nil from servers that don't send one.
+        public var memberID: String?
 
-        public init(playerName: String, x: Double, y: Double, role: String) {
+        public init(playerName: String, x: Double, y: Double, role: String, memberID: String? = nil) {
             self.playerName = playerName
             self.x = x
             self.y = y
             self.role = role
+            self.memberID = memberID
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -175,6 +183,7 @@ public struct TeamFormation: Codable, Sendable {
             case x
             case y
             case role
+            case memberID = "member_id"
         }
     }
 }
@@ -284,9 +293,11 @@ public struct LivePlayerStatus: Codable, Sendable {
     public var distanceMeters: Double
     public var onPitch: Bool
     public var stale: Bool
+    /// The opaque id blocking uses. Nil from servers that don't send one.
+    public var memberID: String?
 
     public init(playerName: String, updatedAt: Date, x: Double? = nil, y: Double? = nil,
-                heartRate: Double? = nil, distanceMeters: Double, onPitch: Bool, stale: Bool) {
+                heartRate: Double? = nil, distanceMeters: Double, onPitch: Bool, stale: Bool, memberID: String? = nil) {
         self.playerName = playerName
         self.updatedAt = updatedAt
         self.x = x
@@ -295,6 +306,7 @@ public struct LivePlayerStatus: Codable, Sendable {
         self.distanceMeters = distanceMeters
         self.onPitch = onPitch
         self.stale = stale
+        self.memberID = memberID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -306,5 +318,6 @@ public struct LivePlayerStatus: Codable, Sendable {
         case distanceMeters = "distance_m"
         case onPitch = "on_pitch"
         case stale
+        case memberID = "member_id"
     }
 }

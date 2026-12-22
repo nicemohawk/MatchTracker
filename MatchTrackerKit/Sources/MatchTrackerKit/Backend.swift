@@ -233,8 +233,10 @@ public struct TeamStats: Codable, Sendable {
         public var assists: Int
         public var minutesPlayed: Double?
         public var sprints: Int?
+        /// The opaque id blocking and reporting use. Nil from servers that don't send one.
+        public var memberID: String?
 
-        public init(name: String, matchesPlayed: Int, totalDistanceMeters: Double, averageWorkrateScore: Double, goals: Int, assists: Int, minutesPlayed: Double? = nil, sprints: Int? = nil) {
+        public init(name: String, matchesPlayed: Int, totalDistanceMeters: Double, averageWorkrateScore: Double, goals: Int, assists: Int, minutesPlayed: Double? = nil, sprints: Int? = nil, memberID: String? = nil) {
             self.name = name
             self.matchesPlayed = matchesPlayed
             self.totalDistanceMeters = totalDistanceMeters
@@ -243,6 +245,7 @@ public struct TeamStats: Codable, Sendable {
             self.assists = assists
             self.minutesPlayed = minutesPlayed
             self.sprints = sprints
+            self.memberID = memberID
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -254,6 +257,7 @@ public struct TeamStats: Codable, Sendable {
             case assists
             case minutesPlayed = "total_minutes"
             case sprints = "total_sprints"
+            case memberID = "member_id"
         }
 
         public init(from decoder: Decoder) throws {
@@ -267,6 +271,7 @@ public struct TeamStats: Codable, Sendable {
             assists = try container.decode(Int.self, forKey: .assists)
             minutesPlayed = try container.decodeIfPresent(Double.self, forKey: .minutesPlayed)
             sprints = try container.decodeIfPresent(Int.self, forKey: .sprints)
+            memberID = try container.decodeIfPresent(String.self, forKey: .memberID)
         }
     }
 
@@ -290,14 +295,14 @@ public struct TeamStats: Codable, Sendable {
 public struct APIClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://match-tracks.service.nicemohawk.com")!
 
-    private let baseURL: URL
+    let baseURL: URL
     /// The shared key, sent as `Authorization` only while a device has no secret of its own yet.
     /// See `BackendCredentials`.
     private let apiKey: String?
-    private let deviceID: UUID
+    let deviceID: UUID
     /// The per-device secret, sent as `X-Device-Secret` once the device has registered.
     private let deviceSecret: String?
-    private let session: URLSession
+    let session: URLSession
 
     public init(baseURL: URL, apiKey: String? = nil, deviceID: UUID, deviceSecret: String? = nil) {
         self.init(baseURL: baseURL, apiKey: apiKey, deviceID: deviceID, deviceSecret: deviceSecret,
@@ -592,7 +597,7 @@ public struct APIClient: Sendable {
         throw APIError.insecureTransport
     }
 
-    private func applyHeaders(to request: inout URLRequest) throws {
+    func applyHeaders(to request: inout URLRequest) throws {
         try Self.requireSecureTransport(baseURL)
         if let apiKey { request.setValue("APIKey \(apiKey)", forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -713,7 +718,7 @@ public struct APIClient: Sendable {
     }
 
     /// The server's short machine-readable `reason` for a refusal, if it gave one.
-    private static func reason(in data: Data) -> String? {
+    static func reason(in data: Data) -> String? {
         (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reason"] as? String
     }
 }
@@ -724,10 +729,12 @@ public enum APIError: Error, Sendable {
     case teamNotFound
     /// The server doesn't accept this device's secret (or there isn't one).
     case deviceSecret(DeviceSecretProblem)
-    /// Only from the device registration routes, which act on the reason.
+    /// From the device registration and the report and block routes, which act on the reason.
     case rejected(status: Int, reason: String?)
     /// The base URL isn't HTTPS, so nothing was sent: credentials never go out in the clear.
     case insecureTransport
+    /// An id that can't be put in a path safely.
+    case invalidPath
 }
 
 /// Keeps `X-Device-Secret` (and the shared key) from following a redirect to somewhere else:

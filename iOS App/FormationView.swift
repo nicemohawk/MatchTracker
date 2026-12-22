@@ -467,14 +467,16 @@ final class FormationBoard {
             async let formation = TeamService.formation(code: teamCode)
             async let stats = TeamService.stats(code: teamCode, since: TeamModel.seasonStart)
             let (newFormation, newStats) = try await (formation, stats)
-            squad = plan.squad(newStats.players.map(\.name))
-            suggestion = newFormation?.slots.map { Spot(name: $0.playerName, x: $0.x, y: $0.y) } ?? []
+            let safety = TeamSafetyStore.shared
+            squad = plan.squad(safety.visible(newStats, teamCode: teamCode).players.map(\.name))
+            suggestion = newFormation?.slots.filter { !safety.isBlocked(name: $0.playerName, memberID: $0.memberID, teamCode: teamCode) }
+                .map { Spot(name: $0.playerName, x: $0.x, y: $0.y) } ?? []
             suggestedName = newFormation?.name
             if !isEdited { spots = suggestion }
             phase = .loaded
         } catch {
             // Still a board to work on, with the names this device knows.
-            squad = plan.squad(TeamCache.load(teamCode)?.season.players.map(\.name) ?? [])
+            squad = plan.squad(TeamCache.load(teamCode).map { TeamSafetyStore.shared.visible($0.season, teamCode: teamCode).players.map(\.name) } ?? [])
             phase = .failed(TeamService.explain(error))
         }
     }
