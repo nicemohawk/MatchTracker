@@ -30,7 +30,8 @@ extension XCTestCase {
     /// re-prompts, later surfacing as "Not authorized" when the app saves/reads workouts (and, since
     /// the app under test is uninstalled/reinstalled per run, that denial persists across runs until
     /// the next fresh install). So we grant everything before confirming:
-    ///  1. Tap a real "Turn On All" control if one is exposed (turns every scope on at once, avoiding
+    ///  1. Tap a real "Turn On All" control ("Select All 7 Topics" on iOS 27) if one is exposed
+    ///     (turns every scope on at once, avoiding
     ///     the per-switch coupled-scope dialogs). Matched by label — best-effort, often absent.
     ///  2. Toggle every scope switch still off directly. This is position-independent (works on
     ///     iPhone AND iPad, where the sheet is a centered form sheet so a hardcoded normalized
@@ -51,7 +52,11 @@ extension XCTestCase {
         let title = anyDescendant.matching(
             NSPredicate(format: "elementType == 48 AND label == 'Health Access'")).firstMatch
         let allow = anyDescendant.matching(
-            NSPredicate(format: "elementType == 9 AND label == 'Allow'")).firstMatch
+            NSPredicate(format: "identifier == 'UIA.Health.Allow.Button' OR (elementType == 9 AND label == 'Allow')")).firstMatch
+
+        // iOS 27 asks this on a second page, whose "Allow" opens disabled until one is picked.
+        let allRecordedData = anyDescendant.matching(
+            NSPredicate(format: "elementType == 48 AND label == 'All Recorded Data and Future Data'")).firstMatch
 
         guard title.waitForExistence(timeout: timeout) || allow.exists else {
             return // No sheet — already authorized on this install.
@@ -62,7 +67,7 @@ extension XCTestCase {
         // no such element in the tree, in which case the switch loop below does the work. This is
         // matched by label (never by a hardcoded coordinate, which misses on the iPad form sheet).
         let turnOnAll = anyDescendant.matching(
-            NSPredicate(format: "(elementType == 9 OR elementType == 48) AND label CONTAINS[c] 'Turn On All'")).firstMatch
+            NSPredicate(format: "(elementType == 9 OR elementType == 48) AND (label CONTAINS[c] 'Turn On All' OR label BEGINSWITH 'Select All')")).firstMatch
         if turnOnAll.waitForExistence(timeout: 1) && turnOnAll.isHittable {
             turnOnAll.tap()
             usleep(400_000)
@@ -85,9 +90,12 @@ extension XCTestCase {
         // a plain `.tap()` is skipped and the sheet lingers — blocking every downstream step. Retry
         // until the sheet is gone, falling back to tapping the element's own frame by coordinate
         // (which lands regardless of the hittability flag).
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             if title.exists == false && allow.exists == false { break } // sheet dismissed
+            if allRecordedData.exists { break }
+            // iOS 27 puts the button in the last row of the list, under the scopes, and calls it "Continue".
+            if title.exists && !(allow.exists && allow.isHittable) { app.swipeUp(velocity: .fast) }
             if allow.exists && allow.isEnabled {
                 if allow.isHittable {
                     allow.tap()
@@ -99,6 +107,13 @@ extension XCTestCase {
             usleep(250_000)
         }
         _ = title.waitForNonExistence(timeout: 5)
+
+        if allRecordedData.waitForExistence(timeout: 5) {
+            allRecordedData.tap()
+            _ = allow.wait(for: \.isEnabled, toEqual: true, timeout: 5)
+            allow.tap()
+            _ = allRecordedData.waitForNonExistence(timeout: 10)
+        }
     }
 
     /// Accepts the coupled-scope confirmation dialog HealthKit shows when enabling a write scope that

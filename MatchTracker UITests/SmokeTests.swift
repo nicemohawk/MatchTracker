@@ -78,6 +78,10 @@ final class SmokeTests: XCTestCase {
         playerName.typeText("Cap")
         app.navigationBars.buttons["Start"].tap()
         XCTAssertTrue(app.buttons["Send Invite"].waitForExistence(timeout: 5), "The invite comes straight after the name")
+        let shareSheet = app.otherElements["ShareSheet.RemoteContainerView"]
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 10), "The share sheet opens by itself")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()   // Outside it, which closes it.
+        XCTAssertTrue(shareSheet.waitForNonExistence(timeout: 5))
         app.buttons["Done"].tap()
 
         XCTAssertTrue(app.navigationBars["Red Dragons"].waitForExistence(timeout: 5))
