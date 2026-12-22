@@ -9,7 +9,7 @@ import WatchKit
 /// The battery, as far as a match cares about it.
 enum WatchBattery {
     /// Below this, a match is warned about before it starts.
-    static let warningLevel = 0.6
+    static let warningLevel = 0.5
     /// At or below this, a match in progress saves power by no longer streaming live to the phone.
     static let lowLevel = 0.2
 
