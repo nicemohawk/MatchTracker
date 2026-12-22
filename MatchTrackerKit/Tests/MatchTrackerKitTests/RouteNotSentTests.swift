@@ -109,7 +109,8 @@ final class RouteNotSentTests: XCTestCase {
 
     func testTheAveragePositionIsOnlySentForARecognisedPitchAndStaysWithinThePitch() throws {
         let report = WorkrateReport(totalDistanceMeters: 5000, sprintCount: 3, timeOnPitch: 3000)
-        let real = PositionEstimate(role: .midfielder, side: .left, confidence: 0.8, meanPoint: CGPoint(x: 0.4, y: 0.6), periodMeanPoints: [])
+        let real = PositionEstimate(role: .midfielder, side: .left, confidence: 0.8, meanPoint: CGPoint(x: 0.4, y: 0.6),
+                                    periodMeanPoints: [CGPoint(x: 0.4, y: 0.6)])
         let placeholder = PositionEstimate(role: .midfielder, side: .center, confidence: 0, meanPoint: CGPoint(x: 0.5, y: 0.5), periodMeanPoints: [])
 
         let recognised = MatchStats(report: report, position: real, fieldSource: .inferred)
@@ -122,6 +123,11 @@ final class RouteNotSentTests: XCTestCase {
         XCTAssertNil(recognisedPitchWithNoTimeOnIt.meanX)
         XCTAssertNil(recognisedPitchWithNoTimeOnIt.meanY)
 
+        // Someone who covered the whole pitch has a real average, though the role is a guess.
+        let everywhere = PositionEstimate(role: .midfielder, side: .center, confidence: 0, meanPoint: CGPoint(x: 0.48, y: 0.51),
+                                          periodMeanPoints: [CGPoint(x: 0.48, y: 0.51)])
+        XCTAssertEqual(MatchStats(report: report, position: everywhere, fieldSource: .trained).meanX, 0.48)
+
         let noGPS = MatchStats(report: report, position: placeholder, fieldSource: nil)
         let indoors = MatchStats(report: report, position: nil, fieldSource: nil)
         let fallbackRectangle = MatchStats(report: report, position: real, fieldSource: nil)
@@ -130,7 +136,8 @@ final class RouteNotSentTests: XCTestCase {
             XCTAssertNil(omitted.meanY)
         }
         let outside = MatchStats(report: report, position: PositionEstimate(role: .midfielder, side: .left, confidence: 1,
-                                                                            meanPoint: CGPoint(x: 1.7, y: -0.2), periodMeanPoints: []),
+                                                                            meanPoint: CGPoint(x: 1.7, y: -0.2),
+                                                                            periodMeanPoints: [CGPoint(x: 1.7, y: -0.2)]),
                                  fieldSource: .trained)
         XCTAssertNil(outside.meanX)
     }

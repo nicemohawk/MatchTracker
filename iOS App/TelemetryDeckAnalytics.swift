@@ -25,7 +25,10 @@ struct TelemetryDeckAnalytics: Analytics {
               !ServerDataDeletion.isPending(in: AppGroup.defaults),
               let appID = value(for: appIDKey, in: bundle),
               let namespace = value(for: namespaceKey, in: bundle) else { return NoAnalytics() }
-        let installIdentifier = AnalyticsInstallIdentifier.standard.current(isPermitted: SettingsStore.shared.isThirteenOrOver == true)
+        // With no id the SDK would use its own default, so without ours (it can't be read before the
+        // phone's first unlock) nothing starts until the next launch.
+        guard let installIdentifier = AnalyticsInstallIdentifier.standard.current(isPermitted: SettingsStore.shared.isThirteenOrOver == true)
+        else { return NoAnalytics() }
         Task {
             try? await TelemetryDeck.initialize(
                 configuration: TelemetryDeck.Config(appID: appID, namespace: namespace),
@@ -45,11 +48,20 @@ struct TelemetryDeckAnalytics: Analytics {
     /// Analytics stops now, and what it kept is cleared, so the next id can't be linked to this one:
     /// our recorder goes, the SDK is told to drop what it holds and shut down, its remembered state and
     /// event file are removed, and the install id is deleted. Nothing starts again before the next launch.
-    static func stop() async {
+    /// The SDK shuts down on its own time, so nothing waits for it.
+    static func stop() {
         AnalyticsCenter.stopUntilNextLaunch()
         AnalyticsInstallIdentifier.standard.reset()
-        await TelemetryDeck.setAnalyticsDisabled(true)
-        await TelemetryDeck.terminate()
+        clearStoredState()
+        Task {
+            await TelemetryDeck.setAnalyticsDisabled(true)
+            await TelemetryDeck.terminate()
+            // Again, for what the SDK wrote while it shut down.
+            clearStoredState()
+        }
+    }
+
+    private static func clearStoredState() {
         UserDefaults.standard.removePersistentDomain(forName: stateSuiteName)
         try? FileManager.default.removeItem(at: eventCacheFile)
         // Where the SDK keeps its events when it isn't given a place.

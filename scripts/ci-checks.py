@@ -271,7 +271,7 @@ def split_arguments(text, start):
 
 
 # What an id is the id *of* matters: a team's or an invite's id is its code, which unlocks the team.
-CODE_BEARING_WORDS = {"team", "teams", "invite", "invites", "code", "codes", "secret", "token", "captain", "guardian"}
+CODE_BEARING_WORDS = {"team", "teams", "membership", "memberships", "invite", "invites", "code", "codes", "secret", "token", "captain", "guardian"}
 ID_TAIL = re.compile(r"(?:\.(?:id|ID|Id|uuid)|\b\w*(?:ID|Id))(?:\.prefix\(\d+\))?$")
 
 
@@ -364,6 +364,7 @@ if "--self-test" in sys.argv:
         'MatchLog.info("\\(x)")': "a bare name",
         'MatchLog.info("took \\(Int(elapsed)) s")': "a number of unknown origin",
         'MatchLog.info("\\(invite.id)")': "an invite's id is its code",
+        'MatchLog.info("\\(membership.id)")': "a membership's id is its team's code",
         'MatchLog.info("\\(team.id)")': "a team's id is its code",
         'MatchLog.info("\\(teamID)")': "a team id",
         'MatchLog.info("\\(settings.teamCode.id)")': "a team code's id",
