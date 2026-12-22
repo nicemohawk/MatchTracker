@@ -33,7 +33,7 @@ struct TeamDebugGallery: View {
         case "matches": stack { TeamMatchesView(teamCode: "K7QM2P") }
         case "whosin": stack { TeamWhosInView(teamCode: "K7QM2P", sharedName: "Red Dragons") }
         case "privacy": stack { TeamPrivacyView() }
-        case "ready": stack { TeamReadyView(invite: TeamInvite(code: "K7QM2P", name: "Red Dragons", captain: "Ben Lachman")) {} }
+        case "ready": stack { TeamReadyView(invite: TeamInvite(code: "K7QM2P", name: "Red Dragons", captain: "Sam Rivera")) {} }
         case "invited": TeamView().sheet(isPresented: $isShowingSheet) {
             TeamJoinSheet(invite: TeamInvite(code: "K7QM2P", name: "Red Dragons", captain: "Maya Ortiz"))
         }
@@ -53,7 +53,7 @@ struct TeamDebugGallery: View {
 
     private func prepare() async {
         let arguments = UserDefaults.standard
-        settings.playerName = "Ben Lachman"
+        settings.playerName = "Sam Rivera"
         settings.teamMemberships = []
         TeamPlan.remove("K7QM2P")
         FormationBoard.remove("K7QM2P")

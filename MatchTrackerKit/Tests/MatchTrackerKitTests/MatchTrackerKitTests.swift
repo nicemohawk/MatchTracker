@@ -149,7 +149,6 @@ final class MatchTrackerKitTests: XCTestCase {
         let payload = MatchPayload(
             uuid: UUID(),
             recordedAt: Date(timeIntervalSince1970: 0),
-            coordinates: [[40.0, -83.0], [40.001, -83.0]],
             events: [MatchEvent(kind: .goalMine, date: Date(timeIntervalSince1970: 60))],
             fieldUUID: UUID(),
             teamCode: "ABC",
@@ -181,64 +180,84 @@ final class MatchTrackerKitTests: XCTestCase {
             workrateScore: 72.4
         )
         let position = PositionEstimate(role: .midfielder, side: .left, confidence: 0.8,
-                                        meanPoint: .zero, periodMeanPoints: [])
+                                        meanPoint: .zero, periodMeanPoints: [.zero])
         let payload = MatchPayload(
             uuid: UUID(),
             recordedAt: Date(timeIntervalSince1970: 0),
-            coordinates: [[40.0, -83.0]],
             events: [],
             fieldUUID: UUID(),
             teamCode: "U14-RED",
-            playerName: "Ben Lachman",
-            stats: MatchStats(report: report, position: position)
+            playerName: "Sam Rivera",
+            stats: MatchStats(report: report, position: position, fieldSource: .trained)
         )
 
         let data = try MatchTrackerJSON.encoder().encode(payload)
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 
-        XCTAssertEqual(json["player_name"] as? String, "Ben Lachman")
+        XCTAssertEqual(json["player_name"] as? String, "Sam Rivera")
 
         let stats = try XCTUnwrap(json["stats"] as? [String: Any])
         XCTAssertEqual(stats["total_distance_m"] as? Double, 6423.5)
         XCTAssertEqual(stats["time_on_pitch_s"] as? Double, 3120)
         XCTAssertEqual(stats["sprint_count"] as? Int, 14)
-        XCTAssertEqual(stats["run_count"] as? Int, 37)
-        XCTAssertEqual(stats["workrate_score"] as? Double, 72.4)
-        XCTAssertEqual(stats["avg_hr"] as? Double, 152.3)
-        XCTAssertEqual(stats["position_role"] as? String, "midfielder")
-        XCTAssertEqual(stats["position_side"] as? String, "left")
-
-        let zones = try XCTUnwrap(stats["speed_zones"] as? [String: Any])
-        XCTAssertEqual(Set(zones.keys), ["standing_s", "walking_s", "jogging_s", "running_s", "sprinting_s"])
-        XCTAssertEqual(zones["standing_s"] as? Double, 210)
-        XCTAssertEqual(zones["walking_s"] as? Double, 890)
-        XCTAssertEqual(zones["jogging_s"] as? Double, 1340)
-        XCTAssertEqual(zones["running_s"] as? Double, 520)
-        XCTAssertEqual(zones["sprinting_s"] as? Double, 160)
+        XCTAssertEqual(stats["mean_x"] as? Double, 0)
+        XCTAssertEqual(stats["mean_y"] as? Double, 0)
 
         // Round-trips back to an equal stats value.
         let decoded = try MatchTrackerJSON.decoder().decode(MatchPayload.self, from: data)
-        XCTAssertEqual(decoded.playerName, "Ben Lachman")
-        XCTAssertEqual(decoded.stats.speedZones.jogging, 1340)
-        XCTAssertEqual(decoded.stats.positionRole, .midfielder)
-        XCTAssertEqual(decoded.stats.positionSide, .left)
+        XCTAssertEqual(decoded.playerName, "Sam Rivera")
+        XCTAssertEqual(decoded.stats.sprintCount, 14)
+    }
+
+    /// The whole `stats` block, whatever the report holds: five keys. A new field on the report or
+    /// the stats fails this until somebody decides it may leave the phone.
+    func testTheUploadedStatsHaveExactlyFiveKeysEvenWhenTheReportHasEverythingSet() throws {
+        let report = WorkrateReport(
+            totalDistanceMeters: 6423.5,
+            distancePerMinute: [100, 110],
+            speedZones: SpeedZones(standing: 210, walking: 890, jogging: 1340, running: 520, sprinting: 160),
+            sprintCount: 14, runCount: 37, averageHeartRate: 152.3, timeOnPitch: 3120,
+            workrateScore: 72.4, effortSource: "gps+hr")
+        let position = PositionEstimate(role: .midfielder, side: .left, confidence: 0.8,
+                                        meanPoint: CGPoint(x: 0.4, y: 0.6), periodMeanPoints: [CGPoint(x: 0.4, y: 0.6)])
+        let withPosition = try statsKeys(MatchStats(report: report, position: position, fieldSource: .trained))
+        XCTAssertEqual(withPosition, ["mean_x", "mean_y", "sprint_count", "time_on_pitch_s", "total_distance_m"])
+        XCTAssertEqual(try statsKeys(MatchStats(report: report)), ["sprint_count", "time_on_pitch_s", "total_distance_m"],
+                       "no position, no mean_x or mean_y")
+    }
+
+    private func statsKeys(_ stats: MatchStats) throws -> [String] {
+        let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), events: [],
+                                   fieldUUID: nil, teamCode: nil, stats: stats)
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: try MatchTrackerJSON.encoder().encode(payload)) as? [String: Any])
+        return try XCTUnwrap(json["stats"] as? [String: Any]).keys.sorted()
+    }
+
+    func testMatchStatsFromOlderResponsesStillDecodeAndTheExtrasAreNotSentBack() throws {
+        let old = Data("""
+        {"total_distance_m": 100, "avg_hr": 148.5, "workrate_score": 70, "effort_source": "hr", "run_count": 4,
+         "position_role": "forward", "position_side": "left", "reported_positions": [{"role": "forward"}],
+         "speed_zones": {"standing_s": 1}, "mean_x": 0.5, "mean_y": 0.25}
+        """.utf8)
+        let stats = try MatchTrackerJSON.decoder().decode(MatchStats.self, from: old)
+        XCTAssertEqual(stats.totalDistanceMeters, 100)
+        XCTAssertEqual(stats.meanX, 0.5)
+        let reencoded = try XCTUnwrap(try JSONSerialization.jsonObject(with: MatchTrackerJSON.encoder().encode(stats)) as? [String: Any])
+        XCTAssertEqual(reencoded.keys.sorted(), ["mean_x", "mean_y", "sprint_count", "time_on_pitch_s", "total_distance_m"])
     }
 
     func testMatchStatsOmitsNilOptionalFields() throws {
         let payload = MatchPayload(
             uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0),
-            coordinates: [], events: [], fieldUUID: nil, teamCode: nil,
+            events: [], fieldUUID: nil, teamCode: nil,
             stats: MatchStats(report: WorkrateReport())
         )
         let data = try MatchTrackerJSON.encoder().encode(payload)
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNil(json["player_name"], "nil player_name must be omitted")
         let stats = try XCTUnwrap(json["stats"] as? [String: Any])
-        XCTAssertNil(stats["avg_hr"], "nil avg_hr must be omitted")
-        XCTAssertNil(stats["position_role"])
-        XCTAssertNil(stats["position_side"])
-        // speed_zones is always present (zeros when empty).
-        XCTAssertNotNil(stats["speed_zones"])
+        XCTAssertNil(stats["mean_x"])
+        XCTAssertNil(stats["mean_y"])
     }
 
     func testSpeedThresholdsDriveRunAndWorkrateConfig() {

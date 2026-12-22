@@ -179,11 +179,8 @@ public struct TeamInvite: Hashable, Identifiable, Sendable {
     public init?(link: URL) {
         guard link.scheme?.lowercased() == Self.scheme, let host = link.host(), Self.isCode(host) else { return nil }
         let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        // Anyone can write a link, so what it calls things is kept short and on one line.
         func text(_ key: String) -> String? {
-            guard let value = items.first(where: { $0.name == key })?.value else { return nil }
-            let line = value.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-            return line.isEmpty ? nil : String(line.prefix(60))
+            items.first(where: { $0.name == key })?.value.flatMap(Self.plainLine)
         }
         self.init(code: host.uppercased(), name: text("team"), captain: text("captain"), kit: text("kit").flatMap(KitColors.init)?.id)
     }
@@ -196,7 +193,7 @@ public struct TeamInvite: Hashable, Identifiable, Sendable {
             self = invite
         } else if let range = trimmed.range(of: #"(?<=code:)\s*[A-Za-z0-9][A-Za-z0-9-]{2,23}"#, options: [.regularExpression, .caseInsensitive]) {
             let sentName = trimmed.range(of: #"(?<=^Join ).+?(?= on MatchTracker)"#, options: .regularExpression)
-                .map { String(trimmed[$0]) }
+                .flatMap { Self.plainLine(String(trimmed[$0])) }
             self.init(code: trimmed[range].trimmingCharacters(in: .whitespaces).uppercased(),
                       name: sentName == "my team" ? nil : sentName)
         } else if Self.isCode(trimmed) {
@@ -204,6 +201,18 @@ public struct TeamInvite: Hashable, Identifiable, Sendable {
         } else {
             return nil
         }
+    }
+
+    /// Anyone can write a link or a message, so what it calls things is kept short, on one line and
+    /// free of control and direction-changing characters. Nil when nothing is left.
+    private static func plainLine(_ text: String) -> String? {
+        let spaced = CharacterSet.controlCharacters.union(.newlines)
+        var visible = ""
+        for scalar in text.unicodeScalars where scalar.properties.generalCategory != .format {
+            visible.unicodeScalars.append(spaced.contains(scalar) ? " " : scalar)
+        }
+        let line = visible.trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? nil : String(line.prefix(60))
     }
 
     private static func isCode(_ text: String) -> Bool {

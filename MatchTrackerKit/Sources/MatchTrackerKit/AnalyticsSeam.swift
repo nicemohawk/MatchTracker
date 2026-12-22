@@ -99,6 +99,7 @@ public struct NoAnalytics: Analytics {
 public enum AnalyticsCenter {
     private static let lock = NSLock()
     private nonisolated(unsafe) static var current: any Analytics = NoAnalytics()
+    private nonisolated(unsafe) static var isStopped = false
 
     public static var shared: any Analytics {
         get {
@@ -108,9 +109,34 @@ public enum AnalyticsCenter {
         }
         set {
             lock.lock()
-            current = newValue
+            // Once stopped, nothing but "nothing" is accepted until the app starts again.
+            if !isStopped || newValue is NoAnalytics { current = newValue }
             lock.unlock()
         }
+    }
+
+    /// Analytics is off until the next launch: what is listening is dropped, and nothing set up later
+    /// in this run is accepted. For the moment the player asks to delete their server data.
+    public static func stopUntilNextLaunch() {
+        lock.lock()
+        isStopped = true
+        current = NoAnalytics()
+        lock.unlock()
+    }
+
+    /// Whether `stopUntilNextLaunch` has been called in this run. Nothing new (an id, say) is made then.
+    public static var isStoppedUntilNextLaunch: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isStopped
+    }
+
+    /// Lets tests start again.
+    static func resumeForTests() {
+        lock.lock()
+        isStopped = false
+        current = NoAnalytics()
+        lock.unlock()
     }
 
     /// Whether anything is listening: false until analytics is set up, and for good for someone under 13
@@ -146,7 +172,7 @@ public enum AcquisitionSource: String, CaseIterable, Sendable {
     case teammateInvite, sharedPicture, appStoreSearch, other
 }
 
-/// How one recorded match went, in coarse terms: no places, no times of day, no identifiers.
+/// How one recorded match went, in coarse terms: no places and no identifiers of its own (the SDK adds the time and day an event is sent).
 /// The watch fills it in and the phone sends it once the match arrives.
 public struct MatchReliability: Codable, Equatable, Sendable {
     public var durationMinutes: Int
