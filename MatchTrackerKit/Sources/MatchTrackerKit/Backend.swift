@@ -383,7 +383,7 @@ public struct APIClient: Sendable {
     /// Let someone in, or turn them away (`POST /teams/{code}/requests/{memberID}`), captain only.
     /// A declined device can't ask again for a week.
     public func decide(joinRequest memberID: String, teamCode: String, accept: Bool) async throws {
-        _ = try await sendJSON(method: "POST", path: "/teams/\(teamCode)/requests/\(memberID)", body: DecisionPost(accept: accept))
+        _ = try await sendJSON(method: "POST", path: "/teams/\(teamCode)/requests/\(try Self.pathSegment(memberID))", body: DecisionPost(accept: accept))
     }
 
     /// Whether new players need the captain's say-so (`PUT /teams/{code}/join-policy`), captain only.
@@ -460,14 +460,15 @@ public struct APIClient: Sendable {
     /// (`PUT /devices/{id}/entitlements/{originalTransactionID}/team`), or move it there.
     /// Refusals arrive as `APIError.rejected` with a `TeamAttachProblem` reason.
     public func attachTeamSubscription(originalTransactionID: String, teamCode: String) async throws -> ServerEntitlements {
-        let (data, _) = try await sendJSON(method: "PUT", path: "/devices/\(deviceID.uuidString)/entitlements/\(originalTransactionID)/team",
+        let transaction = try Self.pathSegment(originalTransactionID)
+        let (data, _) = try await sendJSON(method: "PUT", path: "/devices/\(deviceID.uuidString)/entitlements/\(transaction)/team",
                                            body: TeamPost(teamCode: teamCode))
         return try Self.jsonDecoder().decode(ServerEntitlements.self, from: data)
     }
 
     /// Take a Team subscription off its team (`DELETE /devices/{id}/entitlements/{originalTransactionID}/team`).
     public func detachTeamSubscription(originalTransactionID: String) async throws {
-        try await delete(path: "/devices/\(deviceID.uuidString)/entitlements/\(originalTransactionID)/team", keepsReason: true)
+        try await delete(path: "/devices/\(deviceID.uuidString)/entitlements/\(try Self.pathSegment(originalTransactionID))/team", keepsReason: true)
     }
 
     /// Team chat for a match (`GET /matches/{uuid}/comments`), oldest-first.
