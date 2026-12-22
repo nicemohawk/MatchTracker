@@ -291,20 +291,31 @@ public struct APIClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://match-tracks.service.nicemohawk.com")!
 
     private let baseURL: URL
-    private let apiKey: String
+    /// The shared key, sent as `Authorization` only while a device has no secret of its own yet.
+    /// See `BackendCredentials`.
+    private let apiKey: String?
     private let deviceID: UUID
+    /// The per-device secret, sent as `X-Device-Secret` once the device has registered.
+    private let deviceSecret: String?
     private let session: URLSession
 
-    public init(baseURL: URL, apiKey: String, deviceID: UUID) {
-        self.init(baseURL: baseURL, apiKey: apiKey, deviceID: deviceID, session: URLSession(configuration: .default))
+    public init(baseURL: URL, apiKey: String? = nil, deviceID: UUID, deviceSecret: String? = nil) {
+        self.init(baseURL: baseURL, apiKey: apiKey, deviceID: deviceID, deviceSecret: deviceSecret,
+                  session: Self.makeSession())
+    }
+
+    /// A session that never carries credentials to another host: see `CredentialRedirectGuard`.
+    static func makeSession() -> URLSession {
+        URLSession(configuration: .default, delegate: CredentialRedirectGuard(), delegateQueue: nil)
     }
 
     /// Testability seam: inject a `URLSession` (e.g. one backed by a `URLProtocol` stub). Not part
     /// of the public API surface.
-    init(baseURL: URL, apiKey: String, deviceID: UUID, session: URLSession) {
+    init(baseURL: URL, apiKey: String? = nil, deviceID: UUID, deviceSecret: String? = nil, session: URLSession) {
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.deviceID = deviceID
+        self.deviceSecret = deviceSecret
         self.session = session
     }
 
@@ -334,8 +345,54 @@ public struct APIClient: Sendable {
 
     /// Put this device on a team (`POST /devices/{id}/teams`, V2 §6): what lets it read the team
     /// and upload to it. Idempotent.
+    /// Throws `APIError.teamNotFound` when the server has no team with that code.
     public func joinTeam(code: String) async throws {
-        try await postJSON(path: "/devices/\(deviceID.uuidString)/teams", body: TeamPost(teamCode: code))
+        try await postJSON(path: "/devices/\(deviceID.uuidString)/teams", body: TeamPost(teamCode: code),
+                           mapsTeamNotFound: true)
+    }
+
+    /// Start a team (`POST /teams`). The server picks the code. `idempotencyKey` is made once per
+    /// attempt and sent again on every retry of it, so a lost response never leaves two teams.
+    public func createTeam(name: String, idempotencyKey: UUID) async throws -> TeamCreated {
+        var request = URLRequest(url: makeURL("/teams"))
+        request.httpMethod = "POST"
+        try applyHeaders(to: &request)
+        request.setValue(idempotencyKey.uuidString, forHTTPHeaderField: "Idempotency-Key")
+        request.httpBody = try Self.jsonEncoder().encode(TeamCreatePost(name: name, requiresConsent: false))
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response, data: data)
+        return try Self.jsonDecoder().decode(TeamCreatedEnvelope.self, from: data).team
+    }
+
+    // MARK: - Device registration (see DeviceRegistrar)
+
+    /// One-time challenge to put in an App Attest request (`GET /devices/challenge`).
+    public func deviceChallenge() async throws -> String {
+        let data = try await registrationRequest(method: "GET", path: "/devices/challenge", body: nil)
+        return try Self.jsonDecoder().decode(DeviceChallengeResponse.self, from: data).challenge
+    }
+
+    /// Ask for this device's secret, once (`POST /devices/{id}/secret`). `proof` is nil only for
+    /// DEBUG builds on hardware that can't attest, against a server that allows it.
+    public func issueDeviceSecret(proof: DeviceAttestationProof?) async throws -> String {
+        let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret",
+                                                 body: try proof.map { try Self.jsonEncoder().encode($0) } ?? Data("{}".utf8))
+        return try Self.jsonDecoder().decode(DeviceSecretResponse.self, from: data).secret
+    }
+
+    /// Swap the secret for a new one, proving ownership with the current secret
+    /// (`POST /devices/{id}/secret/rotate`).
+    public func rotateDeviceSecret() async throws -> String {
+        let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret/rotate", body: nil)
+        return try Self.jsonDecoder().decode(DeviceSecretResponse.self, from: data).secret
+    }
+
+    /// Swap the secret for a new one when the old one was lost, proving ownership with a fresh
+    /// attestation.
+    public func rotateDeviceSecret(proof: DeviceAttestationProof) async throws -> String {
+        let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret/rotate",
+                                                 body: try Self.jsonEncoder().encode(proof))
+        return try Self.jsonDecoder().decode(DeviceSecretResponse.self, from: data).secret
     }
 
     /// Take this device off a team (`DELETE /devices/{id}/teams/{code}`, V2 §6).
@@ -436,6 +493,18 @@ public struct APIClient: Sendable {
     }
     private struct ReceiptPost: Encodable { var jws: String }
 
+    private struct TeamCreatePost: Encodable {
+        var name: String
+        var requiresConsent: Bool
+        enum CodingKeys: String, CodingKey {
+            case name
+            case requiresConsent = "requires_consent"
+        }
+    }
+    private struct TeamCreatedEnvelope: Decodable { var team: TeamCreated }
+    private struct DeviceChallengeResponse: Decodable { var challenge: String }
+    private struct DeviceSecretResponse: Decodable { var secret: String }
+
     private struct FieldsEnvelope: Encodable { var fields: [FieldWire] }
     private struct SessionsEnvelope: Encodable { var sessions: [MatchPayload] }
     private struct CommentsEnvelope: Decodable { var comments: [MatchComment] }
@@ -506,23 +575,49 @@ public struct APIClient: Sendable {
         }
     }
 
-    private func applyHeaders(to request: inout URLRequest) {
-        request.setValue("APIKey \(apiKey)", forHTTPHeaderField: "Authorization")
+    /// The device secret and the shared key only ever travel over HTTPS. DEBUG builds may also talk
+    /// to a server on this machine.
+    static func requireSecureTransport(_ url: URL) throws {
+        let scheme = url.scheme?.lowercased()
+        if scheme == "https" { return }
+        #if DEBUG
+        if scheme == "http", let host = url.host?.lowercased(), host == "localhost" || host == "127.0.0.1" { return }
+        #endif
+        throw APIError.insecureTransport
+    }
+
+    private func applyHeaders(to request: inout URLRequest) throws {
+        try Self.requireSecureTransport(baseURL)
+        if let apiKey { request.setValue("APIKey \(apiKey)", forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        // Team reads are for members, and the key is everyone's (V2 §6).
+        // Team reads are for members: the device is who it says it is by its secret.
         request.setValue(deviceID.uuidString, forHTTPHeaderField: "X-Device-ID")
+        if let deviceSecret { request.setValue(deviceSecret, forHTTPHeaderField: "X-Device-Secret") }
+    }
+
+    /// The registration routes report why in a `reason`, and the registrar acts on it.
+    private func registrationRequest(method: String, path: String, body: Data?) async throws -> Data {
+        var request = URLRequest(url: makeURL(path))
+        request.httpMethod = method
+        try applyHeaders(to: &request)
+        request.httpBody = body
+        let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw APIError.rejected(status: http.statusCode, reason: Self.reason(in: data))
+        }
+        return data
     }
 
     private func send<Body: Encodable>(path: String, body: Body) async throws {
         let url = baseURL.appendingPathComponent(path)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         request.httpBody = try encoder.encode(body)
-        let (_, response) = try await session.data(for: request)
-        try Self.validate(response)
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response, data: data)
     }
 
     /// Builds a request URL, preserving any query string in `path` (which `appendingPathComponent`
@@ -534,27 +629,27 @@ public struct APIClient: Sendable {
     private func get(path: String) async throws -> Data {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = "GET"
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response)
+        try Self.validate(response, data: data)
         return data
     }
 
     private func delete(path: String) async throws {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = "DELETE"
-        applyHeaders(to: &request)
-        let (_, response) = try await session.data(for: request)
-        try Self.validate(response)
+        try applyHeaders(to: &request)
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response, data: data)
     }
 
-    private func postJSON<Body: Encodable>(path: String, body: Body) async throws {
+    private func postJSON<Body: Encodable>(path: String, body: Body, mapsTeamNotFound: Bool = false) async throws {
         var request = URLRequest(url: makeURL(path))
         request.httpMethod = "POST"
-        applyHeaders(to: &request)
+        try applyHeaders(to: &request)
         request.httpBody = try Self.jsonEncoder().encode(body)
-        let (_, response) = try await session.data(for: request)
-        try Self.validate(response)
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response, data: data, mapsTeamNotFound: mapsTeamNotFound)
     }
 
     private static func jsonEncoder() -> JSONEncoder {
@@ -596,14 +691,98 @@ public struct APIClient: Sendable {
         return formatter
     }()
 
-    private static func validate(_ response: URLResponse) throws {
+    private static func validate(_ response: URLResponse, data: Data = Data(), mapsTeamNotFound: Bool = false) throws {
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
+            let reason = Self.reason(in: data)
+            if http.statusCode == 401 || http.statusCode == 403,
+               let problem = reason.flatMap(DeviceSecretProblem.init(rawValue:)) {
+                throw APIError.deviceSecret(problem)
+            }
+            if mapsTeamNotFound, http.statusCode == 404, reason == "team_not_found" {
+                throw APIError.teamNotFound
+            }
             throw APIError.httpStatus(http.statusCode)
         }
+    }
+
+    /// The server's short machine-readable `reason` for a refusal, if it gave one.
+    private static func reason(in data: Data) -> String? {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reason"] as? String
     }
 }
 
 public enum APIError: Error, Sendable {
     case httpStatus(Int)
+    /// Joining a code the server has no team for.
+    case teamNotFound
+    /// The server doesn't accept this device's secret (or there isn't one).
+    case deviceSecret(DeviceSecretProblem)
+    /// Only from the device registration routes, which act on the reason.
+    case rejected(status: Int, reason: String?)
+    /// The base URL isn't HTTPS, so nothing was sent: credentials never go out in the clear.
+    case insecureTransport
+}
+
+/// Keeps `X-Device-Secret` (and the shared key) from following a redirect to somewhere else:
+/// `URLSession` keeps custom headers across hosts, so a redirect is only followed when it stays on
+/// the same scheme, host and port. Anything else is refused and the redirect response comes back
+/// as an ordinary error.
+final class CredentialRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static func allowedRedirect(_ proposed: URLRequest, from original: URL?) -> URLRequest? {
+        guard let target = proposed.url, let origin = original,
+              target.scheme?.lowercased() == origin.scheme?.lowercased(),
+              target.host?.lowercased() == origin.host?.lowercased(),
+              target.port == origin.port else { return nil }
+        return proposed
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.allowedRedirect(request, from: task.originalRequest?.url))
+    }
+}
+
+/// Why the server turned a device's secret away.
+public enum DeviceSecretProblem: String, Sendable {
+    case required = "device_auth_required"
+    case invalid = "device_secret_invalid"
+    case revoked = "device_secret_revoked"
+}
+
+/// A team the server just made: its code is the server's, not ours.
+public struct TeamCreated: Decodable, Equatable, Sendable {
+    public let code: String
+    public let name: String?
+
+    public init(code: String, name: String?) {
+        self.code = code
+        self.name = name
+    }
+}
+
+/// What App Attest proved about this install, in the wire shape of the issue and rotate routes.
+public struct DeviceAttestationProof: Encodable, Equatable, Sendable {
+    public let keyID: String
+    public let attestation: Data
+    public let challenge: String
+
+    public init(keyID: String, attestation: Data, challenge: String) {
+        self.keyID = keyID
+        self.attestation = attestation
+        self.challenge = challenge
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case keyID = "key_id"
+        case attestation
+        case challenge
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(keyID, forKey: .keyID)
+        try container.encode(attestation.base64EncodedString(), forKey: .attestation)
+        try container.encode(challenge, forKey: .challenge)
+    }
 }

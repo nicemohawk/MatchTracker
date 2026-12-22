@@ -116,7 +116,7 @@ public struct PendingUpload: Codable, Identifiable, Sendable {
 /// Thread-safe: the in-memory `pending` snapshot is guarded by an `NSLock`.
 public final class UploadQueue {
     private let directory: URL
-    private let client: APIClient
+    private let client: APIPerforming
     private let breaker: CircuitBreaker
     private let lock = NSLock()
     private var storage: [PendingUpload] = []
@@ -126,7 +126,7 @@ public final class UploadQueue {
 
     /// - Parameter breaker: the transport circuit breaker to consult before dispatching. Pass a
     ///   shared instance so other paths on the same host (e.g. the live relay) trip together.
-    public init(directory: URL, client: APIClient, breaker: CircuitBreaker = CircuitBreaker()) {
+    public init(directory: URL, client: APIPerforming, breaker: CircuitBreaker = CircuitBreaker()) {
         self.directory = directory.appendingPathComponent("uploads", isDirectory: true)
         self.client = client
         self.breaker = breaker
@@ -189,10 +189,10 @@ public final class UploadQueue {
                 switch item.kind {
                 case .match:
                     let payload = try Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON)
-                    try await client.post(matches: [payload])
+                    try await client.perform { try await $0.post(matches: [payload]) }
                 case .fields:
                     let fields = try Self.payloadDecoder.decode([FieldModel].self, from: item.payloadJSON)
-                    try await client.post(fields: fields)
+                    try await client.perform { try await $0.post(fields: fields) }
                 }
                 breaker.recordSuccess()
                 remove(id: item.id)
