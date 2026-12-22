@@ -309,7 +309,7 @@ final class MatchFormatTests: XCTestCase {
     // MARK: - Wire keys
 
     func testMatchPayloadEncodesFormatAsSnakeCasedWireValue() throws {
-        let stats = MatchStats(workrateScore: 70, effortSource: "gps+hr")
+        let stats = MatchStats(totalDistanceMeters: 70)
         let payload = MatchPayload(uuid: UUID(), recordedAt: start, coordinates: [],
                                    events: [], fieldUUID: nil, teamCode: nil,
                                    format: MatchFormat.smallSided.wireValue, stats: stats)
@@ -317,7 +317,6 @@ final class MatchFormatTests: XCTestCase {
         encoder.dateEncodingStrategy = .iso8601
         let json = String(data: try encoder.encode(payload), encoding: .utf8)!
         XCTAssertTrue(json.contains("\"format\":\"small_sided\""), json)
-        XCTAssertTrue(json.contains("\"effort_source\":\"gps+hr\""), json)
     }
 
     func testMatchPayloadOmitsFormatWhenNil() throws {
@@ -327,6 +326,5 @@ final class MatchFormatTests: XCTestCase {
         encoder.dateEncodingStrategy = .iso8601
         let json = String(data: try encoder.encode(payload), encoding: .utf8)!
         XCTAssertFalse(json.contains("\"format\""), json)
-        XCTAssertFalse(json.contains("effort_source"), json)
     }
 }

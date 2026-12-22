@@ -48,7 +48,9 @@ jobs:
         with:
           args: -color
       - name: Repository checks
-        run: python3 scripts/ci-checks.py
+        run: |
+          python3 scripts/ci-checks.py --self-test
+          python3 scripts/ci-checks.py
       - name: What changed
         id: changes
         env:

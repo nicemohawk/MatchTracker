@@ -6,63 +6,40 @@ import FoundationNetworking
 
 // MARK: - Backend
 
-/// Summary statistics uploaded alongside a match. Encodes the exact `stats` blob shape the
-/// backend expects (see docs/BACKEND_UPGRADE_PROMPT.md): snake_case keys, a nested `speed_zones`
-/// object, and optional position fields. Heart rate is never sent.
+/// Summary statistics uploaded alongside a match: exactly five values, and nothing else.
+///
+/// - `total_distance_m`: HealthKit's workout distance when there is one, otherwise from GPS. The one
+///   value that comes from Apple Health.
+/// - `time_on_pitch_s`, `sprint_count`
+/// - `mean_x`, `mean_y`: the average position on the pitch, 0–1 along its long and short sides. Not a
+///   map position; the backend's formation view places each player with it. Absent without a position.
+///
+/// Heart rate, the effort score and what it was made from, run counts, speed zones and the playing
+/// position are not sent. Responses from older servers that carry any of them still decode.
 public struct MatchStats: Codable, Sendable {
     public var totalDistanceMeters: Double
     public var timeOnPitch: TimeInterval
     public var sprintCount: Int
-    public var runCount: Int
-    public var workrateScore: Double
-    public var speedZones: SpeedZones
-    /// Decoded from older responses only: it is never encoded, so no upload carries heart rate.
-    public var averageHeartRate: Double?
-    public var positionRole: PositionRole?
-    public var positionSide: PositionSide?
-    /// Normalized field-space mean point (0–1 along long/short axes), sent so the backend formation
-    /// clustering (V2 §3) can place each player without the raw track.
     public var meanX: Double?
     public var meanY: Double?
-    /// Which signals fed `workrateScore` (`"gps+hr"` / `"gps"` / `"hr"`); wire `effort_source`.
-    public var effortSource: String?
-    /// Positions the wearer hand-reported for this match (wire `reported_positions`), omitted when
-    /// nil. Ground truth the player supplied, distinct from the inferred `position_role`/`side`.
-    public var reportedPositions: [ReportedPosition]?
 
-    public init(totalDistanceMeters: Double = 0, timeOnPitch: TimeInterval = 0, sprintCount: Int = 0, runCount: Int = 0, workrateScore: Double = 0, speedZones: SpeedZones = SpeedZones(), averageHeartRate: Double? = nil, positionRole: PositionRole? = nil, positionSide: PositionSide? = nil, meanX: Double? = nil, meanY: Double? = nil, effortSource: String? = nil, reportedPositions: [ReportedPosition]? = nil) {
+    public init(totalDistanceMeters: Double = 0, timeOnPitch: TimeInterval = 0, sprintCount: Int = 0, meanX: Double? = nil, meanY: Double? = nil) {
         self.totalDistanceMeters = totalDistanceMeters
         self.timeOnPitch = timeOnPitch
         self.sprintCount = sprintCount
-        self.runCount = runCount
-        self.workrateScore = workrateScore
-        self.speedZones = speedZones
-        self.averageHeartRate = averageHeartRate
-        self.positionRole = positionRole
-        self.positionSide = positionSide
         self.meanX = meanX
         self.meanY = meanY
-        self.effortSource = effortSource
-        self.reportedPositions = reportedPositions
     }
 
     /// Derive the upload stats from the Kit's analytics outputs. This is the single place the
-    /// wire summary is assembled from a `WorkrateReport` (+ optional `PositionEstimate`). The
-    /// wearer's hand-`reportedPositions` (from the `MatchRecord`, not analytics) pass through here.
-    public init(report: WorkrateReport, position: PositionEstimate? = nil, reportedPositions: [ReportedPosition]? = nil) {
+    /// wire summary is assembled from a `WorkrateReport` (+ optional `PositionEstimate`).
+    public init(report: WorkrateReport, position: PositionEstimate? = nil) {
         self.init(
             totalDistanceMeters: report.totalDistanceMeters,
             timeOnPitch: report.timeOnPitch,
             sprintCount: report.sprintCount,
-            runCount: report.runCount,
-            workrateScore: report.workrateScore,
-            speedZones: report.speedZones,
-            positionRole: position?.role,
-            positionSide: position?.side,
             meanX: position.map { Double($0.meanPoint.x) },
-            meanY: position.map { Double($0.meanPoint.y) },
-            effortSource: report.effortSource,
-            reportedPositions: reportedPositions
+            meanY: position.map { Double($0.meanPoint.y) }
         )
     }
 
@@ -70,25 +47,8 @@ public struct MatchStats: Codable, Sendable {
         case totalDistanceMeters = "total_distance_m"
         case timeOnPitch = "time_on_pitch_s"
         case sprintCount = "sprint_count"
-        case runCount = "run_count"
-        case workrateScore = "workrate_score"
-        case speedZones = "speed_zones"
-        case averageHeartRate = "avg_hr"
-        case positionRole = "position_role"
-        case positionSide = "position_side"
         case meanX = "mean_x"
         case meanY = "mean_y"
-        case effortSource = "effort_source"
-        case reportedPositions = "reported_positions"
-    }
-
-    /// Wire shape of `speed_zones`: seconds per zone with `_s`-suffixed keys.
-    private enum SpeedZoneKeys: String, CodingKey {
-        case standing = "standing_s"
-        case walking = "walking_s"
-        case jogging = "jogging_s"
-        case running = "running_s"
-        case sprinting = "sprinting_s"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -96,21 +56,8 @@ public struct MatchStats: Codable, Sendable {
         try container.encode(totalDistanceMeters, forKey: .totalDistanceMeters)
         try container.encode(timeOnPitch, forKey: .timeOnPitch)
         try container.encode(sprintCount, forKey: .sprintCount)
-        try container.encode(runCount, forKey: .runCount)
-        try container.encode(workrateScore, forKey: .workrateScore)
-        try container.encodeIfPresent(positionRole, forKey: .positionRole)
-        try container.encodeIfPresent(positionSide, forKey: .positionSide)
         try container.encodeIfPresent(meanX, forKey: .meanX)
         try container.encodeIfPresent(meanY, forKey: .meanY)
-        try container.encodeIfPresent(effortSource, forKey: .effortSource)
-        try container.encodeIfPresent(reportedPositions, forKey: .reportedPositions)
-
-        var zones = container.nestedContainer(keyedBy: SpeedZoneKeys.self, forKey: .speedZones)
-        try zones.encode(speedZones.standing, forKey: .standing)
-        try zones.encode(speedZones.walking, forKey: .walking)
-        try zones.encode(speedZones.jogging, forKey: .jogging)
-        try zones.encode(speedZones.running, forKey: .running)
-        try zones.encode(speedZones.sprinting, forKey: .sprinting)
     }
 
     public init(from decoder: Decoder) throws {
@@ -118,27 +65,8 @@ public struct MatchStats: Codable, Sendable {
         totalDistanceMeters = try container.decodeIfPresent(Double.self, forKey: .totalDistanceMeters) ?? 0
         timeOnPitch = try container.decodeIfPresent(TimeInterval.self, forKey: .timeOnPitch) ?? 0
         sprintCount = try container.decodeIfPresent(Int.self, forKey: .sprintCount) ?? 0
-        runCount = try container.decodeIfPresent(Int.self, forKey: .runCount) ?? 0
-        workrateScore = try container.decodeIfPresent(Double.self, forKey: .workrateScore) ?? 0
-        averageHeartRate = try container.decodeIfPresent(Double.self, forKey: .averageHeartRate)
-        positionRole = try container.decodeIfPresent(PositionRole.self, forKey: .positionRole)
-        positionSide = try container.decodeIfPresent(PositionSide.self, forKey: .positionSide)
         meanX = try container.decodeIfPresent(Double.self, forKey: .meanX)
         meanY = try container.decodeIfPresent(Double.self, forKey: .meanY)
-        effortSource = try container.decodeIfPresent(String.self, forKey: .effortSource)
-        reportedPositions = try container.decodeIfPresent([ReportedPosition].self, forKey: .reportedPositions)
-
-        if let zones = try? container.nestedContainer(keyedBy: SpeedZoneKeys.self, forKey: .speedZones) {
-            speedZones = SpeedZones(
-                standing: try zones.decodeIfPresent(TimeInterval.self, forKey: .standing) ?? 0,
-                walking: try zones.decodeIfPresent(TimeInterval.self, forKey: .walking) ?? 0,
-                jogging: try zones.decodeIfPresent(TimeInterval.self, forKey: .jogging) ?? 0,
-                running: try zones.decodeIfPresent(TimeInterval.self, forKey: .running) ?? 0,
-                sprinting: try zones.decodeIfPresent(TimeInterval.self, forKey: .sprinting) ?? 0
-            )
-        } else {
-            speedZones = SpeedZones()
-        }
     }
 }
 
@@ -227,7 +155,6 @@ public struct TeamStats: Codable, Sendable {
         public var name: String
         public var matchesPlayed: Int
         public var totalDistanceMeters: Double
-        public var averageWorkrateScore: Double
         public var goals: Int
         public var assists: Int
         public var minutesPlayed: Double?
@@ -235,11 +162,10 @@ public struct TeamStats: Codable, Sendable {
         /// The opaque id blocking and reporting use. Nil from servers that don't send one.
         public var memberID: String?
 
-        public init(name: String, matchesPlayed: Int, totalDistanceMeters: Double, averageWorkrateScore: Double, goals: Int, assists: Int, minutesPlayed: Double? = nil, sprints: Int? = nil, memberID: String? = nil) {
+        public init(name: String, matchesPlayed: Int, totalDistanceMeters: Double, goals: Int, assists: Int, minutesPlayed: Double? = nil, sprints: Int? = nil, memberID: String? = nil) {
             self.name = name
             self.matchesPlayed = matchesPlayed
             self.totalDistanceMeters = totalDistanceMeters
-            self.averageWorkrateScore = averageWorkrateScore
             self.goals = goals
             self.assists = assists
             self.minutesPlayed = minutesPlayed
@@ -251,7 +177,6 @@ public struct TeamStats: Codable, Sendable {
             case name = "player_name"
             case matchesPlayed = "matches_played"
             case totalDistanceMeters = "total_distance_m"
-            case averageWorkrateScore = "avg_workrate_score"
             case goals
             case assists
             case minutesPlayed = "total_minutes"
@@ -265,7 +190,6 @@ public struct TeamStats: Codable, Sendable {
             name = try container.decodeIfPresent(String.self, forKey: .name) ?? "No name"
             matchesPlayed = try container.decode(Int.self, forKey: .matchesPlayed)
             totalDistanceMeters = try container.decode(Double.self, forKey: .totalDistanceMeters)
-            averageWorkrateScore = try container.decodeIfPresent(Double.self, forKey: .averageWorkrateScore) ?? 0
             goals = try container.decode(Int.self, forKey: .goals)
             assists = try container.decode(Int.self, forKey: .assists)
             minutesPlayed = try container.decodeIfPresent(Double.self, forKey: .minutesPlayed)

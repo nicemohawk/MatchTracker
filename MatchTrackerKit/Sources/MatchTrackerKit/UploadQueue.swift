@@ -557,9 +557,7 @@ public final class UploadQueue {
     }
 
     private func loadPersisted() {
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil
-        ) else { return }
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         var loaded: [PendingUpload] = []
         for file in files where file.pathExtension == "json" {
             if let data = try? Data(contentsOf: file),
@@ -568,8 +566,26 @@ public final class UploadQueue {
             }
         }
         loaded.sort { $0.nextAttempt < $1.nextAttempt }
+        stripRoutesSavedByEarlierBuilds(&loaded)
         lock.lock()
         storage = loaded
         lock.unlock()
+    }
+
+    /// Builds before the route was clipped to the pitch queued the whole route. Those uploads, once, are
+    /// rewritten without one (and without anything else the payload no longer carries), so nothing
+    /// that was waiting goes out with where the player went. Uploads queued since are clipped already.
+    private func stripRoutesSavedByEarlierBuilds(_ items: inout [PendingUpload]) {
+        let marker = directory.appendingPathComponent("routes-clipped")
+        guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+        for index in items.indices where items[index].kind == .match {
+            guard var payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: items[index].payloadJSON) else { continue }
+            payload.coordinates = []
+            guard let data = try? Self.payloadEncoder.encode(payload) else { continue }
+            items[index].payloadJSON = data
+            try? writeFile(items[index])
+        }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: marker.path, contents: nil)
     }
 }

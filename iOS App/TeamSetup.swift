@@ -369,21 +369,21 @@ struct TeamPrivacyView: View {
                 Section("Your team sees") {
                     Text("Your name, exactly as you typed it")
                     Text("Minutes, distance, sprints, goals and assists")
-                    Text("Where you usually play on the pitch")
+                    Text("Your average position on the pitch in each match, for the team's formation. It's a spot on the pitch, not a place on a map")
                     Text("Goals, cards, flags and notes you log")
                     Text("While you're playing: the clock, the score, your distance, and whether you're on the pitch")
                 }
                 Section {
-                    Text("Heart rate")
+                    Text("Heart rate or effort")
                     Text("Your route and heat map")
                     Text("Matches from before you joined, or after you leave")
                 } header: {
                     Text("Your team doesn't see")
                 } footer: {
-                    Text("A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team.")
+                    Text("Only the part of a shared match's route that is on the pitch goes to the Match Tracks server, and only when the pitch is a known field. The server uses it to map fields, and it isn't shown to your team. Heart rate and effort are never sent.")
                 }
                 Section {
-                    Text("Anyone with the team code can join and see all of this, so only send it to people you play with. For a child, initials or a nickname are enough.")
+                    Text("A team's captain decides who joins, and everyone on the team sees all of this. For a child, initials or a nickname are enough.")
                     Text("Leaving stops sharing. Delete My Server Data in Settings removes what you've already shared.")
                 }
             }

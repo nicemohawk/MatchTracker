@@ -357,9 +357,12 @@ final class UploadService: ObservableObject {
     private var discardedAllUploadsCount = 0
 
     private func buildPayload(summary: MatchSummary, detail: MatchDetailModel) -> MatchPayload {
-        // Only the part of the route on the pitch (and a margin around it) leaves the phone. A match
-        // with no pitch, or no route, uploads its stats with empty coordinates.
-        let coordinates = UploadTrackClipping.coordinates(of: detail.track, within: detail.analytics?.rectangle)
+        // Only the part of the route on the pitch (and a margin around it) leaves the phone, and only
+        // when the pitch is a known field. A match with no known pitch, or no route, uploads its
+        // stats with empty coordinates.
+        let coordinates = UploadTrackClipping.coordinates(of: detail.track, within: detail.analytics?.rectangle,
+                                                          fieldSource: detail.analytics?.fieldSource,
+                                                          sport: SportProfile.profile(for: summary.record?.sportID))
         let report = detail.analytics?.workrate ?? WorkrateReport()
         let position = detail.analytics?.position
         let playerName = settings.playerName.isEmpty ? nil : settings.playerName

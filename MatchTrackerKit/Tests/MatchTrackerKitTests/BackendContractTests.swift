@@ -46,8 +46,7 @@ final class BackendContractTests: XCTestCase {
         let start = Date().addingTimeInterval(-3600)
         var events = [MatchEvent(kind: .matchStart, date: start), MatchEvent(kind: .matchEnd, date: start.addingTimeInterval(1800))]
         if let event { events.append(event) }
-        let stats = MatchStats(totalDistanceMeters: 4200, timeOnPitch: 1800, sprintCount: 3, runCount: 9, workrateScore: 71,
-                               averageHeartRate: 150, meanX: 0.4, meanY: 0.5, effortSource: "gps+hr")
+        let stats = MatchStats(totalDistanceMeters: 4200, timeOnPitch: 1800, sprintCount: 3, meanX: 0.4, meanY: 0.5)
         return MatchPayload(uuid: UUID(), recordedAt: start, coordinates: [[51.5, -0.12], [51.5001, -0.1201]], events: events,
                             fieldUUID: nil, teamCode: teamCode, playerName: "Contract Tester", stats: stats)
     }

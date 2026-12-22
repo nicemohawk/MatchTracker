@@ -60,7 +60,7 @@ final class UploadQueueSafetyTests: XCTestCase {
 
     private func uploadFiles(in directory: URL) -> [URL] {
         let files = try? FileManager.default.contentsOfDirectory(at: directory.appendingPathComponent("uploads"), includingPropertiesForKeys: nil)
-        return files ?? []
+        return (files ?? []).filter { $0.pathExtension == "json" }
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {
@@ -309,6 +309,38 @@ final class UploadQueueSafetyTests: XCTestCase {
         let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
         await queue.suspend()
         queue.resume()
+    }
+
+    // MARK: Routes already queued
+
+    func testARouteQueuedByAnEarlierBuildIsStrippedOnceAndLaterOnesAreKept() throws {
+        let directory = try makeDirectory()
+        let uploads = directory.appendingPathComponent("uploads", isDirectory: true)
+        try FileManager.default.createDirectory(at: uploads, withIntermediateDirectories: true)
+        // As an earlier build wrote it: the whole route, heart rate and effort in the stats.
+        let id = UUID()
+        let old = """
+        {"track":{"coordinates":[[40.0,-83.0],[40.1,-83.1]]},"recorded_at":"2026-01-01T10:00:00Z","uuid":"\(id.uuidString)",
+         "events":[],"team_code":"ABC123","stats":{"total_distance_m":5,"time_on_pitch_s":6,"sprint_count":1,"run_count":2,
+         "workrate_score":70,"speed_zones":{"standing_s":1},"avg_hr":150,"effort_source":"hr","position_role":"forward"}}
+        """
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        let item = PendingUpload(id: id, kind: .match, payloadJSON: Data(old.utf8))
+        try encoder.encode(item).write(to: uploads.appendingPathComponent("\(id.uuidString).json"))
+
+        let queue = UploadQueue(directory: directory, client: stubbedClient())
+        let sent = try JSONSerialization.jsonObject(with: try XCTUnwrap(queue.pending.first).payloadJSON) as? [String: Any]
+        let track = sent?["track"] as? [String: Any]
+        XCTAssertEqual((track?["coordinates"] as? [Any])?.count, 0, "no route")
+        XCTAssertEqual((sent?["stats"] as? [String: Any])?.keys.sorted(), ["sprint_count", "time_on_pitch_s", "total_distance_m"])
+
+        // A route queued by this build was clipped to the pitch, and survives a relaunch.
+        let kept = payload()
+        try queue.enqueue(match: kept)
+        let relaunched = UploadQueue(directory: directory, client: stubbedClient())
+        let keptItem = try XCTUnwrap(relaunched.pending.first { $0.id == kept.uuid })
+        let keptTrack = (try JSONSerialization.jsonObject(with: keptItem.payloadJSON) as? [String: Any])?["track"] as? [String: Any]
+        XCTAssertEqual((keptTrack?["coordinates"] as? [Any])?.count, 1)
     }
 
     // MARK: Consent
