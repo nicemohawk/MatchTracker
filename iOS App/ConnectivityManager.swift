@@ -12,6 +12,8 @@ import WatchConnectivity
 final class ConnectivityManager: NSObject, ObservableObject {
     let fields: FieldsModel
     let settings: SettingsStore
+    /// Where what the watch sends is kept until it has become a saved record.
+    private let matchRecordInbox = MatchRecordInbox(directory: AppGroup.containerURL.appendingPathComponent("received-from-watch", isDirectory: true))
 
     /// Invoked (on the main actor) when a new match record arrives so the app can refresh + upload.
     var onMatchRecordReceived: ((MatchRecord) -> Void)?
@@ -85,7 +87,10 @@ final class ConnectivityManager: NSObject, ObservableObject {
 #if canImport(WatchConnectivity)
 extension ConnectivityManager: WCSessionDelegate {
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        if activationState == .activated { pushContext() }
+        guard activationState == .activated else { return }
+        pushContext()
+        // Records an earlier launch couldn't read or save yet, such as after an update.
+        finish(matchRecordOutcomes: matchRecordInbox.retryWaiting(recordURL: AppGroup.matchRecordURL(for:)))
     }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}
@@ -192,16 +197,26 @@ extension ConnectivityManager: WCSessionDelegate {
         AnalyticsCenter.shared.record(.matchFinished(reliability))
     }
 
+    /// What the watch sent is written down first, and the watch is told only once it is a saved
+    /// record. A record this build can't read, or can't save, stays in the inbox and unacknowledged,
+    /// so the watch keeps its copy.
     private func handleMatchRecord(data: Data?) {
-        guard let data else { return }
-        guard let received = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data) else { return }
-        let url = AppGroup.matchRecordURL(for: received.id)
-        let existing = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: url))
-        let record = existing.map(received.keepingEdits(from:)) ?? received
-        try? MatchTrackerJSON.encoder().encode(record).write(to: url, options: .atomic)
-        reportReliability(of: record)
-        Task { @MainActor in
-            onMatchRecordReceived?(record)
+        guard let data else {
+            MatchLog.error("watch record couldn't be read from the transfer; the watch keeps its copy", category: "connectivity")
+            return
+        }
+        finish(matchRecordOutcomes: [matchRecordInbox.receive(data, recordURL: AppGroup.matchRecordURL(for:))])
+    }
+
+    private func finish(matchRecordOutcomes: [MatchRecordInbox.Outcome]) {
+        for outcome in matchRecordOutcomes {
+            guard case .saved(let id, let acknowledgement) = outcome else { continue }
+            WCSession.default.transferUserInfo(acknowledgement.userInfo)
+            guard let record = MatchStore.decodeRecord(from: AppGroup.matchRecordURL(for: id)) else { continue }
+            reportReliability(of: record)
+            Task { @MainActor in
+                onMatchRecordReceived?(record)
+            }
         }
     }
 }

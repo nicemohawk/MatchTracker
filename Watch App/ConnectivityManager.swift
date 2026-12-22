@@ -44,10 +44,14 @@ final class ConnectivityManager: NSObject {
         static let journal = "journal"
         /// Key for the watch's own build report (userInfo, not a file transfer).
         static let watchVersion = "watchVersion"
-        /// Rides along with a match-record transfer so the queued copy on disk can be cleared
-        /// once the phone actually has it.
+        /// Rides along with a match-record transfer so the phone's acknowledgement can be matched
+        /// to the copy kept here.
         static let recordID = "recordID"
     }
+
+    /// What was sent and acknowledged for each finished record. A record leaves the watch only when
+    /// the phone has acknowledged the very bytes held here.
+    private let handoffLedger = HandoffLedger(file: AppGroupStorage.containerURL.appendingPathComponent("handoff-ledger.json"))
 
     /// Ship the watch's lifecycle journal to the phone (called after each match ends) so a
     /// phone-side diagnostic export can reconstruct what happened on the watch.
@@ -100,16 +104,17 @@ final class ConnectivityManager: NSObject {
             guard let url = self.writeTemporaryJSON(matchRecord, prefix: "match") else { return }
             WCSession.default.transferFile(url, metadata: [TransferType.key: TransferType.matchRecord,
                                                            TransferType.recordID: matchRecord.id.uuidString])
+            self.handoffLedger.recordSend(of: matchRecord.id)
         }
     }
 
-    /// Re-send finished records the phone never acknowledged.
+    /// Send finished records the phone hasn't acknowledged, and delete those it has.
     ///
-    /// A record used to leave the watch only from the summary screen, so a match whose ending
-    /// didn't finish cleanly kept its record — events, format, field and the redundant track —
-    /// stranded on the watch forever, even though the HealthKit workout saved fine. Records are
-    /// deleted from the app group only once their transfer lands, so whatever is still sitting
-    /// in that directory is by definition unsent.
+    /// A record stays in the app group until the phone says it has saved these exact bytes, so
+    /// whatever is still sitting in that directory is by definition not safely handed over. Each
+    /// transfer is a copy: WCSession deletes nothing of ours, and the record is never the file in
+    /// flight. A phone that never acknowledges (an older build) gets a few tries, and the record
+    /// stays here.
     func resendPendingMatchRecords(limit: Int = 10) {
         guard WCSession.default.activationState == .activated else { return }
         DispatchQueue.global(qos: .utility).async {
@@ -122,17 +127,25 @@ final class ConnectivityManager: NSObject {
             // renamed the first, and come back as a duplicate match.
             let queued = Set(WCSession.default.outstandingFileTransfers
                 .compactMap { $0.file.metadata?[TransferType.recordID] as? String })
-            let pending = urls.filter { $0.pathExtension == "json" }
-                .filter { !queued.contains($0.deletingPathExtension().lastPathComponent) }
-                .sorted { self.modified($0) > self.modified($1) }
-                .prefix(limit)
-            guard !pending.isEmpty else { return }
-
-            MatchLog.info("resending \(pending.count) unsent match record(s)", category: "connectivity")
-            for url in pending {
+            var sent = 0
+            for url in urls.filter({ $0.pathExtension == "json" }).sorted(by: { self.modified($0) > self.modified($1) }) {
                 let id = url.deletingPathExtension().lastPathComponent
-                WCSession.default.transferFile(url, metadata: [TransferType.key: TransferType.matchRecord,
-                                                               TransferType.recordID: id])
+                guard let recordID = UUID(uuidString: id), !queued.contains(id),
+                      let data = try? Data(contentsOf: url) else { continue }
+                switch self.handoffLedger.decision(for: recordID, currentDigest: MatchHandoff.digest(of: data)) {
+                case .delete:
+                    try? manager.removeItem(at: url)
+                    self.handoffLedger.forget(recordID)
+                case .send where sent < limit:
+                    guard let copy = self.writeTemporaryCopy(of: data, prefix: "match") else { continue }
+                    if sent == 0 { MatchLog.info("resending unacknowledged match record(s)", category: "connectivity") }
+                    WCSession.default.transferFile(copy, metadata: [TransferType.key: TransferType.matchRecord,
+                                                                    TransferType.recordID: id])
+                    self.handoffLedger.recordSend(of: recordID)
+                    sent += 1
+                default:
+                    break
+                }
             }
         }
     }
@@ -143,6 +156,10 @@ final class ConnectivityManager: NSObject {
 
     private func writeTemporaryJSON<T: Encodable>(_ value: T, prefix: String) -> URL? {
         guard let data = try? MatchTrackerJSON.encoder().encode(value) else { return nil }
+        return writeTemporaryCopy(of: data, prefix: prefix)
+    }
+
+    private func writeTemporaryCopy(of data: Data, prefix: String) -> URL? {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(prefix)-\(UUID().uuidString).json")
         do {
@@ -227,19 +244,19 @@ extension ConnectivityManager: WCSessionDelegate {
         apply(context: applicationContext)
     }
 
-    /// Clean up the temporary JSON file backing a completed transfer. On success the file has
-    /// been delivered and can be removed; on failure it is left in place so WCSession can retry.
+    /// Clean up the temporary copy that backed a finished transfer. Only ever that copy: the record
+    /// itself stays until the phone acknowledges it (see `session(_:didReceiveUserInfo:)`).
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        guard error == nil else { return }
-        // The copy in the app group is the retry source for a record the phone hasn't got yet, so
-        // it goes only now that this transfer has actually landed — unless it has been added to
-        // since (the final score), in which case a newer copy is on its way.
-        if let id = fileTransfer.file.metadata?[TransferType.recordID] as? String {
-            let record = AppGroupStorage.finishedMatchesDirectory.appendingPathComponent("\(id).json")
-            if modified(record) <= modified(fileTransfer.file.fileURL) {
-                try? FileManager.default.removeItem(at: record)
-            }
-        }
-        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+        let file = fileTransfer.file.fileURL
+        guard file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    /// The phone saying it has a match record saved. The copy here goes only if it is those same
+    /// bytes; a record changed since (the final score) is sent again instead.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let acknowledgement = MatchHandoff.Acknowledgement(userInfo: userInfo) else { return }
+        handoffLedger.recordAcknowledgement(acknowledgement)
+        resendPendingMatchRecords()
     }
 }
