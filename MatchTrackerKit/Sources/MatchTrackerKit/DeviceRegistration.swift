@@ -74,6 +74,9 @@ public enum DeviceRegistrationError: Error, Equatable, Sendable {
     case revoked
     /// The secret couldn't be saved (the Keychain refused it), so it can't be used next time.
     case storageFailed
+    /// The app has said nothing may be sent from this device (the player hasn't said they're 13 or
+    /// over). No request was made.
+    case notPermitted
 }
 
 /// Anything that can run a call against the backend with this device's credentials.
@@ -96,6 +99,7 @@ public actor DeviceRegistrar: APIPerforming {
     private let attestation: DeviceAttestation
     private let store: DeviceCredentialStore
     private let allowsUnattested: Bool
+    private let isPermitted: @Sendable () -> Bool
     private let sharedKey: @Sendable () -> String?
     private let session: URLSession
     private let now: @Sendable () -> Date
@@ -111,26 +115,32 @@ public actor DeviceRegistrar: APIPerforming {
     /// - Parameters:
     ///   - allowsUnattested: DEBUG builds only. Register with no attestation on a device that can't
     ///     attest, against a server that allows it.
+    ///   - isPermitted: asked before every registration and every call. While it says no, nothing is
+    ///     sent at all: this is the one place the app's "send nothing" rule is enforced.
     ///   - sharedKey: the CloudKit key, for the dual-accept window only (`BackendCredentials`).
     ///   - deviceIDChanged: called when the server has revoked this device and it starts over as a
     ///     new one, so the caller can forget what it told the server about the old one.
     public init(baseURL: @escaping @Sendable () -> URL, attestation: DeviceAttestation, store: DeviceCredentialStore,
-                allowsUnattested: Bool = false, sharedKey: @escaping @Sendable () -> String? = { nil },
+                allowsUnattested: Bool = false, isPermitted: @escaping @Sendable () -> Bool = { true },
+                sharedKey: @escaping @Sendable () -> String? = { nil },
                 deviceIDChanged: @escaping @Sendable () -> Void = {}) {
         self.init(baseURL: baseURL, attestation: attestation, store: store, allowsUnattested: allowsUnattested,
-                  sharedKey: sharedKey, deviceIDChanged: deviceIDChanged, session: APIClient.makeSession(),
+                  isPermitted: isPermitted, sharedKey: sharedKey, deviceIDChanged: deviceIDChanged,
+                  session: APIClient.makeSession(),
                   now: { Date() }, jitter: { Double.random(in: 0..<1) })
     }
 
     /// Testability seam: a stubbed session, a clock, and no randomness.
     init(baseURL: @escaping @Sendable () -> URL, attestation: DeviceAttestation, store: DeviceCredentialStore,
-         allowsUnattested: Bool = false, sharedKey: @escaping @Sendable () -> String? = { nil },
+         allowsUnattested: Bool = false, isPermitted: @escaping @Sendable () -> Bool = { true },
+         sharedKey: @escaping @Sendable () -> String? = { nil },
          deviceIDChanged: @escaping @Sendable () -> Void = {}, session: URLSession,
          now: @escaping @Sendable () -> Date, jitter: @escaping @Sendable () -> Double) {
         self.baseURL = baseURL
         self.attestation = attestation
         self.store = store
         self.allowsUnattested = allowsUnattested
+        self.isPermitted = isPermitted
         self.sharedKey = sharedKey
         self.deviceIDChanged = deviceIDChanged
         self.session = session
@@ -138,8 +148,8 @@ public actor DeviceRegistrar: APIPerforming {
         self.jitter = jitter
     }
 
-    /// Whether this device can register at all.
-    public nonisolated var canRegister: Bool { attestation.isSupported || allowsUnattested }
+    /// Whether this device can register at all, and the app allows it to talk to the backend.
+    public nonisolated var canRegister: Bool { isPermitted() && (attestation.isSupported || allowsUnattested) }
 
     public var deviceID: UUID { store.deviceID }
     public var hasSecret: Bool { store.secret != nil }
@@ -150,6 +160,7 @@ public actor DeviceRegistrar: APIPerforming {
     /// request when this device can't attest, and `backingOff` while a recent failure is cooling.
     @discardableResult
     public func ensureRegistered() async throws -> String {
+        guard isPermitted() else { throw DeviceRegistrationError.notPermitted }
         if revoked { throw DeviceRegistrationError.revoked }
         if let secret = store.secret { return secret }
         if let registration { return try await registration.value }
@@ -173,6 +184,8 @@ public actor DeviceRegistrar: APIPerforming {
             throw DeviceRegistrationError.unsupported
         } catch DeviceRegistrationError.revoked {
             throw DeviceRegistrationError.revoked
+        } catch DeviceRegistrationError.notPermitted {
+            throw DeviceRegistrationError.notPermitted
         } catch {
             // Dual-accept window only: with no secret yet, the shared key still works.
             guard BackendCredentials.fallsBackToSharedKeyWithoutDeviceSecret, let key = sharedKey() else { throw error }

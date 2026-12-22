@@ -24,6 +24,9 @@ struct SettingsView: View {
     @State private var showingFields = false
     @State private var showingImport = false
     @State private var showingPaywall = false
+    /// Guardian consent is for teams with players under 13, which 1.0 doesn't have.
+    private static let showsMinorSettings = false
+
     @State private var showingConsentSheet = false
     @State private var showingDeletionConfirmation = false
     @State private var managingSubscription = false
@@ -79,7 +82,7 @@ struct SettingsView: View {
             .onDisappear { commitProfile() }
             .task { await backlogImporter.scanIfNeeded() }
             .sheet(isPresented: $showingImport) { BacklogImportView() }
-            .sheet(isPresented: $showingPaywall) { PaywallView(entitlements: entitlements) }
+            .paywall(isPresented: $showingPaywall, tier: .plus)
             .sheet(isPresented: $showingConsentSheet) {
                 GuardianConsentSheet { guardianName in
                     Task { await recordConsent(guardianName: guardianName) }
@@ -117,12 +120,13 @@ struct SettingsView: View {
             NavigationLink { KitPickerView() } label: {
                 LabeledContent("Team Color", value: KitColors.title(of: settings.kitID))
             }
-            if entitlements.entitledToTeam {
+            if entitlements.tier >= .plus {
                 Button("Manage Subscription") { managingSubscription = true }
                     .manageSubscriptionsSheet(isPresented: $managingSubscription)
             } else {
-                DisclosureRow(title: String(localized: "MatchTracker Team"), value: String(localized: "Not subscribed")) { showingPaywall = true }
+                DisclosureRow(title: String(localized: "Match Tracks Plus"), value: String(localized: "Not subscribed")) { showingPaywall = true }
             }
+            Button("Restore Purchases") { Task { await entitlements.restorePurchases() } }
         } header: {
             Text("Profile")
         } footer: {
@@ -180,7 +184,7 @@ struct SettingsView: View {
             }
             NavigationLink("Fixtures") { FixturesListView() }
         } footer: {
-            Text("Where you play. MatchTracker lines your heat map up with the field’s outline.")
+            Text("Where you play. Match Tracks lines your heat map up with the field’s outline.")
         }
     }
 
@@ -211,11 +215,15 @@ struct SettingsView: View {
                 showingImport = true
             }
             if !matches.matches.isEmpty {
-                ShareLink("Export Matches",
-                          item: MatchHistoryExport(matches: matches.matches, digests: matches.digests,
-                                                   fieldNames: fieldNames),
-                          preview: SharePreview("MatchTracker matches"))
-                    .labelStyle(.titleOnly)
+                if entitlements.isLocked(.exports, matches: matches) {
+                    Button("Export Matches") { showingPaywall = true }
+                } else {
+                    ShareLink("Export Matches",
+                              item: MatchHistoryExport(matches: matches.matches, digests: matches.digests,
+                                                       fieldNames: fieldNames),
+                              preview: SharePreview("Match Tracks matches"))
+                        .labelStyle(.titleOnly)
+                }
             }
             if uploads.pendingUploadCount > 0 {
                 LabeledContent {
@@ -255,11 +263,13 @@ struct SettingsView: View {
         Section {
             Toggle("Share fields", isOn: .init(get: { settings.contributeDetectedFields },
                                                         set: { settings.contributeDetectedFields = $0 }))
-            if let acknowledgedAt = settings.consentAcknowledgedAt {
-                LabeledContent("Guardian consent",
-                               value: acknowledgedAt.formatted(date: .abbreviated, time: .omitted))
-            } else {
-                Button("Record Guardian Consent") { showingConsentSheet = true }
+            if Self.showsMinorSettings {
+                if let acknowledgedAt = settings.consentAcknowledgedAt {
+                    LabeledContent("Guardian consent",
+                                   value: acknowledgedAt.formatted(date: .abbreviated, time: .omitted))
+                } else {
+                    Button("Record Guardian Consent") { showingConsentSheet = true }
+                }
             }
             Link("Privacy Policy", destination: LegalLinks.privacyPolicy)
             Button { Task { await exportData() } } label: {
@@ -275,7 +285,7 @@ struct SettingsView: View {
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
                     Button("Delete Server Data", role: .destructive) { Task { await requestDeletion() } }
                 } message: {
-                    Text("Your matches, fields and live updates are removed from the MatchTracker server. You leave your teams. What’s on this iPhone stays.")
+                    Text("Your matches, fields and live updates are removed from the Match Tracks server. You leave your teams. What’s on this iPhone stays.")
                 }
             if let privacyMessage {
                 Text(privacyMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
@@ -305,7 +315,7 @@ struct SettingsView: View {
         defer { isExporting = false }
         do {
             let data = try await uploads.exportServerData()
-            let name = "MatchTracker data \(Date().formatted(.iso8601.year().month().day())).json"
+            let name = "Match Tracks data \(Date().formatted(.iso8601.year().month().day())).json"
             // Locations, heart rate and teammates: a folder of its own, locked when the phone is, and
             // removed when the share sheet closes.
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -355,7 +365,7 @@ struct SettingsView: View {
             // A watch build behind the phone's means the install didn't land, which has repeatedly
             // made a fix look like it didn't work.
             if !watchVersion.isEmpty, watchVersion != AppVersion.current {
-                Text("Your watch has a different build. Reinstall MatchTracker from the Watch app to match.")
+                Text("Your watch has a different build. Reinstall Match Tracks from the Watch app to match.")
             }
         }
     }
@@ -525,18 +535,18 @@ private struct HealthAccessView: View {
                 Section {
                     Button("Connect Health", action: connect)
                 } footer: {
-                    Text("MatchTracker hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record.")
+                    Text("Match Tracks hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record.")
                 }
             } else {
                 Section {
                     LabeledContent("Save matches", value: canSave ? "On" : "Off")
                     LabeledContent("Matches found", value: matches.matches.count.formatted())
                 } footer: {
-                    Text("iOS keeps reading permission private, so MatchTracker can’t tell whether it’s on. If matches are missing, it’s probably off.")
+                    Text("iOS keeps reading permission private, so Match Tracks can’t tell whether it’s on. If matches are missing, it’s probably off.")
                 }
                 Section("If matches are missing") {
                     Text("1. Open the Health app and tap your picture.")
-                    Text("2. Tap Apps, then MatchTracker.")
+                    Text("2. Tap Apps, then Match Tracks.")
                     Text("3. Tap Turn On All.")
                     Button("Open Health") {
                         if let url = URL(string: "x-apple-health://") { openURL(url) }

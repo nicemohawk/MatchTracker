@@ -100,20 +100,28 @@ struct TeamJoinSheet: View {
         isJoining = true
         Task {
             defer { isJoining = false }
+            var status = MembershipStatus.active
             do {
-                try await TeamService.join(code: joining.code)
+                switch try await TeamService.join(code: joining.code) {
+                case .joined: AnalyticsCenter.shared.record(.memberJoined)
+                // Counted when the captain says yes.
+                case .pending: status = .pending
+                }
             } catch APIError.teamNotFound {
                 problem = TeamService.explain(APIError.teamNotFound)
+                return
+            } catch APIError.joinDeclinedRecently {
+                problem = TeamService.explain(APIError.joinDeclinedRecently(retryAfter: nil))
                 return
             } catch {
                 // Offline, or the server is busy: joining works anyway, and the server hears later.
             }
-            finishJoining(joining)
+            finishJoining(joining, status: status)
         }
     }
 
-    private func finishJoining(_ joining: TeamInvite) {
-        environment.joinTeam(joining, as: trimmedPlayerName)
+    private func finishJoining(_ joining: TeamInvite, status: MembershipStatus) {
+        environment.joinTeam(joining, as: trimmedPlayerName, status: status)
         if wearsTeamColor, let kit = joining.kit.flatMap(KitColors.init), kit.id != settings.kitID { settings.wear(kit) }
         dismiss()
         settings.dressEverything()
@@ -142,7 +150,7 @@ struct TeamCreateSheet: View {
     var body: some View {
         NavigationStack {
             if let created {
-                TeamReadyView(invite: created) { dismiss() }
+                TeamReadyView(invite: created, sendsAtOnce: true) { dismiss() }
             } else if TeamService.isAvailable {
                 form
             } else {
@@ -157,8 +165,10 @@ struct TeamCreateSheet: View {
             Section {
                 TextField("Team name", text: $teamName)
                     .textInputAutocapitalization(.words)
+                    .submitLabel(.go)
+                    .onSubmit { if canStart { create() } }
             } footer: {
-                Text("You're the captain. You'll get an invite to send to your teammates.")
+                Text("You're the captain. The invite is ready to send as soon as the team is.")
             }
             Section {
                 NavigationLink { KitPickerView() } label: {
@@ -173,7 +183,10 @@ struct TeamCreateSheet: View {
                     Button("Try Again", action: create)
                 }
             }
-            TeamPlayerNameSection(name: $playerName)
+            // Someone who has told the app their name is asked nothing more.
+            if settings.playerName.trimmingCharacters(in: .whitespaces).isEmpty {
+                TeamPlayerNameSection(name: $playerName)
+            }
             TeamSharingSection()
         }
         .onChange(of: teamName) { attemptKey = UUID() }
@@ -185,12 +198,17 @@ struct TeamCreateSheet: View {
                 if isCreating {
                     ProgressView().accessibilityLabel("Starting your team")
                 } else {
-                    Button("Start", action: create).disabled(trimmedName.isEmpty || trimmedPlayerName.isEmpty)
+                    Button("Start", action: create).disabled(!canStart)
                 }
             }
         }
-        .onAppear { playerName = settings.playerName }
+        .onAppear {
+            playerName = settings.playerName
+            if teamName.isEmpty, !trimmedPlayerName.isEmpty { teamName = String(localized: "\(trimmedPlayerName)’s Team") }
+        }
     }
+
+    private var canStart: Bool { !trimmedName.isEmpty && !trimmedPlayerName.isEmpty }
 
     /// The server makes the team and picks its code; nothing exists here until it has.
     private func create() {
@@ -202,8 +220,10 @@ struct TeamCreateSheet: View {
             defer { isCreating = false }
             do {
                 let made = try await TeamService.create(name: name, idempotencyKey: key)
-                let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName)
+                let invite = TeamInvite(code: made.code, name: made.name ?? name, captain: playerName,
+                                        kit: KitColors.isChosen ? KitColors.current.id : nil)
                 environment.joinTeam(invite, as: playerName, startedHere: true)
+                AnalyticsCenter.shared.record(.teamCreated)
                 withAnimation { created = invite }
             } catch APIError.httpStatus(409) {
                 // The team made by an earlier try is gone: this is a new attempt.
@@ -219,7 +239,10 @@ struct TeamCreateSheet: View {
 /// The invite, the moment there's a team to invite people to.
 struct TeamReadyView: View {
     let invite: TeamInvite
+    /// Opens the share sheet as soon as the invite is on screen, for the captain who just made the team.
+    var sendsAtOnce = false
     let onDone: () -> Void
+
 
     var body: some View {
         ScrollView {
@@ -254,13 +277,38 @@ struct TeamReadyView: View {
         }
         .canvasBackground()
         .bottomActionBar {
-            ShareLink(item: invite.message) { Text("Send Invite") }
+            Button("Send Invite", action: sendInvite)
                 .buttonStyle(.primaryAction)
         }
+        .task { if sendsAtOnce { sendInvite() } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
         }
+    }
+
+    private func sendInvite() {
+        InviteShareSheet.present(invite.message) { AnalyticsCenter.shared.record(.inviteSent) }
+    }
+}
+
+/// The system share sheet, presented by UIKit so it looks and sizes as it does everywhere else,
+/// with a way to hear that the invite really went: a cancelled sheet isn't `.inviteSent`.
+@MainActor
+private enum InviteShareSheet {
+    static func present(_ message: String, onSent: @escaping () -> Void) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard var top = scene?.keyWindow?.rootViewController else { return }
+        while let presented = top.presentedViewController { top = presented }
+        let controller = UIActivityViewController(activityItems: [message], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, completed, _, _ in
+            if completed { onSent() }
+        }
+        // iPad shows it as a popover, anchored near the Send Invite bar.
+        controller.popoverPresentationController?.sourceView = top.view
+        controller.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 60, width: 0, height: 0)
+        top.present(controller, animated: true)
     }
 }
 
@@ -282,7 +330,7 @@ struct TeamsUnavailableContent: View {
         ContentUnavailableView {
             Label("Teams aren't available on this device", systemImage: "person.3")
         } description: {
-            Text("Teams need to check that this is a real iPhone running MatchTracker, and this device can't. Your matches and everything else still work.")
+            Text("Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work.")
         }
         .canvasBackground()
         .navigationBarTitleDisplayMode(.inline)
@@ -329,7 +377,7 @@ struct TeamPrivacyView: View {
                 } header: {
                     Text("Your team doesn't see")
                 } footer: {
-                    Text("A shared match's route, average heart rate and effort also go to the MatchTracker server, which uses the route to map fields. They aren't shown to your team.")
+                    Text("A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team.")
                 }
                 Section {
                     Text("Anyone with the team code can join and see all of this, so only send it to people you play with. For a child, initials or a nickname are enough.")
@@ -380,6 +428,9 @@ struct TeamManageSheet: View {
     @State private var filledCaptainName = ""
     @State private var leaving: TeamMembership?
     @State private var page: Page?
+    /// What the server says about this team, for the captain's settings. Nil until it has said.
+    @State private var info: TeamInfo?
+    @State private var joinPolicyProblem: String?
 
     private enum Page: String, Identifiable {
         case join, create
@@ -392,6 +443,8 @@ struct TeamManageSheet: View {
                 teamSection
                 TeamPlayerNameSection(name: $playerName)
                 rolesSection
+                if info?.isCaptain == true { joinPolicySection }
+                TeamSubscriptionSection(teamCode: code)
                 sharingSection
                 teamsSection
                 Section {
@@ -409,6 +462,10 @@ struct TeamManageSheet: View {
                 }
             }
             .onAppear(perform: fill)
+            .task(id: code) {
+                info = nil
+                if !code.isEmpty { info = try? await TeamService.teamInfo(code: code) }
+            }
             .onChange(of: settings.viewedTeam) {
                 save()
                 fill()
@@ -468,6 +525,37 @@ struct TeamManageSheet: View {
         }
     }
 
+    /// Only the captain sees this; the server refuses anybody else.
+    private var joinPolicySection: some View {
+        Section {
+            Picker("New players", selection: Binding(
+                get: { info?.joinPolicy ?? .open },
+                set: setJoinPolicy)) {
+                Text("Ask me first").tag(JoinPolicy.approval)
+                Text("Anyone with the code").tag(JoinPolicy.open)
+            }
+        } footer: {
+            if let joinPolicyProblem {
+                Text(joinPolicyProblem).foregroundStyle(.red)
+            } else {
+                Text("Ask me first: each new player waits on your Team tab until you let them in. Anyone with the code: they join as soon as they use it.")
+            }
+        }
+    }
+
+    private func setJoinPolicy(_ policy: JoinPolicy) {
+        let teamCode = code
+        joinPolicyProblem = nil
+        Task {
+            do {
+                try await TeamService.setJoinPolicy(policy, teamCode: teamCode)
+                if teamCode == code { info?.joinPolicy = policy }
+            } catch {
+                joinPolicyProblem = TeamService.explain(error)
+            }
+        }
+    }
+
     private var sharingSection: some View {
         Section {
             Picker("Share new matches with", selection: Binding(
@@ -476,7 +564,7 @@ struct TeamManageSheet: View {
                     settings.teamCode = $0
                     environment.settingsChanged()
                 })) {
-                ForEach(settings.teamMemberships) { Text(title($0)).tag($0.code) }
+                ForEach(settings.teamMemberships.filter { !$0.isPending }) { Text(title($0)).tag($0.code) }
                 Text("Nobody").tag("")
             }
         } footer: {
@@ -502,7 +590,9 @@ struct TeamManageSheet: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(title(membership))
-                    if membership.name == nil {
+                    if membership.isPending {
+                        Text("Waiting for the captain").font(.footnote).foregroundStyle(.secondary)
+                    } else if membership.name == nil {
                         Text("Code \(membership.code)").font(.footnote).foregroundStyle(.secondary)
                     }
                 }

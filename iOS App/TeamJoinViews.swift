@@ -1,0 +1,211 @@
+// TeamJoinViews.swift
+// MatchTracker
+
+import SwiftUI
+import Observation
+import MatchTrackerKit
+
+// MARK: - Model
+
+/// Who is waiting to join the teams this device captains. One of them for the whole app, so the Team tab
+/// can show how many people are waiting while another tab is open.
+@Observable
+@MainActor
+final class JoinApprovals {
+    private(set) var requestsByTeam: [String: [JoinRequest]] = [:]
+    private(set) var problem: String?
+    /// The teams the server's rosters make this device captain of.
+    @ObservationIgnored private var captainedTeams: Set<String> = []
+    /// Told what `GET /teams/{code}` said, which also says whether a team has Team.
+    @ObservationIgnored var onTeamInfo: ((TeamInfo, String) -> Void)?
+
+    var waitingCount: Int { requestsByTeam.values.reduce(0) { $0 + $1.count } }
+
+    func requests(for teamCode: String) -> [JoinRequest] { requestsByTeam[teamCode] ?? [] }
+
+    /// Asks who is waiting. `learningCaptaincy` first asks each team who its captain is, which a handover
+    /// can change: on coming back to the app, not on every poll.
+    func refresh(learningCaptaincy: Bool) async {
+        #if DEBUG
+        if TeamService.usesNoNetwork {
+            // `-Requests YES` (with `-TeamScreen`) shows two people waiting on the Red Dragons.
+            if UserDefaults.standard.bool(forKey: "Requests") {
+                requestsByTeam = ["K7QM2P": [JoinRequest(memberID: "a", playerName: "Sam Whitfield", requestedAt: Date().addingTimeInterval(-3_600)),
+                                             JoinRequest(memberID: "b", playerName: "Priya Raman", requestedAt: Date().addingTimeInterval(-86_400))]]
+            }
+            return
+        }
+        #endif
+        let settings = SettingsStore.shared
+        let codes = settings.teamMemberships.filter { !$0.isPending }.map(\.code)
+        guard !codes.isEmpty, DeviceRegistration.registrar.canRegister else {
+            requestsByTeam = [:]
+            return
+        }
+        if learningCaptaincy {
+            for code in codes {
+                guard let info = try? await TeamService.teamInfo(code: code) else { continue }
+                if info.isCaptain { captainedTeams.insert(code) } else { captainedTeams.remove(code) }
+                onTeamInfo?(info, code)
+            }
+        }
+        var updated: [String: [JoinRequest]] = [:]
+        for code in captainedTeams where codes.contains(code) {
+            // A failed ask keeps what was there: a lost signal doesn't make the list vanish.
+            let waiting = try? await TeamService.joinRequests(code: code)
+            updated[code] = waiting ?? requestsByTeam[code]
+        }
+        requestsByTeam = updated.filter { !$0.value.isEmpty }
+    }
+
+    /// Lets someone in, or turns them away. They leave the list at once and come back if the server won't have it.
+    func decide(_ request: JoinRequest, teamCode: String, accept: Bool) async {
+        problem = nil
+        let before = requestsByTeam[teamCode] ?? []
+        requestsByTeam[teamCode] = before.filter { $0.id != request.id }
+        do {
+            try await TeamService.decide(request, teamCode: teamCode, accept: accept)
+        } catch APIError.rejected(404, _) {
+            // `unknown_request`: somebody cancelled, or it expired. It's gone either way.
+        } catch {
+            requestsByTeam[teamCode] = before
+            problem = TeamService.explain(error)
+        }
+    }
+}
+
+// MARK: - Captain: waiting to join
+
+/// The captain's list of people who have asked to join, at the top of the Team tab.
+struct JoinRequestsSection: View {
+    let teamCode: String
+    /// Called after someone is let in, so the squad shows them.
+    var onAccepted: () -> Void = {}
+
+    @Environment(JoinApprovals.self) private var approvals
+
+    var body: some View {
+        let requests = approvals.requests(for: teamCode)
+        if !requests.isEmpty || approvals.problem != nil {
+            Section {
+                ForEach(requests) { request in
+                    JoinRequestRow(request: request) { accept in
+                        Task {
+                            await approvals.decide(request, teamCode: teamCode, accept: accept)
+                            if accept { onAccepted() }
+                        }
+                    }
+                }
+            } header: {
+                Text("Waiting to join")
+            } footer: {
+                if let problem = approvals.problem {
+                    Text(problem).foregroundStyle(.red)
+                } else {
+                    Text("They can't see your team until you let them in.")
+                }
+            }
+        }
+    }
+}
+
+private struct JoinRequestRow: View {
+    let request: JoinRequest
+    let decide: (Bool) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                who
+                Spacer(minLength: 8)
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                who
+                buttons
+            }
+        }
+        .swipeActions(edge: .leading) {
+            Button("Approve") { decide(true) }.tint(Theme.turf)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Decline", role: .destructive) { decide(false) }
+        }
+    }
+
+    private var who: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(request.playerName)
+            if let requestedAt = request.requestedAt {
+                Text("Asked \(requestedAt.formatted(.relative(presentation: .named)))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            Button("Decline") { decide(false) }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Decline \(request.playerName)")
+            Button("Approve") { decide(true) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel("Approve \(request.playerName)")
+        }
+        .controlSize(.small)
+        .fixedSize()
+    }
+}
+
+// MARK: - Joiner: waiting for the captain
+
+/// What the Team tab shows for a team the captain hasn't let this player into yet. Nothing of the team shows.
+struct PendingTeamView: View {
+    let membership: TeamMembership
+
+    @EnvironmentObject private var environment: AppEnvironment
+    @State private var isChecking = false
+
+    private var title: String { membership.name ?? String(localized: "Team \(membership.code)") }
+
+    var body: some View {
+        NavigationStack {
+            ContentUnavailableView {
+                Label { Text("Waiting for your captain") } icon: { ClothSwatch() }
+            } description: {
+                VStack(spacing: 8) {
+                    Text("\(membership.captainName ?? String(localized: "The captain")) needs to let you in. They'll see your request next time they open Match Tracks.")
+                    Text("Team code \(membership.code)").monospaced()
+                }
+            } actions: {
+                VStack(spacing: 12) {
+                    Button { check() } label: {
+                        if isChecking {
+                            ProgressView().frame(minWidth: 200)
+                        } else {
+                            Text("Check Again").frame(minWidth: 200)
+                        }
+                    }
+                    .buttonStyle(.prominentAction)
+                    .disabled(isChecking)
+                    Button("Cancel Request", role: .destructive) { environment.leaveTeam(membership.code) }
+                        .buttonStyle(.bordered)
+                }
+                .controlSize(.large)
+            }
+            .canvasBackground()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func check() {
+        isChecking = true
+        Task {
+            await TeamService.refreshWaitingTeams()
+            isChecking = false
+        }
+    }
+}

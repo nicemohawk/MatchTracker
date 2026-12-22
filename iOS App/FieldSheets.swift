@@ -101,8 +101,8 @@ struct FieldDetailView: View {
     private func reasonToCheck(_ field: FieldModel) -> String {
         let origin: String
         switch field.source {
-        case .inferred: origin = String(localized: "MatchTracker worked this outline out from where you ran.")
-        case .satellite: origin = String(localized: "MatchTracker found this outline in satellite imagery.")
+        case .inferred: origin = String(localized: "Match Tracks worked this outline out from where you ran.")
+        case .satellite: origin = String(localized: "Match Tracks found this outline in satellite imagery.")
         case .community: origin = String(localized: "This outline came from other players.")
         case .trained: origin = ""
         }

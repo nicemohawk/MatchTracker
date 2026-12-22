@@ -1,4 +1,4 @@
-MatchTracker records a soccer match on your Apple Watch and shows you the game afterwards on your iPhone.
+Match Tracks records a soccer match on your Apple Watch and shows you the game afterwards on your iPhone.
 
 Wear the watch, press start, and play. The watch keeps the score, notes goals and substitutions, and saves your route and heart rate with the match. When you walk off the pitch, the phone already has the summary: how far you went, how hard you worked, and where you spent the match.
 
@@ -16,6 +16,6 @@ What you get
 
 Your matches are saved to Apple Health as soccer workouts. You decide what leaves your phone.
 
-MatchTracker uses the sensors in your Apple Watch. It is a record of your own match, not a replacement for a professional tracking vest.
+Match Tracks records your match, score and events, with your heatmap, using the sensors in your Apple Watch.
 
-Playing in a league? Check that your league allows a watch on the pitch before you wear one.
+Watch rules vary by league. Check with your league or referee, and know that a covering wristband is often accepted.

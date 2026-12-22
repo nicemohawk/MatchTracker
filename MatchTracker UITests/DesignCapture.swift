@@ -252,7 +252,7 @@ final class DesignCapture: XCTestCase {
     }
 
     func testFirstRun() {
-        app.launchArguments += ["-hasOnboarded", "NO", "-serverURLOverride", "http://127.0.0.1:9"]
+        app.launchArguments += ["-hasOnboarded", "NO", "-isThirteenOrOver", "YES", "-serverURLOverride", "http://127.0.0.1:9"]
         app.launch()
         sleep(3)
         screenshot("75-first-run-1")

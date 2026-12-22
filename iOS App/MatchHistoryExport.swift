@@ -15,7 +15,7 @@ struct MatchHistoryExport: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .commaSeparatedText) { export in
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("MatchTracker matches.csv")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Match Tracks matches.csv")
             try Data(export.csv.utf8).write(to: url, options: .atomic)
             return SentTransferredFile(url)
         }

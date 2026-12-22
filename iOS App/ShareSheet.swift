@@ -16,6 +16,7 @@ struct ShareMatchSheet: View {
     @State private var kind = Kind.picture
     @AppStorage("shareShowsFieldName") private var showsFieldName = true
     @Environment(\.dismiss) private var dismiss
+    @Environment(EntitlementStore.self) private var entitlements
 
     private enum Kind: Hashable { case picture, replay }
 
@@ -46,7 +47,11 @@ struct ShareMatchSheet: View {
                         }
                         switch kind {
                         case .picture: SharePictureView(match: match, showsFieldName: $showsFieldName)
-                        case .replay: ShareReplayView(match: match, showsFieldName: $showsFieldName)
+                        case .replay:
+                            // Anyone sharing has a match, so the lock is down to the tier alone.
+                            ShareReplayView(match: match, showsFieldName: $showsFieldName,
+                                            makesFilm: entitlements.state(of: .replayExport, hasRecordedMatch: true) == .open)
+                                .gated(.replayExport)
                         }
                     }
                 } else {
@@ -56,7 +61,7 @@ struct ShareMatchSheet: View {
             .navigationTitle("Share")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $showsExport) {
-                if let export { ExportDataView(export: export) }
+                if let export { ExportDataView(export: export).gated(.exports) }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -225,6 +230,8 @@ private struct SharePictureView: View {
 private struct ShareReplayView: View {
     let match: ShareMatch
     @Binding var showsFieldName: Bool
+    /// False behind the Plus lock: the poster shows, but no film is made until it can be shared.
+    var makesFilm = true
 
     @State private var stage = Stage.working(0)
     @State private var poster: UIImage?
@@ -245,6 +252,8 @@ private struct ShareReplayView: View {
         var showsFieldName: Bool
         var pitch: SharePitch?
         var attempt: Int?
+        /// Buying Plus changes it, so the film starts being made without a tap.
+        var makesFilm: Bool
     }
 
     var body: some View {
@@ -284,7 +293,7 @@ private struct ShareReplayView: View {
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
-        .task(id: RenderKey(showsFieldName: showsFieldName, pitch: match.pitch, attempt: attempt)) { await make() }
+        .task(id: RenderKey(showsFieldName: showsFieldName, pitch: match.pitch, attempt: attempt, makesFilm: makesFilm)) { await make() }
         .onDisappear { stopPlaying() }
     }
 
@@ -312,6 +321,11 @@ private struct ShareReplayView: View {
         poster = await Task.detached(priority: .userInitiated) {
             (try? renderer.image(at: MatchReplayRenderer.posterTime)).map { UIImage(cgImage: $0) }
         }.value
+        // Behind the lock the poster is all there is, not a bar stuck at 0%.
+        guard makesFilm else {
+            stage = .stopped
+            return
+        }
         do {
             let url = try await renderer.render { progress in
                 Task { @MainActor in
@@ -419,7 +433,7 @@ private struct ShareActions<Link: View>: View {
 private enum PhotoLibrary {
     enum Failure: LocalizedError {
         case notAllowed
-        var errorDescription: String? { String(localized: "MatchTracker isn't allowed to add to your photos. You can change that in Settings.") }
+        var errorDescription: String? { String(localized: "Match Tracks isn't allowed to add to your photos. You can change that in Settings.") }
     }
 
     static func save(imageData: Data) async throws {

@@ -66,6 +66,7 @@ final class UploadService: ObservableObject {
 
     /// Gets this device its secret at launch, so the first team call doesn't wait for it. Best-effort.
     func registerDevice() async {
+        guard DeviceRegistration.isSendingPermitted else { return }
         #if DEBUG
         if TeamService.usesNoNetwork { return }
         #endif
@@ -75,6 +76,8 @@ final class UploadService: ObservableObject {
             // Nothing to try on this device; everything but teams works without.
         } catch DeviceRegistrationError.revoked {
             // Nothing more to try, ever: teams and uploads stay off and the rest keeps working.
+        } catch DeviceRegistrationError.notPermitted {
+            // The player hasn't said they're 13 or over: nothing is sent.
         } catch {
             MatchLog.error("Device registration failed: \(error.localizedDescription)", category: "register")
         }
@@ -86,6 +89,7 @@ final class UploadService: ObservableObject {
     /// the cached Keychain value on any failure. Best-effort — never throws to the caller. The key
     /// is only used while a device has no secret yet: delete this once the server drops it.
     func bootstrapAPIKey() async {
+        guard DeviceRegistration.isSendingPermitted else { return }
         do {
             // Explicit identifier instead of CKContainer.default(): .default() raises an
             // uncatchable CKException (containerIdentifier nil) when entitlements are absent
@@ -138,18 +142,27 @@ final class UploadService: ObservableObject {
         // every live update.
         guard breaker.allowsRequest() else { return }
         guard let client,
-              let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode else { return }
+              let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode,
+              settings.team(teamCode)?.isPending != true,
+              liveRelayPausedUntil[teamCode].map({ $0 < Date() }) ?? true else { return }
         Task {
             do {
                 let matchUUID = update.matchID ?? deviceScopedLiveMatchID
                 try await client.perform { try await $0.postLive(update, matchUUID: matchUUID, teamCode: teamCode) }
                 breaker.recordSuccess()
+            } catch APIError.teamSubscriptionRequired {
+                // The team doesn't have Team, so nobody there can watch. Ask again in a while, not every tick.
+                liveRelayPausedUntil[teamCode] = Date().addingTimeInterval(300)
+                TeamService.teamIsLocked(teamCode)
             } catch {
                 breaker.recordFailure(transportLevel: CircuitBreaker.isTransportFailure(error))
                 MatchLog.error("Live relay failed: \(error.localizedDescription)", category: "live")
             }
         }
     }
+
+    /// Teams the server said have no Team, so there's no point telling them about a live match yet.
+    private var liveRelayPausedUntil: [String: Date] = [:]
 
     /// The live endpoint keys rows by device; a stable per-session UUID groups this match's
     /// updates until the finished record replaces it.
@@ -159,6 +172,7 @@ final class UploadService: ObservableObject {
 
     /// Upload matches not yet sent. Called after new records arrive.
     func autoUpload(_ summaries: [MatchSummary]) {
+        guard DeviceRegistration.isSendingPermitted else { return }
         // Only a team can see matches, so without one they stay on the phone.
         let pending = summaries.filter { !uploadedIDs.contains($0.id) && teamCode(for: $0) != nil }
         guard !pending.isEmpty else { return }
@@ -242,7 +256,8 @@ final class UploadService: ObservableObject {
     private func teamCode(for summary: MatchSummary) -> String? {
         let code = TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode,
                                     chosenAt: settings.teamChosenAt, start: summary.startDate)
-        guard let team = settings.teamMemberships.first(where: { $0.code == code }),
+        // Nothing goes to a team that hasn't let this player in.
+        guard let team = settings.teamMemberships.first(where: { $0.code == code && !$0.isPending }),
               summary.startDate >= team.joinedAt ?? .distantPast else { return nil }
         return team.code
     }
@@ -302,7 +317,7 @@ final class UploadService: ObservableObject {
     // MARK: - Fields
 
     func uploadFields() async {
-        guard settings.contributeDetectedFields else { return }
+        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields else { return }
         guard let client else { status = String(localized: "Teams aren't available on this device"); return }
         let toUpload = fields.fields
         guard !toUpload.isEmpty else { return }
@@ -324,7 +339,7 @@ final class UploadService: ObservableObject {
     /// field list, and only when the user has opted in. Best-effort — failures survive in the
     /// queue and retry later.
     func contributeSeeds(_ seeds: [FieldModel]) async {
-        guard settings.contributeDetectedFields else { return }
+        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields else { return }
         guard !seeds.isEmpty else { return }
         makeQueueIfNeeded()
         guard let queue else { return }

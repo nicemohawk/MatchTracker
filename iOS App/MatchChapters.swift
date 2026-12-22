@@ -334,9 +334,14 @@ struct AllNumbersView: View {
                         row(String(localized: "Runs"), "\(analytics.runs.runCount)", note: String(localized: "Faster than \(UnitSystem.current.speed(SpeedThresholds.running).text) for two seconds"))
                         row(String(localized: "Sprints"), "\(analytics.runs.sprintCount)", note: String(localized: "Faster than \(UnitSystem.current.speed(SpeedThresholds.sprinting).text)"))
                     }
-                    if let load = analytics.loadMetrics {
-                        row(String(localized: "Distance sprinting"), UnitSystem.current.shortDistance(load.sprintDistanceMeters))
-                        row(String(localized: "Distance per minute"), UnitSystem.current.shortDistance(load.distancePerMinuteMeters))
+                }
+                if let load = analytics.loadMetrics {
+                    Section("Training load") {
+                        VStack(spacing: 12) {
+                            row(String(localized: "Distance sprinting"), UnitSystem.current.shortDistance(load.sprintDistanceMeters))
+                            row(String(localized: "Distance per minute"), UnitSystem.current.shortDistance(load.distancePerMinuteMeters))
+                        }
+                        .gated(.trainingLoad)
                     }
                 }
                 Section("Time") {

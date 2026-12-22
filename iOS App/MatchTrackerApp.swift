@@ -12,8 +12,11 @@ struct MatchTrackerApp: App {
 
     init() {
         Self.registerBackgroundRefresh()
+        // Nothing is counted until the player has said they're 13 or over.
+        if SettingsStore.shared.isThirteenOrOver == true {
+            AnalyticsCenter.shared = TelemetryDeckAnalytics.configuredAnalytics()
+        }
         DiagnosticsCollector.shared.start()
-        AnalyticsCenter.shared = NoAnalytics()
         LiveActivityController.shared.observeMirroredMatches()
         MatchReminders.shared.start()
         BarType.apply()
@@ -33,6 +36,7 @@ struct MatchTrackerApp: App {
                 .environmentObject(environment.uploads)
                 .environment(environment.liveMatches)
                 .environment(environment.entitlements)
+                .environment(environment.joinApprovals)
                 .environment(environment.seeder)
                 .environment(environment.backlogImporter)
                 .teamCodeChangeNotice()
@@ -88,6 +92,7 @@ final class AppEnvironment: ObservableObject {
     let connectivity: ConnectivityManager
     let liveMatches = LiveMatchStore()
     let entitlements = EntitlementStore()
+    let joinApprovals = JoinApprovals()
     let seeder: NearbyFieldSeeder
     let backlogImporter: BacklogImporter
 
@@ -134,10 +139,12 @@ final class AppEnvironment: ObservableObject {
             LiveActivityController.shared.show(liveMatches.state)
             uploads.relayLive(update)
         }
+        joinApprovals.onTeamInfo = { [weak entitlements] info, code in entitlements?.record(info, for: code) }
         AppEnvironment.current = self
     }
 
     func bootstrap() async {
+        // All of these send nothing until the player has said they're 13 or over.
         await uploads.bootstrapAPIKey()
         await uploads.registerDevice()
 #if DEBUG
@@ -164,6 +171,22 @@ final class AppEnvironment: ObservableObject {
     func reconcile() async {
         await matches.refresh()
         await uploads.flushQueue()
+        // A captain's newest requests, and whether this player's own has been answered.
+        await TeamService.refreshWaitingTeams()
+        await joinApprovals.refresh(learningCaptaincy: true)
+    }
+
+    /// The player has just said they're 13 or over, so what waited for it can start: the device
+    /// registers, fields get their names, and matches, fields and a subscription from before the
+    /// answer are sent.
+    func ageAnsweredThirteenOrOver() async {
+        fields.nameUnnamedFields()
+        await uploads.bootstrapAPIKey()
+        await uploads.registerDevice()
+        await reconcile()
+        uploads.autoUpload(matches.matches)
+        await uploads.uploadFields()
+        await entitlements.refreshEntitlements()
     }
 
     /// Re-push settings-derived context to the watch (team/player changes).
@@ -174,6 +197,8 @@ final class AppEnvironment: ObservableObject {
 
 struct RootTabView: View {
     @Environment(LiveMatchStore.self) private var liveMatches
+    @Environment(JoinApprovals.self) private var joinApprovals
+    @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var settings: SettingsStore
     @State private var selectedTab = AppTab.summary
     @State private var showingLive = false
@@ -185,6 +210,16 @@ struct RootTabView: View {
     private enum AppTab: Hashable { case summary, matches, team, search }
 
     var body: some View {
+        // One source of truth: under 13 the whole app is the blocked screen. A sheet answered into a
+        // cover in the same moment can lose the second presentation.
+        if hasOnboarded && settings.isUnderThirteen {
+            AgeBlockedView().background(Theme.background.ignoresSafeArea())
+        } else {
+            app
+        }
+    }
+
+    private var app: some View {
         tabs
             .id(settings.dressedKitID)
             .systemLinks(showingLive: $showingLive,
@@ -194,6 +229,15 @@ struct RootTabView: View {
                          },
                          openSeason: { selectedTab = .summary },
                          openTeam: { selectedTab = .team })
+            .sheet(isPresented: .init(get: { hasOnboarded && settings.isThirteenOrOver == nil }, set: { _ in })) {
+                AgeQuestionSheet()
+            }
+            .sheet(item: Bindable(entitlements).teamChoice) { TeamChoiceSheet(choice: $0) }
+            .alert("Team", isPresented: .init(get: { entitlements.attachMessage != nil }, set: { if !$0 { entitlements.attachMessage = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(entitlements.attachMessage ?? "")
+            }
             .fullScreenCover(isPresented: .init(get: { !hasOnboarded },
                                                 set: { if $0 { hasOnboarded = false } })) {
                 OnboardingView()
@@ -208,6 +252,7 @@ struct RootTabView: View {
                 Tab("Summary", systemImage: "soccerball", value: AppTab.summary) { HomeView(openedMatch: $openedMatch) }
                 Tab("Matches", systemImage: "list.bullet", value: AppTab.matches) { MatchesView() }
                 Tab("Team", systemImage: "person.3.fill", value: AppTab.team) { TeamView() }
+                    .badge(joinApprovals.waitingCount)
                 Tab(value: AppTab.search, role: .search) { MatchesView(isSearchTab: true) }
             }
             .modifier(LiveAccessoryPresenter(isLive: liveMatches.isLive, showingLive: $showingLive))
@@ -216,6 +261,7 @@ struct RootTabView: View {
                 HomeView(openedMatch: $openedMatch).tabItem { Label("Summary", systemImage: "soccerball") }.tag(AppTab.summary)
                 MatchesView().tabItem { Label("Matches", systemImage: "list.bullet") }.tag(AppTab.matches)
                 TeamView().tabItem { Label("Team", systemImage: "person.3.fill") }.tag(AppTab.team)
+                    .badge(joinApprovals.waitingCount)
             }
         }
     }

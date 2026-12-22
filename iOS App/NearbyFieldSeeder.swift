@@ -65,14 +65,15 @@ final class NearbyFieldSeeder: NSObject {
 
     /// Resolve the current location (requesting when-in-use access if needed) and seed around it.
     func seedAroundCurrentLocation() async {
-        guard !isScanning else { return }
+        // Nothing is looked up or contributed until the player has said they're 13 or over.
+        guard !isScanning, settings.isThirteenOrOver == true else { return }
         guard let coordinate = await currentCoordinate() else { return }
         await seed(around: Coordinate2D(coordinate))
     }
 
     /// Tile the area around a coordinate and scan every un-scanned tile serially.
     func seed(around center: Coordinate2D) async {
-        guard !isScanning else { return }
+        guard !isScanning, settings.isThirteenOrOver == true else { return }
         let tiles = pendingTiles(around: center)
         guard !tiles.isEmpty else {
             proposals = []
@@ -107,7 +108,7 @@ final class NearbyFieldSeeder: NSObject {
 
         guard !fresh.isEmpty else { return }
         let seeds = fresh.map { rectangle in
-            FieldModel(id: UUID(), name: String(localized: "Detected field"), createdAt: Date(), outline: [],
+            FieldModel(id: UUID(), name: "Detected field", createdAt: Date(), outline: [],
                        rectangle: rectangle, source: .satellite, observationCount: 0)
         }
         // Only remember contributed seeds when the toggle is on, so a later pass can re-propose

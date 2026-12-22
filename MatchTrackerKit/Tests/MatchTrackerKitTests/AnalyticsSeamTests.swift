@@ -24,6 +24,21 @@ final class AnalyticsSeamTests: XCTestCase {
         XCTAssertEqual(recorder.events, [.firstMatchRecorded])
     }
 
+    func testRecordOnceIsNotSpentWhileNothingIsListening() {
+        let recorder = Recorder()
+        let defaults = freshDefaults()
+        XCTAssertFalse(AnalyticsCenter.recordOnce(.paywallViewed, defaults: defaults, analytics: NoAnalytics()))
+        XCTAssertTrue(AnalyticsCenter.recordOnce(.paywallViewed, defaults: defaults, analytics: recorder), "still unspent once analytics starts")
+    }
+
+    func testMarkingRecordedSpendsTheFlagWithoutSending() {
+        let recorder = Recorder()
+        let defaults = freshDefaults()
+        AnalyticsCenter.markRecordedOnce(.firstMatchRecorded, defaults: defaults)
+        XCTAssertFalse(AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: defaults, analytics: recorder))
+        XCTAssertTrue(recorder.events.isEmpty)
+    }
+
     func testRecordOnceRemembersAcrossInstancesOfDefaults() {
         let recorder = Recorder()
         let suiteName = "AnalyticsSeamTests.\(UUID().uuidString)"
@@ -48,5 +63,26 @@ final class AnalyticsSeamTests: XCTestCase {
         defer { AnalyticsCenter.shared = NoAnalytics() }
         AnalyticsCenter.shared.record(.purchased)
         XCTAssertEqual(recorder.events, [.purchased])
+    }
+
+    func testParametersAreOnlyTheSmallFixedSet() {
+        XCTAssertEqual(AnalyticsEvent.matchShared(format: "story").parameters, ["format": "story"])
+        XCTAssertTrue(AnalyticsEvent.purchased.parameters.isEmpty)
+        XCTAssertTrue(AnalyticsEvent.teamCreated.parameters.isEmpty)
+    }
+
+    func testDiagnosticCarriesOnlyCoarseFields() {
+        let event = AnalyticsEvent.diagnosticReceived(kind: "hang", appVersion: "1.0 (18)", osVersion: "iOS 26.1",
+                                                      exceptionType: "none", hangDurationBucket: "2to5s")
+        XCTAssertEqual(event.name, "diagnosticReceived")
+        XCTAssertEqual(Set(event.parameters.keys),
+                       ["kind", "appVersion", "osVersion", "exceptionType", "hangDurationBucket"])
+    }
+
+    func testHangDurationBuckets() {
+        XCTAssertEqual(AnalyticsEvent.hangDurationBucket(seconds: 0.5), "under2s")
+        XCTAssertEqual(AnalyticsEvent.hangDurationBucket(seconds: 2), "2to5s")
+        XCTAssertEqual(AnalyticsEvent.hangDurationBucket(seconds: 7.5), "5to10s")
+        XCTAssertEqual(AnalyticsEvent.hangDurationBucket(seconds: 60), "over10s")
     }
 }

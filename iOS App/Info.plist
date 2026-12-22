@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>MTBetaFeatures</key>
+	<string>$(MT_BETA_FEATURES)</string>
+	<key>TelemetryDeckAppID</key>
+	<string>$(TELEMETRYDECK_APP_ID)</string>
+	<key>TelemetryDeckNamespace</key>
+	<string>$(TELEMETRYDECK_NAMESPACE)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
@@ -26,14 +32,14 @@
 		</dict>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>MatchTracker reads the calendar you choose to find your next match and suggest the opponent afterwards. It never changes your calendar, and nothing in it leaves your device.</string>
+	<string>Match Tracks reads the calendar you choose to find your next match and suggest the opponent afterwards. It never changes your calendar, and nothing in it leaves your device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>MatchTracker imports the match video you choose and cuts clips around the moments you logged.</string>
+	<string>Match Tracks imports the match video you choose and cuts clips around the moments you logged.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>MatchTracker saves your match clips, pictures and replays to your photo library.</string>
+	<string>Match Tracks saves your match clips, pictures and replays to your photo library.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>MatchTracker records sideline video and cuts clips around the moments you logged.</string>
+	<string>Match Tracks records sideline video and cuts clips around the moments you logged.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>MatchTracker records sound with your sideline video.</string>
+	<string>Match Tracks records sound with your sideline video.</string>
 </dict>
 </plist>

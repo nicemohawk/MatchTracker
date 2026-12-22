@@ -524,7 +524,7 @@ private final class ReplayScene {
             drawText(value.label, size: 38, weight: .medium, alpha: arrival * 0.7, at: CGPoint(x: x, y: 1746), alignment: .center)
         }
         // Above the numbers rather than under them: Stories' bottom controls cover the last fifth of the frame.
-        drawText("MatchTracker  \(ShareCardLink.shortText)", size: 30, weight: .semibold,
+        drawText("Match Tracks  \(ShareCardLink.shortText)", size: 30, weight: .semibold,
                  alpha: 0.4 * arrival + 0.4 * now.closing, at: CGPoint(x: canvas.width / 2, y: 1602), alignment: .center)
     }
 

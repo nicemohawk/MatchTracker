@@ -7,6 +7,8 @@
 //   2. The geocoder's area of interest, which is usually the park or facility name.
 //   3. The street ("W Union St Field"), then neighborhood/city as a last resort.
 // Purely cosmetic and best-effort: nil means "keep whatever name you have".
+// The name is saved with the field and sent to the community database, so it is never localized:
+// the same place gets the same name whatever language this phone is in.
 
 import MapKit
 import CoreLocation
@@ -19,9 +21,9 @@ enum FieldNamer {
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first
         if let area = placemark?.areasOfInterest?.first, !area.isEmpty { return area }
-        if let street = placemark?.thoroughfare, !street.isEmpty { return String(localized: "\(street) Field") }
+        if let street = placemark?.thoroughfare, !street.isEmpty { return "\(street) Field" }
         if let neighborhood = placemark?.subLocality ?? placemark?.locality, !neighborhood.isEmpty {
-            return String(localized: "\(neighborhood) Field")
+            return "\(neighborhood) Field"
         }
         return nil
     }

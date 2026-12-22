@@ -51,6 +51,20 @@ enum ShareCardLink {
     static let url = URL(string: "https://nicemohawk.com/matchtracker/?utm_source=share&utm_medium=app&utm_campaign=card")!
 }
 
+/// The link a player sends a teammate, apart from the picture's so the two can be told apart.
+enum InviteLink {
+    static let url = URL(string: "https://nicemohawk.com/matchtracker?utm_source=app&utm_medium=share&utm_campaign=invite")!
+
+    /// What goes with the link: the team's own invite when there is one (its format is read back
+    /// by `TeamInvite(pasted:)`, so it is kept exactly), otherwise a few plain words.
+    static func message(team: TeamInvite?) -> String {
+        guard let team else {
+            return String(localized: "I track my matches with Match Tracks on my Apple Watch. Have a look:\n\(url.absoluteString)")
+        }
+        return "\(team.message)\n\n" + String(localized: "New to Match Tracks? Get it here: \(url.absoluteString)")
+    }
+}
+
 struct ShareCard: View {
     var match: ShareMatch
     var style: ShareCardStyle
@@ -367,7 +381,7 @@ struct ShareCard: View {
     /// The app's name and where to find it, small and quiet, on one line.
     private var wordmark: some View {
         HStack(spacing: 6) {
-            Text("MatchTracker").font(.system(size: 11, weight: .semibold))
+            Text("Match Tracks").font(.system(size: 11, weight: .semibold))
             Text(ShareCardLink.shortText).font(.system(size: 10, weight: .medium)).opacity(0.8)
         }
         .opacity(0.62)
