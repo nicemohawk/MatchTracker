@@ -96,8 +96,8 @@ Notes for whoever edits the page:
   `AnalyticsInstallIdentifier` (a file in the app's own Application Support folder, excluded from
   backup) and passed to the SDK as its default user; the SDK's own default is derived from the vendor
   identifier, which our other apps share, and isn't used.
-- Once the server has finished deleting routes sent by earlier versions, "The app doesn't send your
-  route to our server. Routes sent by earlier versions are being deleted from it." can become "We never
+- Once the server has finished deleting routes sent by earlier versions, "Your route is never sent
+  to our server. Routes sent by earlier versions are being deleted from it." can become "We never
   receive or store your route." Not before. Never write that a route "never leaves your devices": it is
   saved to Apple Health, which can sync through the player's iCloud, and backups hold the app's data.
 
@@ -125,7 +125,7 @@ join or share with a team:
   the average position in the team's formation. Also the match's start time, its sport and the field
   it was played on (a number, not a name), and every event of the match: the goals, cards, flags and
   notes you log, and the substitutions, half time, start and end that the app detects.
-- The app doesn't send your route to our server. Routes sent by earlier versions are being deleted from
+- Your route is never sent to our server. Routes sent by earlier versions are being deleted from
   it. The only location the app sends is the outline of a pitch, and only if you turn on Share fields.
   A field you walked, saved or adjusted counts. Field names are not sent.
 - no heart rate is sent, as readings or as an average, and no effort score either. Distance is the only

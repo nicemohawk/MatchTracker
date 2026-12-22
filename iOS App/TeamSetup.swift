@@ -380,7 +380,7 @@ struct TeamPrivacyView: View {
                 } header: {
                     Text("Your team doesn't see")
                 } footer: {
-                    Text("Your route isn't sent to our server. Heart rate and effort are never sent.")
+                    Text("Your route is never sent to our server. Heart rate and effort are never sent.")
                 }
                 Section {
                     Text("A team's captain decides who joins, and everyone on the team sees all of this. For a child, initials or a nickname are enough.")
