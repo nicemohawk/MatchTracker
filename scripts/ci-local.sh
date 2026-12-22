@@ -1,7 +1,8 @@
 #!/bin/bash
 # The Mac checks: the same steps on a developer's Mac, an agent's session and the self-hosted runner.
 #
-#   scripts/ci-local.sh            Linux checks, Kit tests, iOS and watch builds
+#   scripts/ci-local.sh            Linux checks, Kit tests, iOS and watch builds, and the phone app opened on this
+#                                  repo's own simulator
 #   scripts/ci-local.sh --quick    Linux checks and Kit tests only: run before every push
 #   scripts/ci-local.sh --ui       also the phone smoke and watch UI tests, on this repo's own simulators
 #
@@ -13,7 +14,7 @@ ROOT=$(pwd)
 # xcode-select on the mini points at the Command Line Tools; never rely on it.
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 DERIVED="$ROOT/build/ci-local/DerivedData"
-# The UI tests need a signed app: never let them pick up the unsigned build.
+# The UI tests need a signed app: never let them pick up an unsigned build.
 DERIVED_SIGNED="$ROOT/build/ci-local/DerivedData-signed"
 LOGS="$ROOT/build/ci-local/logs"
 # No single step may run longer than this, so a hang can't eat the whole job.
@@ -39,6 +40,7 @@ WATCH_ID=""
 SIMULATOR_LOCK=""
 CHILD=""
 WATCHDOG=""
+CANCELLED=false
 kill_tree() { # Every process under a pid, deepest first, then the pid itself.
     local child
     for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
@@ -54,17 +56,19 @@ stop_watchdog() {
     WATCHDOG=""
 }
 cleanup() {
+    trap '' INT TERM # A second signal mustn't stop this halfway.
     stop_watchdog
     # Processes first, so nothing is still using the simulators when they shut down.
     if [ -n "$CHILD" ]; then
         kill_tree "$CHILD"
-        wait "$CHILD" 2>/dev/null
+        $CANCELLED || wait "$CHILD" 2>/dev/null
     fi
     # Kept for the next run, because a new simulator's first boot is slow and heavy: take the app
     # off and shut it down, never erase or delete it. Only this repo's own devices.
     for device in "$PHONE_ID" "$WATCH_ID"; do
         [ -n "$device" ] || continue
-        for app in $(app_ids); do xcrun simctl uninstall "$device" "$app" >/dev/null 2>&1; done
+        # A cancelled job has about ten seconds before the runner kills everything.
+        $CANCELLED || for app in $(app_ids); do xcrun simctl uninstall "$device" "$app" >/dev/null 2>&1; done
         xcrun simctl shutdown "$device" >/dev/null 2>&1
     done
     [ -n "$SIMULATOR_LOCK" ] && rm -rf "$SIMULATOR_LOCK"
@@ -76,12 +80,12 @@ app_ids() { # The app and its UI test runners, on either device.
 trap cleanup EXIT
 # Each step runs in the background and the script waits on it, so a cancelled job reaches these
 # traps at once instead of after the step finishes.
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'CANCELLED=true; exit 130' INT
+trap 'CANCELLED=true; exit 143' TERM
 
 SUMMARY=()
 FAILED=0
-step() { # name, command...
+step() { # name, command...: succeeds if the command did
     local name=$1; shift
     local log="$LOGS/$(echo "$name" | tr ' A-Z' '-a-z').log"
     local started=$SECONDS status
@@ -100,6 +104,7 @@ step() { # name, command...
         FAILED=1
         grep -E "error:|failed|FAIL|ran past" "$log" | sort -u | head -20
     fi
+    return "$status"
 }
 detail() { # The test count, where the step ran tests.
     local counts
@@ -138,9 +143,25 @@ step "Repository checks" python3 scripts/ci-checks.py
 if [ -f MatchTrackerKit/Package.swift ]; then
     step "Kit tests" swift test --package-path MatchTrackerKit --jobs "$TEST_JOBS"
     if $RUN_BUILDS; then
-        # Plain builds, unsigned: nothing here runs, so CloudKit never meets the missing signature.
-        step "iOS build" xcodebuild build -scheme MatchTracker -destination "generic/platform=iOS Simulator" -jobs "$BUILD_JOBS" \
-            -derivedDataPath "$DERIVED" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
+        lock_simulators
+        PHONE_ID=$(simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro") || exit 1
+        if $RUN_UI; then
+            WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
+            pair_simulators
+        fi
+        # Signed for the simulator (the default, which needs no certificate): an unsigned app crashes in CloudKit.
+        if step "iOS build" xcodebuild build-for-testing -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
+            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO; then
+            # A build and the Kit tests can both be green on an app that crashes when it opens.
+            # In series: parallel testing clones simulators this script wouldn't know to shut down.
+            step "Launch tests" xcodebuild test-without-building -scheme MatchTracker -destination "id=$PHONE_ID" \
+                -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/LaunchTests" -parallel-testing-enabled NO \
+                -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
+            # xcodebuild also succeeds when it finds no test to run.
+            grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" "$LOGS/launch-tests.log" ||
+                { SUMMARY+=("FAIL  Launch tests: none ran, or some were skipped"); FAILED=1; }
+        fi
+        # Unsigned: it isn't run here.
         step "Watch build" xcodebuild build -scheme "MatchTracker Watch App" -destination "generic/platform=watchOS Simulator" -jobs "$BUILD_JOBS" \
             -derivedDataPath "$DERIVED" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
     else
@@ -148,12 +169,6 @@ if [ -f MatchTrackerKit/Package.swift ]; then
     fi
 
     if $RUN_UI; then
-        lock_simulators
-        PHONE_ID=$(simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro") || exit 1
-        WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
-        pair_simulators
-        # Signed for the simulator (the default): an unsigned app crashes in CloudKit before any test starts.
-        # In series: parallel testing clones simulators this script wouldn't know to shut down.
         step "Phone smoke tests" xcodebuild test -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/SmokeTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
