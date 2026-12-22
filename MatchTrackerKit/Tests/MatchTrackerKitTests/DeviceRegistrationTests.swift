@@ -81,7 +81,7 @@ final class StubAttestation: DeviceAttestation, @unchecked Sendable {
     }
 }
 
-final class MemoryCredentialStore: DeviceCredentialStore, @unchecked Sendable {
+class MemoryCredentialStore: DeviceCredentialStore, @unchecked Sendable {
     private let lock = NSLock()
     private var storedDeviceID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
     private var storedSecret: String?
@@ -92,6 +92,11 @@ final class MemoryCredentialStore: DeviceCredentialStore, @unchecked Sendable {
     var secret: String? { get { lock.withLock { storedSecret } } set { lock.withLock { storedSecret = newValue } } }
     var attestKeyID: String? { get { lock.withLock { storedKeyID } } set { lock.withLock { storedKeyID = newValue } } }
     var backoff: DeviceRegistrationBackoff? { get { lock.withLock { storedBackoff } } set { lock.withLock { storedBackoff = newValue } } }
+}
+
+/// A store whose Keychain writes silently fail.
+final class ForgetfulCredentialStore: MemoryCredentialStore, @unchecked Sendable {
+    override var secret: String? { get { nil } set {} }
 }
 
 // MARK: - Tests
@@ -516,6 +521,52 @@ final class DeviceRegistrationTests: XCTestCase {
         XCTAssertFalse(TeamCodeMigration.startedHere(TeamMembership(code: "A", captainName: "Maya"), playerName: "Ben"))
         XCTAssertFalse(TeamCodeMigration.startedHere(TeamMembership(code: "A"), playerName: "Ben"))
         XCTAssertFalse(TeamCodeMigration.startedHere(TeamMembership(code: "A", captainName: ""), playerName: ""))
+    }
+
+    func testARecordedOriginBeatsTheNameGuess() {
+        // Joined through an invite whose captain happens to share the player's name.
+        XCTAssertFalse(TeamCodeMigration.startedHere(TeamMembership(code: "A", captainName: "Ben", startedHere: false), playerName: "Ben"))
+        XCTAssertTrue(TeamCodeMigration.startedHere(TeamMembership(code: "A", startedHere: true), playerName: "Ben"))
+        let data = try! JSONEncoder().encode(TeamMembership(code: "A", startedHere: true))
+        XCTAssertEqual(try JSONDecoder().decode(TeamMembership.self, from: data).startedHere, true)
+        XCTAssertNil(try JSONDecoder().decode(TeamMembership.self, from: Data(#"{"code":"A"}"#.utf8)).startedHere)
+    }
+
+    func testQueuedMatchesFollowATeamToItsNewCode() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let queue = UploadQueue(directory: directory, client: makeRegistrar())
+        func payload(team: String?) -> MatchPayload {
+            MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 1), coordinates: [], events: [], fieldUUID: nil, teamCode: team, stats: MatchStats(totalDistanceMeters: 1))
+        }
+        try queue.enqueue(match: payload(team: "OLD123"))
+        try queue.enqueue(match: payload(team: "KEEP99"))
+
+        queue.replaceTeamCode("OLD123", with: "NEW12345")
+
+        let codes = Set(queue.pending.compactMap { item in
+            (try? { () -> MatchPayload in
+                let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+                return try decoder.decode(MatchPayload.self, from: item.payloadJSON)
+            }())?.teamCode
+        })
+        XCTAssertEqual(codes, ["NEW12345", "KEEP99"])
+        // And it was written through, so a relaunch sees the same.
+        XCTAssertEqual(UploadQueue(directory: directory, client: makeRegistrar()).pending.count, 2)
+    }
+
+    func testASecretTheStoreCannotKeepIsAFailureNotASuccess() async throws {
+        healthyServer()
+        let store = ForgetfulCredentialStore()
+        do { _ = try await makeRegistrar(store: store).ensureRegistered(); XCTFail() } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .storageFailed)
+        }
+        XCTAssertEqual(store.backoff?.failureCount, 1, "backs off instead of attesting again on every call")
+        let before = RoutedURLProtocol.requests.count
+        do { _ = try await makeRegistrar(store: store).ensureRegistered(); XCTFail() } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .backingOff(until: clock.addingTimeInterval(30)))
+        }
+        XCTAssertEqual(RoutedURLProtocol.requests.count, before)
     }
 
     // MARK: Support
