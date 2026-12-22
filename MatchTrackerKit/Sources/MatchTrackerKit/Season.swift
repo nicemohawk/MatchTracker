@@ -187,7 +187,9 @@ public struct SeasonSummary: Equatable, Sendable {
             isFall = calendar.component(.month, from: date) >= 7
         }
 
-        public var title: String { "\(isFall ? "Fall" : "Spring") \(year)" }
+        public var title: String {
+            isFall ? String(localized: "Fall \(String(year))", bundle: .module) : String(localized: "Spring \(String(year))", bundle: .module)
+        }
 
         public static func < (lhs: Term, rhs: Term) -> Bool {
             (lhs.year, lhs.isFall ? 1 : 0) < (rhs.year, rhs.isFall ? 1 : 0)
@@ -205,17 +207,17 @@ public enum MatchHeadline {
         let season = SeasonSummary(history.filter { $0.id != digest.id && $0.startDate < digest.startDate } + [digest])
         let bests = season.bestsSet(by: digest.id)
         if bests.contains(.topSpeed), let speed = digest.topSpeedMetersPerSecond {
-            return "Your fastest yet: \(units.speed(speed).text)."
+            return String(localized: "Your fastest yet: \(units.speed(speed).text).", bundle: .module)
         }
         if bests.contains(.distance), let distance = digest.distanceMeters {
-            return "The most ground you've covered in a match: \(units.distance(distance).text)."
+            return String(localized: "The most ground you've covered in a match: \(units.distance(distance).text).", bundle: .module)
         }
         if let scoring = scoring(digest) { return scoring }
         if bests.contains(.recovery), let recovery = digest.recoveryBPM {
-            return "Your quickest recovery yet: \(Int(recovery)) beats in a minute."
+            return String(localized: "Your quickest recovery yet: \(Int(recovery)) beats in a minute.", bundle: .module)
         }
         if bests.contains(.sprints), let sprints = digest.sprintCount {
-            return "More sprints than any match before: \(sprints)."
+            return String(localized: "More sprints than any match before: \(sprints).", bundle: .module)
         }
 
         // Against the same kind of match, per hour played: a 60-minute indoor game and a
@@ -232,21 +234,22 @@ public enum MatchHeadline {
         // As usual isn't news.
         guard abs(pace - usual) / usual >= 0.05 else { return nil }
         let amount = units.distance(abs(difference)).text
-        return difference > 0 ? "You covered \(amount) more than usual." : "You covered \(amount) less than usual."
+        return difference > 0 ? String(localized: "You covered \(amount) more than usual.", bundle: .module) : String(localized: "You covered \(amount) less than usual.", bundle: .module)
     }
 
     private static func scoring(_ digest: MatchDigest) -> String? {
         switch (digest.myGoals, digest.myAssists) {
         case (0, 0): return nil
-        case (0, 1): return "You set up a goal."
-        case (0, let assists): return "You set up \(assists) goals."
-        case (3, _): return "A hat-trick."
-        case (1, 0): return "You scored."
-        case (2, 0): return "You scored twice."
-        case (let goals, 0): return "You scored \(goals)."
-        case (1, 1): return "You scored and set one up."
+        case (0, 1): return String(localized: "You set up a goal.", bundle: .module)
+        case (0, let assists): return String(localized: "You set up \(assists) goals.", bundle: .module)
+        case (3, _): return String(localized: "A hat-trick.", bundle: .module)
+        case (1, 0): return String(localized: "You scored.", bundle: .module)
+        case (2, 0): return String(localized: "You scored twice.", bundle: .module)
+        case (let goals, 0): return String(localized: "You scored \(goals).", bundle: .module)
+        case (1, 1): return String(localized: "You scored and set one up.", bundle: .module)
         case (let goals, let assists):
-            return "You scored \(goals == 2 ? "twice" : "\(goals)") and set up \(assists)."
+            return goals == 2 ? String(localized: "You scored twice and set up \(assists).", bundle: .module)
+                : String(localized: "You scored \(goals) and set up \(assists).", bundle: .module)
         }
     }
 }

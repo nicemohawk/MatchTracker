@@ -99,22 +99,22 @@ final class WorkoutManager: NSObject {
             let nsError = error as NSError
             guard nsError.domain == HKError.errorDomain,
                   let code = HKError.Code(rawValue: nsError.code) else {
-                message = "Couldn't start the match."
+                message = String(localized: "Couldn't start the match.")
                 return
             }
             switch code {
             case .errorBackgroundWorkoutSessionNotAllowed:
-                message = "The watch was asleep when the match tried to start. Wake it and tap Start again."
+                message = String(localized: "The watch was asleep when the match tried to start. Wake it and tap Start again.")
             case .errorAnotherWorkoutSessionStarted:
-                message = "Another app is already recording a workout. End that one, then start again."
+                message = String(localized: "Another app is already recording a workout. End that one, then start again.")
             case .errorAuthorizationDenied, .errorAuthorizationNotDetermined, .errorRequiredAuthorizationDenied:
-                message = "MatchTracker needs permission to record workouts. Allow it under Health in the Watch app."
+                message = String(localized: "MatchTracker needs permission to record workouts. Allow it under Health in the Watch app.")
             case .errorDatabaseInaccessible:
-                message = "Health data is locked. Unlock the watch and start again."
+                message = String(localized: "Health data is locked. Unlock the watch and start again.")
             case .errorHealthDataUnavailable, .errorHealthDataRestricted:
-                message = "This watch can't record workouts."
+                message = String(localized: "This watch can't record workouts.")
             default:
-                message = "Couldn't start the match."
+                message = String(localized: "Couldn't start the match.")
             }
         }
     }

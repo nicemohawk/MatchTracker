@@ -16,8 +16,8 @@ struct MatchReplayRenderer: Sendable {
 
         var errorDescription: String? {
             switch self {
-            case .nothingToReplay: return "This match has no route to replay."
-            case .writing(let reason): return "The video couldn't be made. \(reason)"
+            case .nothingToReplay: return String(localized: "This match has no route to replay.")
+            case .writing(let reason): return String(localized: "The video couldn't be made. \(reason)")
             }
         }
     }
@@ -61,7 +61,7 @@ struct MatchReplayRenderer: Sendable {
         guard let scene = ReplayScene(match: match, showsFieldName: showsFieldName) else { throw Failure.nothingToReplay }
         guard let context = CGContext(data: nil, width: Int(Self.size.width), height: Int(Self.size.height),
                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: Self.bitmapInfo) else { throw Failure.writing("Not enough memory.") }
+                                      bitmapInfo: Self.bitmapInfo) else { throw Failure.writing(String(localized: "Not enough memory.")) }
         scene.draw(at: screenTime, in: context)
         guard let image = context.makeImage() else { throw Failure.writing("Not enough memory.") }
         return image
@@ -129,17 +129,17 @@ struct MatchReplayRenderer: Sendable {
 
     private func append(frame: Int, of scene: ReplayScene, to adaptor: AVAssetWriterInputPixelBufferAdaptor,
                         writer: AVAssetWriter) throws {
-        guard let pool = adaptor.pixelBufferPool else { throw Failure.writing("Not enough memory.") }
+        guard let pool = adaptor.pixelBufferPool else { throw Failure.writing(String(localized: "Not enough memory.")) }
         var created: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &created)
-        guard let buffer = created else { throw Failure.writing("Not enough memory.") }
+        guard let buffer = created else { throw Failure.writing(String(localized: "Not enough memory.")) }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: Int(Self.size.width),
                                       height: Int(Self.size.height), bitsPerComponent: 8,
                                       bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: Self.bitmapInfo) else {
-            throw Failure.writing("Not enough memory.")
+            throw Failure.writing(String(localized: "Not enough memory."))
         }
         scene.draw(at: Double(frame) / Double(Self.framesPerSecond), in: context)
         let time = CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(Self.framesPerSecond))
@@ -472,7 +472,7 @@ private final class ReplayScene {
                      at: CGPoint(x: canvas.width / 2 + dashWidth / 2 + 22, y: 232), alignment: .left, kit: true)
             let nameEdge: CGFloat = 230
             if let opponent = match.opponent {
-                let team = match.teamName ?? "Us"
+                let team = match.teamName ?? String(localized: "Us", comment: "Our team, in a score")
                 let room = canvas.width / 2 - nameEdge - 54
                 // Both names at the size the longer one needs.
                 let widest = [team, opponent].map {
@@ -496,9 +496,9 @@ private final class ReplayScene {
     }
 
     private func clockText(_ now: Instant) -> String {
-        if now.closing > 0 { return "Full time" }
+        if now.closing > 0 { return String(localized: "Full time") }
         if case .pause(let index, _) = now.phase {
-            return timeline.chapters.count == 2 && index == 0 ? "Half-time" : "Break"
+            return timeline.chapters.count == 2 && index == 0 ? String(localized: "Half-time") : String(localized: "Break", comment: "A pause between periods of a match")
         }
         let seconds = Int(timeline.playSeconds(at: now.date))
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
@@ -531,13 +531,13 @@ private final class ReplayScene {
     private func running(_ final: ShareNumber, at date: Date) -> ShareNumber {
         let runs = replay.runs.filter { $0.end <= date }
         switch final.label {
-        case "Distance":
+        case ShareNumber.Label.distance:
             return ShareNumber(units.distance(replay.distance(at: date)), label: final.label)
-        case "Top speed":
+        case ShareNumber.Label.topSpeed:
             return ShareNumber(units.speed(min(runs.map(\.peakSpeed).max() ?? 0, replay.topSpeed ?? 0)), label: final.label)
-        case "Sprint", "Sprints":
+        case ShareNumber.Label.sprint, ShareNumber.Label.sprints:
             let count = runs.filter(\.isSprint).count
-            return ShareNumber(value: "\(count)", label: count == 1 ? "Sprint" : "Sprints")
+            return ShareNumber(value: "\(count)", label: count == 1 ? ShareNumber.Label.sprint : ShareNumber.Label.sprints)
         default:
             return final
         }
@@ -551,7 +551,7 @@ private final class ReplayScene {
             let alpha = ease(now.opening / 0.35) * leave
             let lift = 24 * (1 - ease(now.opening / 0.5))
             drawScrimBand(around: center.y, height: 560, opacity: 0.8 * alpha, in: cg)
-            drawText(match.opponent.map { "v \($0)" } ?? "Match replay", size: 104, weight: .heavy, alpha: alpha,
+            drawText(match.opponent.map { "v \($0)" } ?? String(localized: "Match replay"), size: 104, weight: .heavy, alpha: alpha,
                      at: CGPoint(x: center.x, y: center.y - 46 + lift), alignment: .center, maximumWidth: canvas.width - 160)
             drawText(match.subtitle(showsFieldName: showsFieldName), size: 46, weight: .medium, alpha: alpha * 0.8,
                      at: CGPoint(x: center.x, y: center.y + 48 + lift), alignment: .center, maximumWidth: canvas.width - 160)
@@ -581,10 +581,10 @@ private final class ReplayScene {
         guard age < Self.calloutSeconds else { return nil }
         let alpha = min(ease(age / 0.15), ease((Self.calloutSeconds - age) / 0.25))
         switch moment.kind {
-        case .myGoal: return ("You scored", alpha)
-        case .goalForUs: return ("Goal", alpha)
-        case .goalAgainst: return ("They scored", alpha)
-        case .assist: return ("Assist", alpha)
+        case .myGoal: return (String(localized: "You scored"), alpha)
+        case .goalForUs: return (String(localized: "Goal"), alpha)
+        case .goalAgainst: return (String(localized: "They scored"), alpha)
+        case .assist: return (String(localized: "Assist"), alpha)
         }
     }
 

@@ -23,13 +23,13 @@ struct ControlsView: View {
             ScrollView {
                 Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                     GridRow {
-                        tile("End", systemImage: "xmark", tint: WatchTheme.loss, height: tileHeight) {
+                        tile(String(localized: "End"), systemImage: "xmark", tint: WatchTheme.loss, height: tileHeight) {
                             logTap("End")
                             WatchHaptics.click()
                             leftAt = workoutManager.leftThePitchAt
                             confirmingEnd = true
                         }
-                        tile(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill",
+                        tile(isPaused ? String(localized: "Resume") : String(localized: "Pause"), systemImage: isPaused ? "play.fill" : "pause.fill",
                              tint: WatchTheme.sprint, height: tileHeight) {
                             logTap(isPaused ? "Resume" : "Pause")
                             WatchHaptics.notify()
@@ -37,12 +37,12 @@ struct ControlsView: View {
                         }
                     }
                     GridRow {
-                        tile("Lock", systemImage: "drop.fill", tint: WatchTheme.pace, height: tileHeight) {
+                        tile(String(localized: "Lock", comment: "Button that locks the watch screen against taps"), systemImage: "drop.fill", tint: WatchTheme.pace, height: tileHeight) {
                             WatchHaptics.click()
                             WKInterfaceDevice.current().enableWaterLock()
                         }
                         if WatchSettings.refereeMode {
-                            tile("Half", systemImage: "flag.fill", tint: WatchTheme.turf, height: tileHeight) {
+                            tile(String(localized: "Half", comment: "Button that ends the current half of a match; keep it short"), systemImage: "flag.fill", tint: WatchTheme.turf, height: tileHeight) {
                                 WatchHaptics.click()
                                 workoutManager.log(workoutManager.periodInProgress ? .periodEnd : .periodStart)
                             }
@@ -75,7 +75,7 @@ struct ControlsView: View {
     @ViewBuilder
     private func subTile(height: CGFloat) -> some View {
         let onPitch = workoutManager.onPitch
-        let button = tile(onPitch ? "Sub Out" : "Back On",
+        let button = tile(onPitch ? String(localized: "Sub Out", comment: "Button: the player leaves the pitch as a substitute") : String(localized: "Back On", comment: "Button: the player returns to the pitch"),
                           systemImage: onPitch ? "figure.walk.departure" : "figure.run",
                           tint: onPitch ? WatchTheme.bench : WatchTheme.turf, height: height) {
             workoutManager.toggleSub()

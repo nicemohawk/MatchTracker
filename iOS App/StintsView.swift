@@ -101,22 +101,22 @@ struct StintsChapter: View {
     private var rows: [(start: Date, text: String)] {
         if let games {
             return games.map { game in
-                let length = "\(minutes(game.end.timeIntervalSince(game.start))) min"
+                let length = String(localized: "\(minutes(game.end.timeIntervalSince(game.start))) min")
                 guard let outcome = game.outcome ?? game.score?.outcome else { return (game.start, length) }
-                return (game.start, "\(length), \(outcome == .won ? "won" : outcome == .lost ? "lost" : "drew")")
+                return (game.start, outcome == .won ? String(localized: "\(length), won") : outcome == .lost ? String(localized: "\(length), lost") : String(localized: "\(length), drew"))
             }
         }
         guard stints.games.count > 1 else { return [] }
         return stints.games.compactMap { block in
-            block.first.map { ($0.start, "\(minutes(block.reduce(0) { $0 + $1.duration })) min") }
+            block.first.map { ($0.start, String(localized: "\(minutes(block.reduce(0) { $0 + $1.duration })) min")) }
         }
     }
 
     @ViewBuilder
     private func numbers(stretching: Bool) -> some View {
-        number("\(playing.count)", nil, "Stints", stretching)
-        number("\(minutes(longest))", "min", "Longest", stretching)
-        if let recovery = stints.recovery { number("\(Int(recovery))", "bpm", "Recovery in a minute", stretching) }
+        number("\(playing.count)", nil, String(localized: "Stints"), stretching)
+        number("\(minutes(longest))", String(localized: "min"), String(localized: "Longest"), stretching)
+        if let recovery = stints.recovery { number("\(Int(recovery))", String(localized: "bpm"), String(localized: "Recovery in a minute"), stretching) }
     }
 
     private func number(_ value: String, _ unit: String?, _ label: String, _ stretching: Bool) -> some View {

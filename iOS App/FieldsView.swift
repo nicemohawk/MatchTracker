@@ -271,23 +271,23 @@ enum FieldsNotice: Identifiable {
 
     var title: String {
         switch self {
-        case .nothingFound: return "No Fields Found"
-        case .zoomIn: return "Zoom In First"
-        case .locationOff: return "Location Is Off"
-        case .locationUnavailable: return "Couldn’t Find You"
+        case .nothingFound: return String(localized: "No Fields Found")
+        case .zoomIn: return String(localized: "Zoom In First")
+        case .locationOff: return String(localized: "Location Is Off")
+        case .locationUnavailable: return String(localized: "Couldn’t Find You")
         }
     }
 
     var message: String {
         switch self {
         case .nothingFound:
-            return "MatchTracker couldn’t make out a field in this view. Try with one field filling the screen, or draw its corners."
+            return String(localized: "MatchTracker couldn’t make out a field in this view. Try with one field filling the screen, or draw its corners.")
         case .zoomIn:
-            return "Detection works when a field takes up a good part of the screen."
+            return String(localized: "Detection works when a field takes up a good part of the screen.")
         case .locationOff:
-            return "Allow location for MatchTracker in Settings to show where you are on the map."
+            return String(localized: "Allow location for MatchTracker in Settings to show where you are on the map.")
         case .locationUnavailable:
-            return "Your location isn’t available right now. You can still move the map by hand."
+            return String(localized: "Your location isn’t available right now. You can still move the map by hand.")
         }
     }
 }

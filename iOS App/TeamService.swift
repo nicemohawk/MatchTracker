@@ -140,13 +140,13 @@ enum TeamService {
     static func explain(_ error: Error) -> String {
         switch error {
         case let error as URLError where [.notConnectedToInternet, .dataNotAllowed, .networkConnectionLost].contains(error.code):
-            return "You're offline. Connect and try again."
+            return String(localized: "You're offline. Connect and try again.")
         case is NotReady:
-            return "Team features are still setting up on this device. Try again in a moment."
+            return String(localized: "Team features are still setting up on this device. Try again in a moment.")
         case APIError.httpStatus(401), APIError.httpStatus(403):
-            return "This team isn't sharing with you. You may have been taken off it, or the code may be wrong."
+            return String(localized: "This team isn't sharing with you. You may have been taken off it, or the code may be wrong.")
         default:
-            return "The team service isn't answering. Your own matches are safe."
+            return String(localized: "The team service isn't answering. Your own matches are safe.")
         }
     }
 
@@ -159,7 +159,7 @@ enum TeamService {
     static func explainNote(_ error: Error) -> String {
         switch error {
         case APIError.httpStatus(402), APIError.httpStatus(403):
-            return "MatchTracker couldn't confirm your subscription yet. Try again in a minute."
+            return String(localized: "MatchTracker couldn't confirm your subscription yet. Try again in a minute.")
         default: return explain(error)
         }
     }

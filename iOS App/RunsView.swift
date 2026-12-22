@@ -10,9 +10,9 @@ import SwiftUI
 extension MatchRun.Heading {
     var title: String {
         switch self {
-        case .forward: return "Forward"
-        case .back: return "Back"
-        case .across: return "Across"
+        case .forward: return String(localized: "Forward", comment: "Direction of a run: toward the opponent's goal")
+        case .back: return String(localized: "Back", comment: "Direction of a run: toward your own goal")
+        case .across: return String(localized: "Across", comment: "Direction of a run: sideways across the pitch")
         }
     }
 
@@ -50,7 +50,7 @@ extension MatchRun {
     /// "14.9 mph over 32 yd in 4 seconds".
     var spoken: String {
         let units = UnitSystem.current
-        return "\(units.speed(peakSpeed).spoken) over \(units.shortDistance(distanceMeters).spoken) in \(duration.formatted(.number.precision(.fractionLength(0)))) seconds"
+        return String(localized: "\(units.speed(peakSpeed).spoken) over \(units.shortDistance(distanceMeters).spoken) in \(duration.formatted(.number.precision(.fractionLength(0)))) seconds")
     }
 }
 
@@ -153,7 +153,7 @@ struct RunDetailCard: View {
 
     private var everything: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(runs.count) runs, \(report.sprints == 1 ? "1 sprint" : "\(report.sprints) sprints")").font(.headline)
+            Text("\(runs.count) runs, \(String(localized: "\(report.sprints) sprints"))").font(.headline)
             if report.knowsHeadings {
                 let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                                                                  : AnyLayout(HStackLayout(spacing: 18))
@@ -224,8 +224,8 @@ struct RunDetailCard: View {
     @ViewBuilder
     private func figures(_ run: MatchRun) -> some View {
         let units = UnitSystem.current
-        figure(units.speed(run.peakSpeed), "Top speed")
-        figure(units.shortDistance(run.distanceMeters), "Distance")
+        figure(units.speed(run.peakSpeed), String(localized: "Top speed"))
+        figure(units.shortDistance(run.distanceMeters), String(localized: "Distance"))
         VStack(alignment: .leading, spacing: 0) {
             (Text(run.duration.formatted(.number.precision(.fractionLength(0)))).font(.figure(.title)) + Text(" sec").font(.subheadline))
             Text("Lasted").font(.subheadline).foregroundStyle(.secondary)
@@ -295,9 +295,9 @@ struct RunsChapter: View {
 
     @ViewBuilder
     private var numbers: some View {
-        number("\(report.runs.count)", "Runs", note: usual.map { "Usually \(Int($0.rounded()))" })
-        number("\(report.sprints)", "Sprints", note: nil)
-        if let gap = report.typicalGap { number(RunReport.spoken(gap), "Between runs", note: nil) }
+        number("\(report.runs.count)", String(localized: "Runs"), note: usual.map { String(localized: "Usually \(Int($0.rounded()))") })
+        number("\(report.sprints)", String(localized: "Sprints"), note: nil)
+        if let gap = report.typicalGap { number(RunReport.spoken(gap), String(localized: "Between runs"), note: nil) }
     }
 
     private func number(_ value: String, _ label: String, note: String?) -> some View {
@@ -319,8 +319,8 @@ private struct HalvesBars: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Runs an hour").font(.subheadline).foregroundStyle(Theme.secondaryLabel)
-            bar("First half", first)
-            bar("Second half", second)
+            bar(String(localized: "First half"), first)
+            bar(String(localized: "Second half"), second)
         }
     }
 
@@ -362,7 +362,7 @@ private struct RunRow: View {
                         .frame(minWidth: 36, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(run.title ?? run.story ?? (run.isSprint ? "Sprint" : "Run")).font(.body)
-                        if let detail = run.title == nil ? run.gapBefore.map({ "\(RunReport.spoken($0)) since the last" }) : run.story {
+                        if let detail = run.title == nil ? run.gapBefore.map({ String(localized: "\(RunReport.spoken($0)) since the last") }) : run.story {
                             Text(detail).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
@@ -382,7 +382,7 @@ private struct RunRow: View {
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([minutes.spoken(for: run.segment.interval.start), run.title ?? (run.isSprint ? "Sprint" : "Run")].joined(separator: ", "))
+        .accessibilityLabel([minutes.spoken(for: run.segment.interval.start), run.title ?? (run.isSprint ? String(localized: "Sprint") : String(localized: "Run"))].joined(separator: ", "))
         .accessibilityValue([run.spoken, run.story].compactMap { $0 }.joined(separator: ", "))
     }
 }

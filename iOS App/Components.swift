@@ -25,22 +25,22 @@ extension MatchEventKind {
 
     var title: String {
         switch self {
-        case .matchStart: return "Match Start"
-        case .matchEnd: return "Match End"
-        case .periodStart: return "Period Start"
-        case .periodEnd: return "Period End"
-        case .subIn: return "Sub In"
-        case .subOut: return "Sub Out"
-        case .goalForUs: return "Goal For Us"
-        case .goalAgainstUs: return "Goal Against"
-        case .goalMine: return "My Goal"
-        case .assist: return "Assist"
-        case .flag: return "Flag"
-        case .yellowCard: return "Yellow Card"
-        case .redCard: return "Red Card"
-        case .foul: return "Foul"
-        case .turnover: return "Turnover"
-        case .timeout: return "Timeout"
+        case .matchStart: return String(localized: "Match Start")
+        case .matchEnd: return String(localized: "Match End")
+        case .periodStart: return String(localized: "Period Start")
+        case .periodEnd: return String(localized: "Period End")
+        case .subIn: return String(localized: "Sub In")
+        case .subOut: return String(localized: "Sub Out", comment: "Button: the player leaves the pitch as a substitute")
+        case .goalForUs: return String(localized: "Goal For Us")
+        case .goalAgainstUs: return String(localized: "Goal Against")
+        case .goalMine: return String(localized: "My Goal")
+        case .assist: return String(localized: "Assist")
+        case .flag: return String(localized: "Flag")
+        case .yellowCard: return String(localized: "Yellow Card")
+        case .redCard: return String(localized: "Red Card")
+        case .foul: return String(localized: "Foul")
+        case .turnover: return String(localized: "Turnover")
+        case .timeout: return String(localized: "Timeout")
         }
     }
 

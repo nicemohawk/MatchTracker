@@ -126,9 +126,9 @@ struct StartMatchView: View {
 private extension MatchFormat {
     var startTitle: String {
         switch self {
-        case .match: return "Match"
-        case .smallSided: return "Pickup"
-        case .indoor: return "Indoor"
+        case .match: return String(localized: "Match")
+        case .smallSided: return String(localized: "Pickup", comment: "A casual match without formal sides, like a pickup game")
+        case .indoor: return String(localized: "Indoor", comment: "A match played on an indoor court or dome")
         }
     }
 }

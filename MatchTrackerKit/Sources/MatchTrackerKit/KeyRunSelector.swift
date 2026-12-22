@@ -78,7 +78,7 @@ public enum KeyRunSelector {
             let categories = KeyRunCategory.allCases.filter { winners[$0]?.id == run.id }
             return KeyRun(categories: categories, segment: run,
                           title: title(categories, goal: decisive?.goal),
-                          detail: interval.end.timeIntervalSince(run.interval.start) <= lateWindow ? "Late in the match" : nil,
+                          detail: interval.end.timeIntervalSince(run.interval.start) <= lateWindow ? String(localized: "Late in the match", bundle: .module) : nil,
                           points: [],
                           fromT: run.interval.start.timeIntervalSince(interval.start),
                           toT: run.interval.end.timeIntervalSince(interval.start))
@@ -100,17 +100,17 @@ public enum KeyRunSelector {
     private static func title(_ categories: [KeyRunCategory], goal: MatchEventKind?) -> String {
         var title: String?
         if categories.contains(.fastest) {
-            title = categories.contains(.longest) ? "Fastest and longest run" : "Fastest run"
+            title = categories.contains(.longest) ? String(localized: "Fastest and longest run", bundle: .module) : String(localized: "Fastest run", bundle: .module)
         } else if categories.contains(.longest) {
-            title = "Longest run"
+            title = String(localized: "Longest run", bundle: .module)
         }
         guard categories.contains(.decisive) else { return title ?? "" }
         let moment: String
         switch goal {
-        case .goalMine: moment = "just before your goal"
-        case .assist: moment = "just before your assist"
-        default: moment = "just before we scored"
+        case .goalMine: moment = String(localized: "just before your goal", bundle: .module)
+        case .assist: moment = String(localized: "just before your assist", bundle: .module)
+        default: moment = String(localized: "just before we scored", bundle: .module)
         }
-        return title.map { "\($0), \(moment)" } ?? "Run \(moment)"
+        return title.map { "\($0), \(moment)" } ?? String(localized: "Run \(moment)", bundle: .module)
     }
 }

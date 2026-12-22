@@ -42,7 +42,7 @@ struct SidelineVideo: Codable, Identifiable, Hashable {
         if let creationDate {
             return formatter.string(from: creationDate)
         }
-        return "Imported clip"
+        return String(localized: "Imported clip")
     }
 }
 

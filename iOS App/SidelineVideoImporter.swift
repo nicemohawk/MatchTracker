@@ -46,7 +46,7 @@ enum SidelineVideoImporter {
 enum SidelineClipExporter {
     struct ExportFailed: LocalizedError {
         let reason: String?
-        var errorDescription: String? { reason ?? "The clip couldn’t be cut from its video." }
+        var errorDescription: String? { reason ?? String(localized: "The clip couldn’t be cut from its video.") }
     }
 
     /// `start` and `end` are seconds into `source`.

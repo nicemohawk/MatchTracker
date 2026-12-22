@@ -135,45 +135,45 @@ struct SummaryView: View {
     private var stats: some View {
         VStack(alignment: .leading, spacing: 10) {
             if WatchSettings.refereeMode {
-                stat("Yellow cards", "\(count(of: .yellowCard))")
-                stat("Red cards", "\(count(of: .redCard))")
-                stat("Fouls", "\(count(of: .foul))")
+                stat(String(localized: "Yellow cards"), "\(count(of: .yellowCard))")
+                stat(String(localized: "Red cards"), "\(count(of: .redCard))")
+                stat(String(localized: "Fouls"), "\(count(of: .foul))")
             }
             if isIndoor {
                 indoorStats
-                stat("Distance", UnitSystem.current.distance(workoutManager.distanceMeters).text)
+                stat(String(localized: "Distance"), UnitSystem.current.distance(workoutManager.distanceMeters).text)
             } else {
-                stat("Distance", UnitSystem.current.distance(workoutManager.distanceMeters).text)
-                if !WatchSettings.refereeMode { stat("Played", timeOnPitch ?? "—") }
+                stat(String(localized: "Distance"), UnitSystem.current.distance(workoutManager.distanceMeters).text)
+                if !WatchSettings.refereeMode { stat(String(localized: "Played"), timeOnPitch ?? "—") }
             }
             let bpm = Int(workoutManager.summaryAverageHeartRate ?? 0)
-            stat("Average heart rate", bpm > 0 ? "\(bpm) BPM" : "—", tint: WatchTheme.heart)
-            stat("Match time", MatchTrackerFormat.hoursMinutesSeconds(workoutManager.elapsedAtPause))
+            stat(String(localized: "Average heart rate"), bpm > 0 ? String(localized: "\(bpm) BPM") : "—", tint: WatchTheme.heart)
+            stat(String(localized: "Match time"), MatchTrackerFormat.hoursMinutesSeconds(workoutManager.elapsedAtPause))
             if !isIndoor {
-                stat("Sprints", workoutManager.summaryRunCounts.map { "\($0.sprints)" } ?? "—")
+                stat(String(localized: "Sprints"), workoutManager.summaryRunCounts.map { "\($0.sprints)" } ?? "—")
             }
-            stat("Active calories", "\(Int(workoutManager.activeCalories)) CAL")
+            stat(String(localized: "Active calories"), String(localized: "\(Int(workoutManager.activeCalories)) CAL"))
         }
     }
 
     @ViewBuilder
     private var indoorStats: some View {
         if !WatchSettings.refereeMode {
-            stat("Played", indoor.map { UnitSystem.minutes($0.workrate.timeOnPitch).text } ?? timeOnPitch ?? "—")
+            stat(String(localized: "Played"), indoor.map { UnitSystem.minutes($0.workrate.timeOnPitch).text } ?? timeOnPitch ?? "—")
             if let stints = indoor?.stints {
-                stat("Stints", "\(stints.playing.count)")
-                stat("Longest stint", UnitSystem.minutes(stints.longest).text)
+                stat(String(localized: "Stints"), "\(stints.playing.count)")
+                stat(String(localized: "Longest stint"), UnitSystem.minutes(stints.longest).text)
                 if let recovery = stints.recovery, recovery >= 1 {
-                    stat("Recovery in a minute", "\(Int(recovery.rounded())) BPM", tint: WatchTheme.heart)
+                    stat(String(localized: "Recovery in a minute"), String(localized: "\(Int(recovery.rounded())) BPM"), tint: WatchTheme.heart)
                 }
             }
         }
     }
 
     private var stripSentence: String {
-        guard let indoor, let stints = indoor.stints else { return "Playing time" }
-        let count = stints.playing.count == 1 ? "one stint" : "\(stints.playing.count) stints"
-        return "Played \(UnitSystem.minutes(indoor.workrate.timeOnPitch).spoken) in \(count)."
+        guard let indoor, let stints = indoor.stints else { return String(localized: "Playing time") }
+        let count = String(localized: "\(stints.playing.count) stints")
+        return String(localized: "Played \(UnitSystem.minutes(indoor.workrate.timeOnPitch).spoken) in \(count).")
     }
 
     private func stat(_ title: String, _ value: String, tint: Color = .white) -> some View {
@@ -211,7 +211,9 @@ struct SummaryView: View {
         .minimumScaleFactor(0.7)
         .frame(minHeight: 24)
         if let earlyEnd = workoutManager.earlyEnd {
-            Text("Ended at \(earlyEnd.date.formatted(date: .omitted, time: .shortened)), \(earlyEnd.hadLeft ? "before you left" : "when play stopped")")
+            Text(earlyEnd.hadLeft
+                 ? "Ended at \(earlyEnd.date.formatted(date: .omitted, time: .shortened)), before you left"
+                 : "Ended at \(earlyEnd.date.formatted(date: .omitted, time: .shortened)), when play stopped")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -272,8 +274,8 @@ private struct FinalScoreQuestion: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
-                side("Us", value: $score.us, tint: WatchTheme.turf)
-                side("Them", value: $score.them, tint: WatchTheme.loss)
+                side(String(localized: "Us", comment: "Our team, in a score"), value: $score.us, tint: WatchTheme.turf)
+                side(String(localized: "Them", comment: "The opposing team, in a score"), value: $score.them, tint: WatchTheme.loss)
             }
             HStack(spacing: 8) {
                 Button("Skip") {

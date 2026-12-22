@@ -64,16 +64,16 @@ public struct KitColors: Hashable, Sendable {
     }
 
     public static let presets: [Preset] = [
-        Preset(id: "green", title: "Bottle Green", cloth: OKLCH(0.318, 0.054, 166), yarn: OKLCH(0.79, 0.13, 155), leaning: 132),
-        Preset(id: "royal", title: "Royal Blue", cloth: OKLCH(0.36, 0.145, 264), yarn: OKLCH(0.79, 0.11, 255)),
-        Preset(id: "navy", title: "Navy", cloth: OKLCH(0.27, 0.075, 262), yarn: OKLCH(0.79, 0.09, 235)),
-        Preset(id: "sky", title: "Sky Blue", cloth: OKLCH(0.43, 0.085, 235), yarn: OKLCH(0.83, 0.10, 228)),
-        Preset(id: "purple", title: "Purple", cloth: OKLCH(0.34, 0.135, 300), yarn: OKLCH(0.79, 0.12, 303)),
-        Preset(id: "claret", title: "Claret", cloth: OKLCH(0.31, 0.105, 12), yarn: OKLCH(0.80, 0.10, 235)),
-        Preset(id: "red", title: "Red", cloth: OKLCH(0.42, 0.165, 27), yarn: OKLCH(0.79, 0.13, 25)),
-        Preset(id: "orange", title: "Orange", cloth: OKLCH(0.45, 0.125, 45), yarn: OKLCH(0.80, 0.14, 60)),
-        Preset(id: "gold", title: "Black and Gold", cloth: OKLCH(0.235, 0.015, 90), yarn: OKLCH(0.84, 0.15, 90)),
-        Preset(id: "black", title: "Black", cloth: OKLCH(0.245, 0.004, 260), yarn: OKLCH(0.82, 0.008, 260))
+        Preset(id: "green", title: String(localized: "Bottle Green", bundle: .module), cloth: OKLCH(0.318, 0.054, 166), yarn: OKLCH(0.79, 0.13, 155), leaning: 132),
+        Preset(id: "royal", title: String(localized: "Royal Blue", bundle: .module), cloth: OKLCH(0.36, 0.145, 264), yarn: OKLCH(0.79, 0.11, 255)),
+        Preset(id: "navy", title: String(localized: "Navy", bundle: .module), cloth: OKLCH(0.27, 0.075, 262), yarn: OKLCH(0.79, 0.09, 235)),
+        Preset(id: "sky", title: String(localized: "Sky Blue", bundle: .module), cloth: OKLCH(0.43, 0.085, 235), yarn: OKLCH(0.83, 0.10, 228)),
+        Preset(id: "purple", title: String(localized: "Purple", bundle: .module), cloth: OKLCH(0.34, 0.135, 300), yarn: OKLCH(0.79, 0.12, 303)),
+        Preset(id: "claret", title: String(localized: "Claret", bundle: .module), cloth: OKLCH(0.31, 0.105, 12), yarn: OKLCH(0.80, 0.10, 235)),
+        Preset(id: "red", title: String(localized: "Red", bundle: .module), cloth: OKLCH(0.42, 0.165, 27), yarn: OKLCH(0.79, 0.13, 25)),
+        Preset(id: "orange", title: String(localized: "Orange", bundle: .module), cloth: OKLCH(0.45, 0.125, 45), yarn: OKLCH(0.80, 0.14, 60)),
+        Preset(id: "gold", title: String(localized: "Black and Gold", bundle: .module), cloth: OKLCH(0.235, 0.015, 90), yarn: OKLCH(0.84, 0.15, 90)),
+        Preset(id: "black", title: String(localized: "Black", bundle: .module), cloth: OKLCH(0.245, 0.004, 260), yarn: OKLCH(0.82, 0.008, 260))
     ]
 
     public static let standard = KitColors(id: "green")!
