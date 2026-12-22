@@ -24,19 +24,34 @@ case "${1:-}" in
     *) echo "usage: scripts/ci-local.sh [--ui]" >&2; exit 2 ;;
 esac
 mkdir -p "$LOGS"
+[ -d "$DEVELOPER_DIR" ] || { echo "No Xcode at $DEVELOPER_DIR; set DEVELOPER_DIR." >&2; exit 1; }
 
 PHONE_ID=""
 WATCH_ID=""
 PAIR_ID=""
 CHILD=""
+WATCHDOG=""
 kill_tree() { # Every process under a pid, deepest first, then the pid itself.
     local child
     for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
     kill -TERM "$1" 2>/dev/null
 }
+stop_watchdog() {
+    [ -n "$WATCHDOG" ] || return 0
+    # Its sleep first known, then the watchdog itself, so it never wakes to act on a finished step.
+    local sleeper
+    sleeper=$(pgrep -P "$WATCHDOG" 2>/dev/null)
+    kill -TERM "$WATCHDOG" 2>/dev/null
+    [ -n "$sleeper" ] && kill -TERM $sleeper 2>/dev/null
+    WATCHDOG=""
+}
 cleanup() {
+    stop_watchdog
     # Processes first, so nothing is still using the simulators when they're deleted.
-    [ -n "$CHILD" ] && kill_tree "$CHILD"
+    if [ -n "$CHILD" ]; then
+        kill_tree "$CHILD"
+        wait "$CHILD" 2>/dev/null
+    fi
     # Only what this run made: never a shared or named device of anyone else's.
     [ -n "$PAIR_ID" ] && xcrun simctl unpair "$PAIR_ID" >/dev/null 2>&1
     for device in "$PHONE_ID" "$WATCH_ID"; do
@@ -59,10 +74,11 @@ step() { # name, command...
     local started=$SECONDS status
     "$@" >"$log" 2>&1 &
     CHILD=$!
-    ( sleep "$STEP_LIMIT"; echo "ci-local: $name ran past ${STEP_LIMIT}s" >>"$log"; kill -TERM "$CHILD" 2>/dev/null ) &
-    local watchdog=$!
+    ( sleep "$STEP_LIMIT"
+      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: $name ran past ${STEP_LIMIT}s" >>"$log"; kill_tree "$CHILD"; fi ) &
+    WATCHDOG=$!
     wait "$CHILD"; status=$?
-    kill_tree "$watchdog"
+    stop_watchdog
     CHILD=""
     if [ "$status" = 0 ]; then
         SUMMARY+=("pass  $name ($((SECONDS - started))s)$(detail "$log")")
@@ -107,7 +123,7 @@ if [ -f MatchTrackerKit/Package.swift ]; then
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600
     fi
-elif [ -d "iOS App" ]; then
+elif grep -q "MatchTracker Watch App" MatchTracker.xcodeproj/project.pbxproj 2>/dev/null; then
     SUMMARY+=("FAIL  The app is here but MatchTrackerKit isn't: nothing was built")
     FAILED=1
 else

@@ -76,7 +76,8 @@ for path in files:
 # GitHub's macOS runners burn minutes; Mac work runs on the self-hosted runner on the mini.
 for path in files:
     if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
-        if re.search(r"runs-on:.*macos-", open(os.path.join(ROOT, path)).read()):
+        # Any mention of a hosted macOS image, whatever the case or form (label, list, matrix value).
+        if re.search(r"\bmacos-(latest|\d)", open(os.path.join(ROOT, path)).read(), re.IGNORECASE):
             problems.append(f"{path}: uses a GitHub-hosted macOS runner; use [self-hosted, macOS, mini]")
 
 if problems:
