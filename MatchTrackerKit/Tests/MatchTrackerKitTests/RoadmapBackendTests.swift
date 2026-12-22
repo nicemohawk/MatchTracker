@@ -177,27 +177,27 @@ final class RoadmapBackendTests: XCTestCase {
     }
 
     func testMatchCommentWireKeys() throws {
-        let comment = MatchComment(id: UUID(), matchUUID: UUID(), author: "Ben L",
+        let comment = MatchComment(id: UUID(), matchUUID: UUID(), author: "Sam R",
                                    body: "great pressing", postedAt: Date(timeIntervalSince1970: 0))
         let json = try jsonObject(try Self.isoEncoder.encode(comment))
         XCTAssertNotNil(json["match_uuid"])
         XCTAssertNotNil(json["posted_at"])
-        XCTAssertEqual(json["author"] as? String, "Ben L")
+        XCTAssertEqual(json["author"] as? String, "Sam R")
         XCTAssertNil(json["matchUUID"])
         XCTAssertNil(json["postedAt"])
     }
 
     func testTeamFormationSlotWireKeys() throws {
         let formation = TeamFormation(name: "4-3-3", confidence: 0.74,
-                                      slots: [.init(playerName: "Ben L", x: 0.35, y: 0.18, role: "left midfielder")])
+                                      slots: [.init(playerName: "Sam R", x: 0.35, y: 0.18, role: "left midfielder")])
         let json = try jsonObject(try Self.isoEncoder.encode(formation))
         let slots = try XCTUnwrap(json["slots"] as? [[String: Any]])
-        XCTAssertEqual(slots.first?["player_name"] as? String, "Ben L")
+        XCTAssertEqual(slots.first?["player_name"] as? String, "Sam R")
         XCTAssertNil(slots.first?["playerName"])
     }
 
     func testLivePlayerStatusWireKeys() throws {
-        let status = LivePlayerStatus(playerName: "Ben L", updatedAt: Date(timeIntervalSince1970: 0),
+        let status = LivePlayerStatus(playerName: "Sam R", updatedAt: Date(timeIntervalSince1970: 0),
                                       x: 0.62, y: 0.31, heartRate: 156, distanceMeters: 4321,
                                       onPitch: true, stale: false)
         let json = try jsonObject(try Self.isoEncoder.encode(status))
@@ -404,13 +404,13 @@ final class RoadmapBackendTests: XCTestCase {
         let matchID = UUID()
         let body = """
         {"comments":[{"id":"\(Self.goldenA.uuidString)","match_uuid":"\(matchID.uuidString)",
-         "author":"Ben L","body":"nice","posted_at":"2023-11-14T22:13:20Z"}]}
+         "author":"Sam R","body":"nice","posted_at":"2023-11-14T22:13:20Z"}]}
         """.data(using: .utf8)!
         StubURLProtocol.reset(statusCode: 200, body: body)
 
         let comments = try await stubbedClient().comments(match: matchID)
         XCTAssertEqual(comments.count, 1)
-        XCTAssertEqual(comments.first?.author, "Ben L")
+        XCTAssertEqual(comments.first?.author, "Sam R")
         let request = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.request)
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.url?.path, "/matches/\(matchID.uuidString)/comments")
@@ -419,7 +419,7 @@ final class RoadmapBackendTests: XCTestCase {
     func testPostCommentSendsMinimalBody() async throws {
         let matchID = UUID()
         StubURLProtocol.reset(statusCode: 204)
-        let comment = MatchComment(id: Self.goldenA, matchUUID: matchID, author: "Ben L",
+        let comment = MatchComment(id: Self.goldenA, matchUUID: matchID, author: "Sam R",
                                    body: "great pressing", postedAt: Date(timeIntervalSince1970: 0))
         try await stubbedClient().postComment(comment, match: matchID)
 
@@ -429,7 +429,7 @@ final class RoadmapBackendTests: XCTestCase {
         let json = try jsonObject(try XCTUnwrap(recorded.body))
         XCTAssertEqual(json["id"] as? String, Self.goldenA.uuidString)
         XCTAssertEqual(json["body"] as? String, "great pressing")
-        XCTAssertEqual(json["author"] as? String, "Ben L")
+        XCTAssertEqual(json["author"] as? String, "Sam R")
         XCTAssertNil(json["match_uuid"])
         XCTAssertNil(json["posted_at"])
     }
@@ -437,13 +437,13 @@ final class RoadmapBackendTests: XCTestCase {
     func testFormationDecodeAndQuery() async throws {
         let body = """
         {"name":"4-3-3","confidence":0.74,
-         "slots":[{"player_name":"Ben L","x":0.35,"y":0.18,"role":"left midfielder"}]}
+         "slots":[{"player_name":"Sam R","x":0.35,"y":0.18,"role":"left midfielder"}]}
         """.data(using: .utf8)!
         StubURLProtocol.reset(statusCode: 200, body: body)
 
         let formation = try await stubbedClient().formation(code: "ABC123")
         XCTAssertEqual(formation.name, "4-3-3")
-        XCTAssertEqual(formation.slots.first?.playerName, "Ben L")
+        XCTAssertEqual(formation.slots.first?.playerName, "Sam R")
         let request = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.request)
         XCTAssertEqual(request.url?.query, "window_days=30")
         XCTAssertEqual(request.url?.path, "/teams/ABC123/formation")
@@ -501,13 +501,13 @@ final class RoadmapBackendTests: XCTestCase {
         let matchID = UUID()
         let eventID = Self.goldenA
         let wire = """
-        {"id":"\(eventID.uuidString)","player_name":"Ben L","match_uuid":"\(matchID.uuidString)",
+        {"id":"\(eventID.uuidString)","player_name":"Sam R","match_uuid":"\(matchID.uuidString)",
          "kind":"goalMine","date":"2023-11-14T22:13:20Z","note":"top corner",
          "coach_label":"great finish","source":"manual"}
         """.data(using: .utf8)!
         let event = try Self.isoDecoder.decode(TeamEvent.self, from: wire)
         XCTAssertEqual(event.id, eventID)
-        XCTAssertEqual(event.playerName, "Ben L")
+        XCTAssertEqual(event.playerName, "Sam R")
         XCTAssertEqual(event.matchUUID, matchID)
         XCTAssertEqual(event.kindRawValue, "goalMine")
         XCTAssertEqual(event.kind, .goalMine)
@@ -533,14 +533,14 @@ final class RoadmapBackendTests: XCTestCase {
 
     func testTeamEventsUnwrapAndQuery() async throws {
         let body = """
-        {"events":[{"id":"\(Self.goldenA.uuidString)","player_name":"Ben L",
+        {"events":[{"id":"\(Self.goldenA.uuidString)","player_name":"Sam R",
          "match_uuid":"\(UUID().uuidString)","kind":"flag","date":"2023-11-14T22:13:20Z"}]}
         """.data(using: .utf8)!
         StubURLProtocol.reset(statusCode: 200, body: body)
 
         let events = try await stubbedClient().teamEvents(code: "ABC123", sinceHours: 12)
         XCTAssertEqual(events.count, 1)
-        XCTAssertEqual(events.first?.playerName, "Ben L")
+        XCTAssertEqual(events.first?.playerName, "Sam R")
         let request = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.request)
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.url?.path, "/teams/ABC123/events")

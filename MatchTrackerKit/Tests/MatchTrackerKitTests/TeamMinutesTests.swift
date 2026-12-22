@@ -68,7 +68,7 @@ final class TeamMinutesTests: XCTestCase {
         XCTAssertEqual(TeamInvite(pasted: invite.message), invite)
         let unnamed = TeamInvite(code: "ABC123", name: nil)
         XCTAssertEqual(TeamInvite(pasted: unnamed.message), unnamed)
-        let full = TeamInvite(code: "K7QM2P", name: "Ben & Co: FC", captain: "Ben L.")
+        let full = TeamInvite(code: "K7QM2P", name: "Sam & Co: FC", captain: "Sam R.")
         XCTAssertEqual(TeamInvite(pasted: full.message), full)
         XCTAssertEqual(TeamInvite(pasted: full.link!.absoluteString), full)
         XCTAssertEqual(MatchTrackerLink(full.link!), .join(full))

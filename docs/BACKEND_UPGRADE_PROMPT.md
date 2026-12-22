@@ -203,7 +203,7 @@ Add these optional keys to each object in the existing `sessions` array (legacy 
       "duration_s": 3120.0,
       "field_uuid": "3F2504E0-4F89-11D3-9A0C-0305E82C3301",
       "team_code": "U14-RED",
-      "player_name": "Ben Lachman",
+      "player_name": "Sam Rivera",
       "events": [
         { "uuid": "C56A4180-65AA-42EC-A945-5FD21DEC0538", "kind": "goalFor", "date": "2026-07-13T18:22:10Z", "note": null }
       ],
@@ -255,7 +255,7 @@ Response:
   "players": [
     {
       "device_id": "…",
-      "player_name": "Ben Lachman",
+      "player_name": "Sam Rivera",
       "matches_played": 12,
       "total_minutes": 640.5,
       "total_distance_m": 74210.0,

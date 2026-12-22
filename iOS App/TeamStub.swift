@@ -22,13 +22,13 @@ final class TeamStub {
 
     private var names: [String] {
         switch scenario {
-        case .solo: return ["Ben Lachman"]
-        case .pair: return ["Maya Ortiz", "Ben Lachman"]
+        case .solo: return ["Sam Rivera"]
+        case .pair: return ["Maya Ortiz", "Sam Rivera"]
         default: return Self.squad
         }
     }
 
-    private static let squad = ["Maya Ortiz", "Ben Lachman", "Sam Whitfield", "Ana Kowalczyk", "Jordan Okafor", "Priya Raman", "Lou Bergström",
+    private static let squad = ["Maya Ortiz", "Sam Rivera", "Sam Whitfield", "Ana Kowalczyk", "Jordan Okafor", "Priya Raman", "Lou Bergström",
                          "Theo Nakamura", "Chris Adeyemi", "Dana Fitzgerald-Moore", "Eli Sandoval", "Noor Haddad", "Gus Pereira"]
 
     private func respond() async throws {
