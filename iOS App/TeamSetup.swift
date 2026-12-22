@@ -421,7 +421,7 @@ struct TeamPrivacyView: View {
                 }
                 Section {
                     Text("On teams that require approval, the captain decides who joins. Open teams let in anyone with the invite code. Everyone on the team sees all of this. For a child, initials or a nickname are enough.")
-                    Text("Leaving stops sharing. Delete My Server Data in Settings removes what you've already shared.")
+                    Text("Leaving stops sharing, and what you've already shared stops showing in the team's season. Delete My Server Data in Settings removes it from our server.")
                 }
             }
             .listRowBackground(Theme.surface)
@@ -631,7 +631,10 @@ struct TeamManageSheet: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(title(membership))
-                    if membership.isPending {
+                    if settings.needsRejoining(membership.code) {
+                        Text(TeamRejoinNote.note(for: membership, playerName: settings.playerName).text)
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if membership.isPending {
                         Text("Waiting for the captain").font(.footnote).foregroundStyle(.secondary)
                     } else if membership.name == nil {
                         Text("Invite code \(membership.codeToShare)").font(.footnote).foregroundStyle(.secondary)
@@ -659,8 +662,9 @@ struct TeamManageSheet: View {
     private func leavingMessage(_ membership: TeamMembership) -> String {
         let next = membership.code == settings.teamCode ? settings.teamMemberships.first { $0.code != membership.code } : nil
         let sharing = next.map { String(localized: "Your new matches will go to \(title($0)) instead.") } ?? String(localized: "Your new matches won't be shared with them.")
-        let base = String(localized: "\(sharing) Matches you've already shared stay with the team, and it carries on without you. You can rejoin with the code.")
-        guard let waiting = uploads.heldMessage(for: membership)?.count, waiting > 0 else { return base }
+        let base = String(localized: "\(sharing) Matches you've already shared stop showing in the team's season. The team carries on without you. You can rejoin with the code.")
+        let waiting = uploads.waitingMatchCount(for: membership)
+        guard waiting > 0 else { return base }
         return base + " " + String(localized: "\(waiting) matches waiting to be sent won't be sent. They stay in your match history.")
     }
 

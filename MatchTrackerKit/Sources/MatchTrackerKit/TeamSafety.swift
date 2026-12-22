@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -680,7 +681,6 @@ public struct SeenMembers: Codable, Equatable, Sendable {
     }
 }
 
-/// How a blocked person is shown. Everywhere a block hides them, except where a captain or coach manages the team.
 /// What Blocked People says when the saved list could not be read (it is kept aside, and a new one started).
 public enum UnreadableBlocksNotice: Equatable, Sendable {
     /// People blocked on the server are hidden: true once a read of the server's blocks has worked.
@@ -688,13 +688,28 @@ public enum UnreadableBlocksNotice: Equatable, Sendable {
     /// Nothing more is promised until that read has worked.
     case justUnreadable
 
-    /// Nil when the saved list was readable.
-    public static func of(savedListWasUnreadable: Bool, in list: BlockList) -> UnreadableBlocksNotice? {
+    /// Whether the notice counts as seen after the saved list was read. An unreadable list that differs from the last
+    /// one that was noticed brings the notice back; the same bytes at the next launch don't.
+    public static func isSeen(afterReading unreadable: Data?, lastUnreadableDigest: Data?, wasSeen: Bool) -> Bool {
+        guard let unreadable else { return wasSeen }
+        return digest(of: unreadable) == lastUnreadableDigest ? wasSeen : false
+    }
+
+    /// What is kept to tell whether unreadable bytes are the same as last time: a SHA-256 digest, not a second copy.
+    public static func digest(of bytes: Data) -> Data { Data(SHA256.hash(data: bytes)) }
+
+    /// Blocked People can be opened when somebody is blocked, and when there is a notice to read.
+    public static func showsBlockedPeople(hasBlocks: Bool, notice: UnreadableBlocksNotice?) -> Bool { hasBlocks || notice != nil }
+
+    /// Nil when the saved list was readable, or the player has seen the notice and the server's blocks have been read.
+    public static func of(savedListWasUnreadable: Bool, hasBeenSeen: Bool = false, in list: BlockList) -> UnreadableBlocksNotice? {
         guard savedListWasUnreadable else { return nil }
+        if hasBeenSeen, list.hasReadServerBlocks { return nil }
         return list.hasReadServerBlocks ? .serverBlocksStillHidden : .justUnreadable
     }
 }
 
+/// How a blocked person is shown. Everywhere a block hides them, except where a captain or coach manages the team.
 public enum BlockedPresentation: Equatable, Sendable {
     case shown, hidden
     /// A plain "Blocked" mark in place of hiding.

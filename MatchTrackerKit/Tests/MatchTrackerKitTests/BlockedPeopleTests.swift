@@ -255,6 +255,31 @@ final class BlockedPeopleTests: XCTestCase {
         XCTAssertEqual(UnreadableBlocksNotice.of(savedListWasUnreadable: true, in: list), .justUnreadable, "a new id has read nothing")
     }
 
+    func testTheUnreadableNoticeGoesOnceItWasSeenAndTheServersBlocksWereRead() {
+        var list = BlockList()
+        XCTAssertEqual(UnreadableBlocksNotice.of(savedListWasUnreadable: true, hasBeenSeen: true, in: list), .justUnreadable, "seen, but nothing is read yet: the player still needs it")
+        list.bindToServer(deviceID: UUID())
+        list.didRead()
+        XCTAssertEqual(UnreadableBlocksNotice.of(savedListWasUnreadable: true, hasBeenSeen: false, in: list), .serverBlocksStillHidden, "not seen yet")
+        XCTAssertNil(UnreadableBlocksNotice.of(savedListWasUnreadable: true, hasBeenSeen: true, in: list))
+        list.bindToServer(deviceID: UUID())
+        XCTAssertEqual(UnreadableBlocksNotice.of(savedListWasUnreadable: true, hasBeenSeen: true, in: list), .justUnreadable, "a new id has read nothing: back it comes")
+    }
+
+    func testALaterUnreadableListBringsTheNoticeBackAndTheLinkIsThereForIt() {
+        let first = Data("a".utf8), second = Data("b".utf8)
+        XCTAssertFalse(UnreadableBlocksNotice.isSeen(afterReading: second, lastUnreadableDigest: UnreadableBlocksNotice.digest(of: first), wasSeen: true), "different bytes")
+        XCTAssertFalse(UnreadableBlocksNotice.isSeen(afterReading: first, lastUnreadableDigest: nil, wasSeen: true), "none noticed before")
+        XCTAssertTrue(UnreadableBlocksNotice.isSeen(afterReading: first, lastUnreadableDigest: UnreadableBlocksNotice.digest(of: first), wasSeen: true), "the same bytes at the next launch")
+        XCTAssertTrue(UnreadableBlocksNotice.isSeen(afterReading: nil, lastUnreadableDigest: UnreadableBlocksNotice.digest(of: first), wasSeen: true))
+        XCTAssertFalse(UnreadableBlocksNotice.isSeen(afterReading: nil, lastUnreadableDigest: nil, wasSeen: false))
+        XCTAssertEqual(UnreadableBlocksNotice.digest(of: first).count, 32, "a SHA-256 digest, not the bytes")
+        XCTAssertNotEqual(UnreadableBlocksNotice.digest(of: first), UnreadableBlocksNotice.digest(of: second))
+        XCTAssertTrue(UnreadableBlocksNotice.showsBlockedPeople(hasBlocks: false, notice: .justUnreadable))
+        XCTAssertTrue(UnreadableBlocksNotice.showsBlockedPeople(hasBlocks: true, notice: nil))
+        XCTAssertFalse(UnreadableBlocksNotice.showsBlockedPeople(hasBlocks: false, notice: nil))
+    }
+
     func testABlockTheServerNeverHadIsStillSentAfterAnUnblock() {
         var list = BlockList()
         list.block(name: "Sam", memberID: "m-a", teamCode: "K7QM2P")   // never reached the server

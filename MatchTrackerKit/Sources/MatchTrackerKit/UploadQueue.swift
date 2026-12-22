@@ -245,10 +245,13 @@ extension UploadTeamState {
     /// isn't one here) and whether the server has confirmed it for this device's id.
     /// `isEnded`: the team was left, deleted, declined, removed or closed. Without a membership and
     /// without that record, the match is held (`notOnTeam`), not dropped.
-    public static func standing(of membership: TeamMembership?, isConfirmed: Bool, isEnded: Bool = false) -> UploadTeamState {
+    /// `isRejoining`: this phone became a new device and has to join the team again (`TeamRejoinState`).
+    public static func standing(of membership: TeamMembership?, isConfirmed: Bool, isEnded: Bool = false,
+                                isRejoining: Bool = false) -> UploadTeamState {
         guard let membership else { return isEnded ? .gone : .notOnTeam }
         if membership.isPending { return .waitingForApproval }
         if isConfirmed { return .active }
+        if isRejoining { return .needsRejoin }
         // Known to the server once, but not for this id (or not since it was unconfirmed): joins again first.
         return membership.isKnownToServer == true ? .needsRejoin : .unknown
     }
@@ -259,12 +262,13 @@ extension UploadTeamState {
     /// another one by now (`aliases`, old code to the one it is held under). A team found under either
     /// code counts, so a change of code half applied still finds it.
     public static func standing(ofTeam code: String, memberships: [TeamMembership], aliases: [String: String],
-                                confirmed: [String], ended: [String]) -> UploadTeamState {
+                                confirmed: [String], ended: [String], rejoin: TeamRejoinState = TeamRejoinState()) -> UploadTeamState {
         let key = aliases[code] ?? code
         let membership = memberships.first { $0.code == key } ?? memberships.first { $0.code == code }
         let heldAs = membership?.code ?? key
         return standing(of: membership, isConfirmed: confirmed.contains(heldAs),
-                        isEnded: ended.contains(code) || ended.contains(key))
+                        isEnded: ended.contains(code) || ended.contains(key),
+                        isRejoining: rejoin.needsRejoining(heldAs, confirmed: confirmed))
     }
 }
 
@@ -287,12 +291,18 @@ public enum HeldMatchesMessage: Equatable, Sendable {
         }
     }
 
-    /// The held matches of one team, whichever of its codes they carry: the code it is held under, the invite
-    /// code, or an old code (`aliases`, old to current). Nil when none.
+    /// Every code a team's matches may carry: the code it is held under, the invite code, and an old code
+    /// (`aliases`, old to current). `membership` is nil for a team the player has left.
+    public static func codes(ofTeam code: String, membership: TeamMembership?, aliases: [String: String]) -> Set<String> {
+        let current = membership?.code ?? code
+        return Set([current, code, membership?.joinCode, membership?.codeToShare].compactMap { $0 }
+                   + aliases.filter { $0.value == current }.map(\.key))
+    }
+
+    /// The held matches of one team, whichever of its codes they carry. Nil when none.
     public static func message(forTeam membership: TeamMembership, held: [String: (state: UploadTeamState, count: Int)],
                                aliases: [String: String]) -> HeldMatchesMessage? {
-        let codes = Set([membership.code, membership.joinCode, membership.codeToShare].compactMap { $0 }
-                        + aliases.filter { $0.value == membership.code }.map(\.key))
+        let codes = codes(ofTeam: membership.code, membership: membership, aliases: aliases)
         let found = held.filter { code, _ in codes.contains { $0.caseInsensitiveCompare(code) == .orderedSame } }
         guard let first = found.values.first else { return nil }
         let total = found.values.filter { $0.state == first.state }.reduce(0) { $0 + $1.count }
@@ -583,10 +593,24 @@ public final class UploadQueue {
         Set(pending.filter { $0.kind == .match }.compactMap(\.teamCode))
     }
 
-    /// Drops matches waiting to go to a team, for somebody who has left it.
-    public func discardMatches(teamCode: String) {
+    /// How many matches wait to go to a team, under any of its codes: held or not. Matches the server
+    /// already stored without the team are not counted: they were sent.
+    public func waitingMatchCount(teamCodes: Set<String>) -> Int {
+        forgetTokens()
+        return pending.filter { item in
+            item.kind == .match && Self.carries(item, anyOf: teamCodes) && heldState(of: item) != .storedWithoutTeam
+        }.count
+    }
+
+    private static func carries(_ item: PendingUpload, anyOf codes: Set<String>) -> Bool {
+        guard let code = item.teamCode else { return false }
+        return codes.contains { $0.caseInsensitiveCompare(code) == .orderedSame }
+    }
+
+    /// Drops matches waiting to go to a team, under any of its codes, for somebody who has left it.
+    public func discardMatches(teamCodes: Set<String>) {
         for item in pending where item.kind == .match {
-            guard item.teamCode == teamCode,
+            guard Self.carries(item, anyOf: teamCodes),
                   let payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON) else { continue }
             remove(id: item.id)
             didDropMatch(payload.uuid)

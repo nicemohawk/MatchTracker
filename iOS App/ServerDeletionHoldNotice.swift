@@ -22,7 +22,7 @@ struct ServerDeletionHoldNotice: View {
         case .cannotBeAnswered, .revoked:
             VStack(alignment: .leading, spacing: 12) {
                 Text("We couldn’t confirm that your data is deleted. Write to us and we’ll delete it.")
-                Button("Contact Us") { openURL(DeletionHelpEmail.url(teams: settings.teamMemberships)) }
+                Button("Contact Us") { openURL(DeletionHelpEmail.url(teams: settings.teamsForEmail)) }
                 if uploads.deletionHold.canStopWaiting {
                     Button("Stop Waiting") { isConfirmingStop = true }
                 }

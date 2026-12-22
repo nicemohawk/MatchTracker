@@ -332,7 +332,7 @@ public struct APIClient: Sendable {
         try Self.requireEmptyOrJSONObject(data)
         let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         return JoinResult(outcome: status == 202 ? .pending : .joined, teamCode: answer?["team_code"] as? String ?? typed,
-                          joinCode: answer?["join_code"] as? String)
+                          joinCode: answer?["join_code"] as? String, memberID: answer?["member_id"] as? String)
     }
 
     /// This device's teams, including the ones it is still waiting to join

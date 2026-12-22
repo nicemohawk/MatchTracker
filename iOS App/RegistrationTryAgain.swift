@@ -19,7 +19,7 @@ struct RegistrationTryAgainButton: View {
         }
         // Follows the registration while the screen is open: a stop that happens now shows now.
         .task { isStopped = await DeviceRegistration.registrar.isStopped }
-        .onReceive(NotificationCenter.default.publisher(for: .registrationStopChanged)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .registrationStopChanged).receive(on: DispatchQueue.main)) { _ in
             Task { isStopped = await DeviceRegistration.registrar.isStopped }
         }
     }

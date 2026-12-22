@@ -87,6 +87,8 @@ public final class DeviceIdentityKeeper: @unchecked Sendable {
     private let makeID: @Sendable () -> UUID
     private let onNewIdentity: @Sendable () -> Void
     private let lock = NSLock()
+    /// A removal that keeps failing is tried once per launch and at each forget, not at every read.
+    private var removalTriedThisLaunch = false
 
     /// - Parameter onNewIdentity: called when the id changed to one the server may not have heard of,
     ///   so the caller can forget what it told the server about the old one.
@@ -138,7 +140,9 @@ public final class DeviceIdentityKeeper: @unchecked Sendable {
     /// current id nor the other defaults are touched, and the marker goes only while it holds an erased id.
     /// An id stays in the list while its removal is pending.
     private func retryRemoval() {
-        var removed = keychain.marker() != .unavailable   // a marker that can't be read is not a marker that is gone
+        let markerCanBeRead = keychain.marker() != .unavailable
+        if markerCanBeRead { removalTriedThisLaunch = true }
+        var removed = markerCanBeRead   // a marker that can't be read is not a marker that is gone
         for id in defaults.erasedDeviceIDs { removed = keychain.removeEverything(for: id) && removed }
         defaults.forgetIsPending = !removed
         if removed, defaults.erasedDeviceIDs.count > Self.erasedIDsKept {
@@ -151,8 +155,15 @@ public final class DeviceIdentityKeeper: @unchecked Sendable {
     /// Called with the lock held.
     private func resolve() -> (UUID?, isNew: Bool) {
         // A forgotten identity that is still in the Keychain is tried again; it is not given out again either way.
-        if defaults.forgetIsPending { retryRemoval() }
         let stored = defaults.deviceID
+        if defaults.forgetIsPending {
+            // What was forgotten stays forgotten.
+            if stored == nil, case .found(let value) = keychain.marker(), let marked = UUID(uuidString: value),
+               !defaults.erasedDeviceIDs.contains(marked) {
+                defaults.erasedDeviceIDs.append(marked)
+            }
+            if !removalTriedThisLaunch || stored == nil { retryRemoval() }
+        }
         let marker = keychain.marker()
         let secret = stored.map { keychain.secret(for: $0) } ?? .missing
         switch DeviceIdentityPolicy.decide(defaultsID: stored, marker: marker, secret: secret, flagIsSet: defaults.deviceIDIsInKeychain,

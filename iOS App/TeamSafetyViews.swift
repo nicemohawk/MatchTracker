@@ -271,6 +271,7 @@ struct BlockedPeopleView: View {
             }
         }
         .navigationTitle("Blocked People")
+        .onDisappear { store.unreadableNoticeWasSeen() }
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(unblocking.map { String(localized: "Unblock \($0.name ?? String(localized: "this player"))?") } ?? "",
                             isPresented: .init(get: { unblocking != nil }, set: { if !$0 { unblocking = nil } }),

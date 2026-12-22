@@ -200,7 +200,8 @@ enum TeamService {
         let result = TeamRebuild.memberships(from: rows, leaving: settings.leftTeams)
         guard !result.memberships.isEmpty else { return }
         settings.teamMemberships = result.memberships
-        settings.confirmedTeams = result.memberships.filter { !$0.isPending }.map(\.code)
+        let active = result.memberships.filter { !$0.isPending }.map(\.code)
+        settings.changeConfirmedTeams { $0 = active }
         if let team = result.teamToShow {
             settings.teamCode = team
             settings.viewedTeam = team
@@ -258,7 +259,8 @@ enum TeamService {
                 switch row.status {
                 case .active: settings.letIn(code)
                 case .declined: settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join."))
-                case .pending: break
+                case .pending:
+                    if settings.team(code)?.requestMemberID != row.memberID { settings.updateTeam(code) { $0.requestMemberID = row.memberID } }
                 // Asking again makes a fresh request.
                 case .expired: await askAgain(code)
                 }
@@ -384,7 +386,9 @@ enum TeamService {
                 let teamCode = settings.useServersCode(joined.teamCode, joinCode: joined.joinCode, for: code)
                 switch joined.outcome {
                 case .joined: settings.changeConfirmedTeams { $0.append(teamCode) }
-                case .pending: settings.waitForCaptain(teamCode)
+                case .pending:
+                    settings.waitForCaptain(teamCode)
+                    settings.updateTeam(teamCode) { $0.requestMemberID = joined.memberID }
                 }
                 settings.updateTeam(teamCode) { $0.isKnownToServer = true }
                 settings.teamNotFoundNotices[teamCode] = nil
@@ -512,12 +516,13 @@ enum TeamService {
 
     /// Why the server kept a signed transaction out, for a person. Nil when it says nothing the person can act on.
     static func explainReceipt(_ error: Error) -> String? {
-        switch ReceiptProblem(error) {
-        case .familySharedNotSupported: String(localized: "Family Sharing isn't supported for this subscription.")
-        case .accountTokenMismatch, .subscriptionClaimed, .accountTokenConflict:
-            String(localized: "This subscription is linked to another phone. If that's your old phone, contact us and we'll move it.")
-        // Nothing the player can do: a log line only (see `EntitlementStore.syncWithServer`).
-        case .environmentNotAllowed, nil: nil
+        let problem = ReceiptProblem(error)
+        switch LinkedSubscription.message(for: problem, phoneIsNew: SettingsStore.shared.teamRejoin.phoneIsNew) {
+        case .previousPhone: return String(localized: "Your subscription is linked to your previous phone. Contact us and we'll move it.")
+        case .anotherPhone: return String(localized: "This subscription is linked to another phone. If that's your old phone, contact us and we'll move it.")
+        case nil:
+            // Nothing else the player can do: a log line only (see `EntitlementStore.syncWithServer`).
+            return problem == .familySharedNotSupported ? String(localized: "Family Sharing isn't supported for this subscription.") : nil
         }
     }
 

@@ -22,6 +22,8 @@ final class TeamSafetyStore {
     private static let defaultsKey = "teamBlockList"
     private static let seenKey = "teamSeenMembers"
     private static let unreadableKey = "teamBlockList.unreadable"
+    private static let lastUnreadableKey = "teamBlockList.lastUnreadableDigest"
+    private static let unreadableSeenKey = "teamBlockList.unreadableSeen"
     @ObservationIgnored private var seenMembers = SeenMembers()
     @ObservationIgnored private var retryIsScheduled = false
 
@@ -37,6 +39,11 @@ final class TeamSafetyStore {
         defaults = AppGroup.defaults
         let saved = BlockListStorage.read(AppGroup.defaults.data(forKey: Self.defaultsKey))
         blockList = saved.list
+        let wasSeen = AppGroup.defaults.bool(forKey: Self.unreadableSeenKey)
+        if !UnreadableBlocksNotice.isSeen(afterReading: saved.unreadable, lastUnreadableDigest: AppGroup.defaults.data(forKey: Self.lastUnreadableKey), wasSeen: wasSeen) && wasSeen {
+            AppGroup.defaults.removeObject(forKey: Self.unreadableSeenKey)
+        }
+        if let unreadable = saved.unreadable { AppGroup.defaults.set(UnreadableBlocksNotice.digest(of: unreadable), forKey: Self.lastUnreadableKey) }
         if let unreadable = saved.unreadable {
             // Kept beside the list that replaces it, never written over; the first one stays.
             if AppGroup.defaults.data(forKey: Self.unreadableKey) == nil { AppGroup.defaults.set(unreadable, forKey: Self.unreadableKey) }
@@ -55,7 +62,14 @@ final class TeamSafetyStore {
 
     /// What Blocked People says about a saved list that could not be read, if it could not.
     var unreadableNotice: UnreadableBlocksNotice? {
-        UnreadableBlocksNotice.of(savedListWasUnreadable: defaults?.data(forKey: Self.unreadableKey) != nil, in: blockList)
+        UnreadableBlocksNotice.of(savedListWasUnreadable: defaults?.data(forKey: Self.unreadableKey) != nil,
+                                  hasBeenSeen: defaults?.bool(forKey: Self.unreadableSeenKey) ?? false, in: blockList)
+    }
+
+    /// The player has had the notice in front of them: it goes once the server's blocks have been read.
+    func unreadableNoticeWasSeen() {
+        guard unreadableNotice != nil else { return }
+        defaults?.set(true, forKey: Self.unreadableSeenKey)
     }
 
     private var talksToServer: Bool {

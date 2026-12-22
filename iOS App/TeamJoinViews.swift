@@ -176,6 +176,7 @@ struct PendingTeamView: View {
 
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var uploads: UploadService
+    @EnvironmentObject private var settings: SettingsStore
     @State private var isChecking = false
 
     private var title: String { membership.name ?? String(localized: "Team \(membership.codeToShare)") }
@@ -186,7 +187,11 @@ struct PendingTeamView: View {
                 Label { Text("Waiting for your captain") } icon: { ClothSwatch() }
             } description: {
                 VStack(spacing: 8) {
-                    Text("\(membership.captainName ?? String(localized: "The captain")) needs to let you in. They'll see your request next time they open Match Tracks.")
+                    if settings.needsRejoining(membership.code) {
+                        TeamRejoinNoteView(membership: membership, alignment: .center)
+                    } else {
+                        Text("\(membership.captainName ?? String(localized: "The captain")) needs to let you in. They'll see your request next time they open Match Tracks.")
+                    }
                     Text("Invite code \(membership.codeToShare)").monospaced()
                     if let held = uploads.heldMessage(for: membership) { HeldMatchesNote(message: held) }
                 }

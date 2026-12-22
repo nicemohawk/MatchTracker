@@ -40,12 +40,14 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
     public var startedHere: Bool?
     /// Whether the server has ever answered as though it has this team. Nil counts as known.
     public var isKnownToServer: Bool?
+    /// The reference of this phone's request to join, when the team has asked for one and has said what it is.
+    public var requestMemberID: String?
 
     public var isPending: Bool { status == .pending }
 
     public init(code: String, joinCode: String? = nil, name: String? = nil, displayInitialsOnly: Bool = false, captainName: String? = nil,
                 isCoach: Bool = false, joinedAt: Date? = nil, status: MembershipStatus = .active, startedHere: Bool? = nil,
-                isKnownToServer: Bool? = nil) {
+                isKnownToServer: Bool? = nil, requestMemberID: String? = nil) {
         self.code = code
         self.joinCode = joinCode
         self.isKnownToServer = isKnownToServer
@@ -56,6 +58,7 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         self.joinedAt = joinedAt
         self.status = status
         self.startedHere = startedHere
+        self.requestMemberID = requestMemberID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -69,6 +72,7 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         case joinedAt = "joined_at"
         case status
         case startedHere = "started_here"
+        case requestMemberID = "request_member_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -83,6 +87,7 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         joinedAt = try container.decodeIfPresent(Date.self, forKey: .joinedAt)
         status = try container.decodeIfPresent(MembershipStatus.self, forKey: .status) ?? .active
         startedHere = try container.decodeIfPresent(Bool.self, forKey: .startedHere)
+        requestMemberID = try container.decodeIfPresent(String.self, forKey: .requestMemberID)
     }
 }
 
@@ -115,6 +120,7 @@ extension TeamMembership {
         merged.status = status == .active || other.status == .active ? .active : status
         merged.startedHere = (startedHere == true || other.startedHere == true) ? true : (startedHere ?? other.startedHere)
         merged.isKnownToServer = (isKnownToServer == true || other.isKnownToServer == true) ? true : (isKnownToServer ?? other.isKnownToServer)
+        merged.requestMemberID = other.requestMemberID ?? requestMemberID
         return merged
     }
 }
@@ -129,11 +135,14 @@ public struct JoinResult: Equatable, Sendable {
     public var teamCode: String
     /// The code the team advertises now, when the answer said.
     public var joinCode: String?
+    /// The reference of the request, when the answer to a request that waits for the captain says what it is.
+    public var memberID: String?
 
-    public init(outcome: JoinOutcome, teamCode: String, joinCode: String? = nil) {
+    public init(outcome: JoinOutcome, teamCode: String, joinCode: String? = nil, memberID: String? = nil) {
         self.outcome = outcome
         self.teamCode = teamCode
         self.joinCode = joinCode
+        self.memberID = memberID
     }
 }
 
@@ -163,15 +172,18 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
     public var requestedAt: Date?
     /// Seconds until a `declined` request may be made again.
     public var retryAfter: TimeInterval?
+    /// The reference of a waiting request, when the server says what it is.
+    public var memberID: String?
 
     public init(teamCode: String, joinCode: String? = nil, teamName: String? = nil, status: MembershipStatus = .active,
-                requestedAt: Date? = nil, retryAfter: TimeInterval? = nil) {
+                requestedAt: Date? = nil, retryAfter: TimeInterval? = nil, memberID: String? = nil) {
         self.teamCode = teamCode
         self.joinCode = joinCode
         self.teamName = teamName
         self.status = status
         self.requestedAt = requestedAt
         self.retryAfter = retryAfter
+        self.memberID = memberID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -181,6 +193,7 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
         case status
         case requestedAt = "requested_at"
         case retryAfter = "retry_after"
+        case memberID = "member_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -193,6 +206,7 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
         status = rawStatus.map { MembershipStatus(rawValue: $0) ?? .pending } ?? .active
         requestedAt = try container.decodeIfPresent(Date.self, forKey: .requestedAt)
         retryAfter = try container.decodeIfPresent(TimeInterval.self, forKey: .retryAfter)
+        memberID = try container.decodeIfPresent(String.self, forKey: .memberID)
     }
 }
 

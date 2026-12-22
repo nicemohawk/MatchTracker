@@ -348,7 +348,7 @@ final class EarlierBuildEndingsTests: XCTestCase {
         XCTAssertEqual(RoutedURLProtocol.requests.count, 0, "held, not sent")
         _ = await queue.flush()
         XCTAssertEqual(RoutedURLProtocol.requests.count, 0, "never sent without a team, however often it is tried")
-        queue.discardMatches(teamCode: "GONE11")
+        queue.discardMatches(teamCodes: ["GONE11"])
         XCTAssertTrue(queue.heldMatches.isEmpty, "the player can let them go")
     }
 }

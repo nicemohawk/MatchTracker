@@ -38,6 +38,8 @@ final class SettingsStore: ObservableObject {
         static let teamMemberships = "teamMemberships"
         static let viewedTeam = "viewedTeam"
         static let confirmedTeams = "confirmedTeams"
+        static let teamRejoin = "teamRejoin"
+        static let leftTeamNames = "leftTeamNames"
         static let leftTeams = "leftTeams"
         static let consentGuardianName = "consentGuardianName"
         static let consentAcknowledgedAt = "consentAcknowledgedAt"
@@ -53,7 +55,12 @@ final class SettingsStore: ObservableObject {
     }
 
     init(defaults: UserDefaults? = nil) {
-        self.defaults = defaults ?? UserDefaults(suiteName: AppGroup.identifier) ?? .standard
+        let defaults = defaults ?? UserDefaults(suiteName: AppGroup.identifier) ?? .standard
+        self.defaults = defaults
+        confirmed = ConfirmedTeams(read: { defaults.stringArray(forKey: Key.confirmedTeams) ?? [] },
+                                   write: { defaults.set($0, forKey: Key.confirmedTeams) })
+        rejoin = TeamRejoinHolder(read: { defaults.data(forKey: Key.teamRejoin).flatMap { try? JSONDecoder().decode(TeamRejoinState.self, from: $0) } ?? TeamRejoinState() },
+                                  write: { defaults.set(try? JSONEncoder().encode($0), forKey: Key.teamRejoin) })
         UnitSystem.override = units.system
     }
 
@@ -210,16 +217,59 @@ final class SettingsStore: ObservableObject {
     /// Teams the server knows this device is on, and teams it has yet to hear this device left.
     var confirmedTeams: [String] {
         get { confirmed.codes }
-        set { confirmed.replace(with: newValue) }
+        set {
+            confirmed.replace(with: newValue)
+            settleRejoining()
+        }
     }
 
     /// Changes to the list go through here, so two at the same moment can't overwrite each other.
-    func changeConfirmedTeams(_ edit: (inout [String]) -> Void) { confirmed.change(edit) }
+    func changeConfirmedTeams(_ edit: (inout [String]) -> Void) {
+        confirmed.change(edit)
+        settleRejoining()
+    }
 
-    private lazy var confirmed: ConfirmedTeams = {
-        let defaults = defaults, key = Key.confirmedTeams
-        return ConfirmedTeams(read: { defaults.stringArray(forKey: key) ?? [] }, write: { defaults.set($0, forKey: key) })
-    }()
+    private let confirmed: ConfirmedTeams
+
+    /// A team the server now says this phone is active on no longer needs joining again.
+    private func settleRejoining() {
+        let confirmed = confirmed
+        if rejoin.settle(readingConfirmed: { confirmed.codes }) { tellViewsOnMainThread() }
+    }
+
+    private let rejoin: TeamRejoinHolder
+
+    /// The teams this phone has to join again because it became a new device, and who has been told about being listed twice.
+    var teamRejoin: TeamRejoinState { rejoin.state }
+
+    /// Every change goes through here. Whatever `edit` needs from this store is read before the call, never inside it.
+    func changeTeamRejoin(_ edit: (inout TeamRejoinState) -> Void) {
+        guard rejoin.change(edit) else { return }
+        tellViewsOnMainThread()
+    }
+
+    /// The id changed: see `TeamRejoinHolder.beginAfterIdChange`.
+    func beginRejoiningAfterIdChange(restoredFlag: inout Bool) {
+        let teams = teamMemberships, codes = confirmed.codes
+        if rejoin.beginAfterIdChange(restoredFlag: &restoredFlag, memberships: teams, confirmed: codes) { tellViewsOnMainThread() }
+    }
+
+    private func tellViewsOnMainThread() {
+        if Thread.isMainThread { bump() } else { DispatchQueue.main.async { [weak self] in self?.bump() } }
+    }
+
+    /// The teams for an email: every code this phone still knows is there, so none can end up in a name.
+    var teamsForEmail: [TeamMembership] {
+        DeletionHelpEmail.withKnownCodes(teamMemberships, aliases: teamAliases, leftCodes: leftTeams + endedTeams)
+    }
+
+    /// Names of teams left, while matches are still held for them.
+    var leftTeamNames: LeftTeamNames {
+        get { defaults.data(forKey: Key.leftTeamNames).flatMap { try? JSONDecoder().decode(LeftTeamNames.self, from: $0) } ?? LeftTeamNames() }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.leftTeamNames) }
+    }
+
+    func needsRejoining(_ code: String) -> Bool { teamRejoin.needsRejoining(code, confirmed: confirmedTeams) }
 
     /// A team's code the server changed, until the player has been told.
     var pendingTeamCodeChange: TeamCodeChange? {
