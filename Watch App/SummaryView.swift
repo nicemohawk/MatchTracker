@@ -200,7 +200,7 @@ struct SummaryView: View {
                 }
                 .foregroundStyle(.secondary)
             } else {
-                Label(workoutManager.finishedWorkout == nil ? "Saved to MatchTracker" : "Saved to Health",
+                Label(workoutManager.finishedWorkout == nil ? "Saved to Match Tracks" : "Saved to Health",
                       systemImage: "checkmark.circle.fill")
                     .foregroundStyle(WatchTheme.turf)
             }

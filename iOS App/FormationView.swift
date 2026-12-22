@@ -45,7 +45,7 @@ struct FormationView: View {
                 Button("Add") { withAnimation(.snappy) { board.add(guest: newName) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("For someone without MatchTracker. The name stays on this device.")
+                Text("For someone without Match Tracks. The name stays on this device.")
             }
     }
 

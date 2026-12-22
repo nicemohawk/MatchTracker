@@ -325,13 +325,13 @@
         }
       }
     },
-    "Opens MatchTracker on your Apple Watch and starts recording." : {
+    "Opens Match Tracks on your Apple Watch and starts recording." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Opens MatchTracker on your Apple Watch and starts recording."
+            "value" : "Opens Match Tracks on your Apple Watch and starts recording."
           }
         }
       }

@@ -13,6 +13,8 @@ struct StartView: View {
     @Environment(WorkoutManager.self) private var workoutManager
     @Environment(ConnectivityManager.self) private var connectivity
     @State private var fieldDetector = StartFieldDetector()
+    /// A format waiting on the answer to the low battery warning.
+    @State private var formatAwaitingBatteryAnswer: MatchFormat?
 
     private var likelyFormat: MatchFormat { WatchSettings.predictedFormat }
 
@@ -20,21 +22,37 @@ struct StartView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 8) {
-                    if let failure = workoutManager.startFailure {
-                        startFailureCard(failure)
-                    }
-                    startButton(likelyFormat, prominent: true)
-                    ForEach(MatchFormat.allCases.filter { $0 != likelyFormat }, id: \.self) { format in
-                        startButton(format, prominent: false)
+                    switch connectivity.recordingPermission {
+                    case .notAvailable:
+                        Text("Match Tracks isn’t available yet. Open it on your iPhone.")
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                            .padding(.vertical, 12)
+                    case .needsPhoneSetup:
+                        Text("Open Match Tracks on your iPhone to finish setting up.")
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                            .padding(.vertical, 12)
+                    case .allowed:
+                        if let failure = workoutManager.startFailure {
+                            startFailureCard(failure)
+                        }
+                        startButton(likelyFormat, prominent: true)
+                        ForEach(MatchFormat.allCases.filter { $0 != likelyFormat }, id: \.self) { format in
+                            startButton(format, prominent: false)
+                        }
                     }
 
-                    NavigationLink {
-                        FieldTrainingView()
-                    } label: {
-                        Label("Train Field", systemImage: "map").font(.headline)
+                    // Training a field walks the touchline with GPS and a workout: only when recording is allowed.
+                    if connectivity.recordingPermission == .allowed {
+                        NavigationLink {
+                            FieldTrainingView()
+                        } label: {
+                            Label("Train Field", systemImage: "map").font(.headline)
+                        }
+                        .buttonStyle(WatchTileButtonStyle(tint: WatchTheme.pace, minHeight: 52))
+                        .padding(.top, 12)
                     }
-                    .buttonStyle(WatchTileButtonStyle(tint: WatchTheme.pace, minHeight: 52))
-                    .padding(.top, 12)
 
                     NavigationLink {
                         WatchSettingsView()
@@ -53,9 +71,23 @@ struct StartView: View {
                 .scenePadding(.horizontal)
             }
             .navigationBarTitleDisplayMode(.inline)
-            .navigationTitle(WatchSettings.refereeMode ? "Referee mode" : "MatchTracker")
+            .navigationTitle(WatchSettings.refereeMode ? "Referee mode" : "Match Tracks")
         }
-        .onAppear { workoutManager.routeRecorder.warmUp() }
+        .onAppear {
+            WatchBattery.startMonitoring()
+            workoutManager.routeRecorder.warmUp()
+        }
+        .sheet(isPresented: Binding(get: { formatAwaitingBatteryAnswer != nil },
+                                    set: { if !$0 { formatAwaitingBatteryAnswer = nil } })) {
+            if let format = formatAwaitingBatteryAnswer {
+                LowBatteryWarning(percent: WatchBattery.percent ?? 0) {
+                    formatAwaitingBatteryAnswer = nil
+                    begin(format)
+                } onCancel: {
+                    formatAwaitingBatteryAnswer = nil
+                }
+            }
+        }
         .task(id: connectivity.fieldsRevision) {
             fieldDetector.detect()
         }
@@ -64,7 +96,11 @@ struct StartView: View {
     private func startButton(_ format: MatchFormat, prominent: Bool) -> some View {
         Button {
             WatchHaptics.click()
-            workoutManager.beginCountdown(field: fieldDetector.matchedField, format: format)
+            if let level = WatchBattery.level, level < WatchBattery.warningLevel {
+                formatAwaitingBatteryAnswer = format
+            } else {
+                begin(format)
+            }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: format.symbolName)
@@ -92,6 +128,10 @@ struct StartView: View {
                                           minHeight: prominent ? 88 : 52, prominent: prominent))
         .accessibilityLabel("Start \(format.startTitle)")
         .accessibilityValue(prominent ? readiness(for: format).joined(separator: ", ") : "")
+    }
+
+    private func begin(_ format: MatchFormat) {
+        workoutManager.beginCountdown(field: fieldDetector.matchedField, format: format)
     }
 
     /// Where, and whether GPS is ready — what's worth knowing before tapping.
@@ -151,6 +191,38 @@ struct StartView: View {
                 .fill(WatchTheme.chipFill(WatchTheme.cardYellow))
         }
         .transition(.scale(scale: 0.95).combined(with: .opacity))
+    }
+}
+
+/// Said before a match starts on a battery that may not last it. Never blocks: Start Anyway is the big one.
+private struct LowBatteryWarning: View {
+    let percent: Int
+    let onStart: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Label("\(percent)% battery", systemImage: "battery.25percent")
+                .font(.headline)
+                .foregroundStyle(WatchTheme.sprint)
+            Text("This may not last a whole match.")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+            Button {
+                WatchHaptics.click()
+                onStart()
+            } label: {
+                Text("Start Anyway").font(.headline)
+            }
+            .buttonStyle(WatchTileButtonStyle(tint: WatchTheme.turf, minHeight: 52, prominent: true))
+            Button {
+                onCancel()
+            } label: {
+                Text("Cancel").font(.headline)
+            }
+            .buttonStyle(WatchTileButtonStyle(tint: WatchTheme.bench, minHeight: 52))
+        }
+        .scenePadding(.horizontal)
     }
 }
 

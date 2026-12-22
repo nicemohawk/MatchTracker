@@ -42,6 +42,8 @@ final class SettingsStore: ObservableObject {
         static let units = "units"
         static let teamChosenAt = "teamChosenAt"
         static let pendingTeamCodeChange = "pendingTeamCodeChange"
+        static let joinNotice = "joinNotice"
+        static let isThirteenOrOver = "isThirteenOrOver"
     }
 
     init(defaults: UserDefaults? = nil) {
@@ -179,9 +181,52 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// Something to tell the player once about a team they asked to join, such as that the captain said no.
+    var joinNotice: String? {
+        get { defaults.string(forKey: Key.joinNotice) }
+        set { defaults.set(newValue, forKey: Key.joinNotice); bump() }
+    }
+
     var leftTeams: [String] {
         get { defaults.stringArray(forKey: Key.leftTeams) ?? [] }
         set { defaults.set(newValue, forKey: Key.leftTeams) }
+    }
+
+    // MARK: - Age gate
+
+    /// Whether the player's birth month and year make them 13 or over; nil until they've been asked.
+    /// Only the answer is kept, never the month or year it came from.
+    var isThirteenOrOver: Bool? {
+        get {
+            #if DEBUG
+            // Screenshot and UI tests skip onboarding, and so the question.
+            let arguments = ProcessInfo.processInfo.arguments
+            if ["-hasOnboarded", "-isThirteenOrOver"].contains(where: {
+                arguments.firstIndex(of: $0).map { arguments.indices.contains($0 + 1) && arguments[$0 + 1] == "YES" } ?? false
+            }) { return true }
+            #endif
+            return defaults.object(forKey: Key.isThirteenOrOver) as? Bool
+        }
+        set { defaults.set(newValue, forKey: Key.isThirteenOrOver); bump() }
+    }
+
+    var isUnderThirteen: Bool { isThirteenOrOver == false }
+
+    /// Records the answer to the birth month and year question, and starts analytics for anyone old
+    /// enough. Asked once: the answer is kept, so going back and answering again changes nothing.
+    func answerAge(birthMonth: Int, birthYear: Int) {
+        guard isThirteenOrOver == nil else { return }
+        let today = Calendar.current.dateComponents([.year, .month], from: Date())
+        isThirteenOrOver = AgeGate.isThirteenOrOver(birthMonth: birthMonth, birthYear: birthYear,
+                                                    currentMonth: today.month ?? 1, currentYear: today.year ?? birthYear)
+        if isThirteenOrOver == true {
+            AnalyticsCenter.shared = TelemetryDeckAnalytics.configuredAnalytics()
+        }
+        // Tells the watch, which stops recording for anyone under 13.
+        Task { @MainActor in
+            AppEnvironment.current?.settingsChanged()
+            if self.isThirteenOrOver == true { await AppEnvironment.current?.ageAnsweredThirteenOrOver() }
+        }
     }
 
     // MARK: - Guardian consent (minors privacy)

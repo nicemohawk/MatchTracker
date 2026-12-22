@@ -152,6 +152,7 @@ struct HomeView: View {
                 SeasonHeader(summary: summary)
                 if summary.matches.count >= 2 {
                     SeasonWall(matches: summary.matches, transition: transition) { path.append($0) }
+                        .gated(.seasonTrends)
                 }
             }
             .padding(20)
@@ -180,6 +181,7 @@ struct HomeView: View {
                     }
                 }
                 .background(Theme.surface, in: .rect(cornerRadius: 24))
+                .gated(.personalBests)
             }
         }
     }

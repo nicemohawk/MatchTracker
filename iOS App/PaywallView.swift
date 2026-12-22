@@ -7,14 +7,31 @@ import SwiftUI
 import StoreKit
 import MatchTrackerKit
 
-/// The subscription for team extras. StoreKit draws the price, terms and purchase; if the App Store can't be
+/// The subscription for one tier. StoreKit draws the price, terms and purchase; if the App Store can't be
 /// reached, this says so and offers another go.
 struct PaywallView: View {
     let entitlements: EntitlementStore
+    var tier: EntitlementTier = .plus
+    /// The team the paywall is for, so what is known of its roster can be counted.
+    var teamCode: String?
     @Environment(\.dismiss) private var dismiss
     @State private var isLoading = false
     @State private var isRestoring = false
     @State private var restoreMessage: String?
+    /// Whether this player captains a team. Team goes on a team, so without one there is nothing to sell.
+    @State private var captainsATeam: Bool?
+    @State private var hasAskedAboutCaptain = false
+    @State private var isStartingTeam = false
+
+    /// The roster as last loaded for the team, 0 and 0 when it hasn't been. Every upload comes from a watch,
+    /// so anyone with a match recorded has used one.
+    private var teamPaywallEvent: AnalyticsEvent {
+        let players = teamCode.flatMap { TeamCache.load($0) }?.season.players ?? []
+        return .teamPaywallViewed(rosterSize: players.count,
+                                  membersWithWatchMatches: players.filter { $0.matchesPlayed > 0 }.count)
+    }
+
+    private var products: [Product] { tier == .team ? entitlements.teamProducts : entitlements.plusProducts }
 
     var body: some View {
         NavigationStack {
@@ -30,11 +47,14 @@ struct PaywallView: View {
         }
         .tint(Theme.turf)
         .task {
-            AnalyticsCenter.shared.record(.paywallViewed)
-            if entitlements.teamProduct == nil { await load() }
+            AnalyticsCenter.shared.record(tier == .team ? teamPaywallEvent : .paywallViewed)
+            if tier == .team { captainsATeam = await entitlements.captainsATeam() }
+            hasAskedAboutCaptain = true
+            if products.isEmpty { await load() }
         }
-        .onChange(of: entitlements.entitledToTeam) { _, entitled in
-            if entitled { dismiss() }
+        .sheet(isPresented: $isStartingTeam) { TeamCreateSheet() }
+        .onChange(of: entitlements.tier) { _, held in
+            if held >= tier { dismiss() }
         }
         .alert("Restore Purchases", isPresented: .init(get: { restoreMessage != nil },
                                                        set: { if !$0 { restoreMessage = nil } })) {
@@ -46,8 +66,12 @@ struct PaywallView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let product = entitlements.teamProduct {
-            store(product)
+        if tier == .team, !hasAskedAboutCaptain {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if tier == .team, captainsATeam == false {
+            startATeam
+        } else if !products.isEmpty {
+            store(products)
         } else if isLoading {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -57,22 +81,45 @@ struct PaywallView: View {
 
     // MARK: Store
 
-    private func store(_ product: Product) -> some View {
-        SubscriptionStoreView(subscriptions: [product]) {
-            TeamPitch()
+    private func store(_ products: [Product]) -> some View {
+        // The yearly plan comes first, and is the one that's chosen to begin with.
+        SubscriptionStoreView(subscriptions: products) {
+            Pitch(tier: tier)
         }
         .subscriptionStoreControlStyle(.prominentPicker)
         .subscriptionStoreButtonLabel(.multiline)
+        .inAppPurchaseOptions { _ in entitlements.purchaseOptions() }
         .storeButton(.visible, for: .restorePurchases)
         .storeButton(.hidden, for: .cancellation)
         .modifier(LegalPolicies())
         .onInAppPurchaseCompletion { _, result in
             if case .success(.success(let verification)) = result, case .verified(let transaction) = verification {
                 await transaction.finish()
+                entitlements.record(transaction)
             }
             await entitlements.refreshEntitlements()
         }
         .tint(Theme.turf)
+    }
+
+    // MARK: No team to put Team on
+
+    private var startATeam: some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                Pitch(tier: tier)
+                Text("Team goes on a team you captain. Start a team, or ask your captain.")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .readableWidth(560)
+        }
+        .bottomActionBar {
+            Button("Start a Team") { isStartingTeam = true }
+                .buttonStyle(.primaryAction)
+        }
     }
 
     // MARK: Unavailable
@@ -80,10 +127,10 @@ struct PaywallView: View {
     private var unavailable: some View {
         ScrollView {
             VStack(spacing: 28) {
-                TeamPitch()
+                Pitch(tier: tier)
                 VStack(spacing: 8) {
                     Text("Not available right now").font(.headline)
-                    Text("MatchTracker couldn’t load the subscription from the App Store. Try again in a moment.")
+                    Text("Match Tracks couldn’t load the subscription from the App Store. Try again in a moment.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondaryLabel)
                 }
@@ -114,21 +161,43 @@ struct PaywallView: View {
         isRestoring = true
         await entitlements.restorePurchases()
         isRestoring = false
-        if !entitlements.entitledToTeam { restoreMessage = String(localized: "There’s no Team subscription on this Apple Account.") }
+        if entitlements.tier < tier { restoreMessage = String(localized: "There’s no subscription on this Apple Account.") }
     }
 }
 
 /// What the money buys, and what it doesn't.
-private struct TeamPitch: View {
-    private let features: [(symbol: String, title: String, detail: String)] = [
-        ("square.and.pencil", String(localized: "Write notes on moments"), String(localized: "Say what you saw on a goal or a flag. Your whole team can read it."))
-    ]
+private struct Pitch: View {
+    let tier: EntitlementTier
+
+    private var title: String { tier == .team ? String(localized: "Match Tracks Team") : String(localized: "Match Tracks Plus") }
+
+    private var subtitle: String {
+        tier == .team
+            ? String(localized: "One subscription covers one team, for everyone on it.")
+            : String(localized: "Start with 7 days free. Cancel any time.")
+    }
+
+    private var features: [(symbol: String, title: String, detail: String)] {
+        tier == .team ? [
+            ("dot.radiowaves.left.and.right", String(localized: "Live match view"), String(localized: "Follow who’s on and what’s happening, as it happens.")),
+            ("person.2.crop.square.stack", String(localized: "Coach dashboard"), String(localized: "Playing time and load for every player.")),
+            ("rectangle.3.group", String(localized: "Formation"), String(localized: "Set the shape and who plays where.")),
+            ("square.and.pencil", String(localized: "Notes on moments"), String(localized: "Say what you saw on a goal or a flag. Your whole team can read it.")),
+            ("checkmark.circle", String(localized: "Everything in Plus"), String(localized: "Trends, training load, key runs, clips and exports for you."))
+        ] : [
+            ("chart.line.uptrend.xyaxis", String(localized: "Season trends and personal bests"), String(localized: "See how you’re moving across the season.")),
+            ("heart.text.square", String(localized: "Training load"), String(localized: "How hard each match was on you.")),
+            ("figure.run", String(localized: "Run breakdown and key runs"), String(localized: "Every run, and the ones that mattered.")),
+            ("video", String(localized: "Video clips"), String(localized: "Keep the moments from the sideline.")),
+            ("square.and.arrow.up", String(localized: "Exports and replays"), String(localized: "GPX, CSV and TCX files, and a replay video to share."))
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("MatchTracker Team").font(.largeTitle.bold())
-                Text("An extra for whoever wants it.").font(.title3).foregroundStyle(Theme.secondaryLabel)
+                Text(title).font(.largeTitle.bold())
+                Text(subtitle).font(.title3).foregroundStyle(Theme.secondaryLabel)
             }
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(features, id: \.title) { feature in
@@ -143,13 +212,97 @@ private struct TeamPitch: View {
                     .labelStyle(AlignedLabelStyle())
                 }
             }
-            Text("Always free: your team, its numbers, formations and live matches, recording, heat maps, importing your history and sharing.")
+            Text("Always free: recording, heat maps, scores and events, your match history, sharing, importing from Health, and joining or starting a team with its roster and leaderboard.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondaryLabel)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12)
+    }
+}
+
+// MARK: - Gating
+
+/// Shows `feature` as it is when it's unlocked. When it's locked, shows it as a preview of real content, hidden
+/// behind a blur (a solid redaction when Reduce Transparency is on), with one button that opens the paywall.
+/// Nothing is locked before the first match has been recorded.
+private struct GatedPreview: ViewModifier {
+    let feature: GatedFeature
+    let teamCode: String?
+    @Environment(EntitlementStore.self) private var entitlements
+    @EnvironmentObject private var matches: MatchStore
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var showingPaywall = false
+
+    private var isLocked: Bool {
+        entitlements.isLocked(feature, teamCode: teamCode, matches: matches)
+    }
+
+    func body(content: Content) -> some View {
+        if isLocked {
+            content
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .modifier(Obscured(isSolid: reduceTransparency))
+                .overlay { unlockButton }
+                .paywall(isPresented: $showingPaywall, tier: feature.requiredTier, teamCode: teamCode)
+        } else {
+            content
+        }
+    }
+
+    private var unlockButton: some View {
+        Button {
+            showingPaywall = true
+        } label: {
+            Label(feature.requiredTier == .team ? "Unlock with Team" : "Unlock with Plus", systemImage: "lock.fill")
+                .font(.headline)
+        }
+        .buttonStyle(.prominentAction)
+        .padding()
+    }
+}
+
+private struct Obscured: ViewModifier {
+    let isSolid: Bool
+
+    func body(content: Content) -> some View {
+        if isSolid {
+            content.redacted(reason: .placeholder)
+        } else {
+            content.blur(radius: 9)
+        }
+    }
+}
+
+extension View {
+    /// Locks `feature` behind a preview and one unlock button, unless the person has what it needs.
+    func gated(_ feature: GatedFeature, teamCode: String? = nil) -> some View {
+        modifier(GatedPreview(feature: feature, teamCode: teamCode))
+    }
+
+    /// Opens the paywall for `tier`.
+    func paywall(isPresented: Binding<Bool>, tier: EntitlementTier, teamCode: String? = nil) -> some View {
+        modifier(PaywallSheet(isPresented: isPresented, tier: tier, teamCode: teamCode))
+    }
+}
+
+private struct PaywallSheet: ViewModifier {
+    @Binding var isPresented: Bool
+    let tier: EntitlementTier
+    let teamCode: String?
+    @Environment(EntitlementStore.self) private var entitlements
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented) { PaywallView(entitlements: entitlements, tier: tier, teamCode: teamCode) }
+    }
+}
+
+extension EntitlementStore {
+    /// Whether a plain control (an export button, say) should open the paywall in place of its action.
+    func isLocked(_ feature: GatedFeature, teamCode: String? = nil, matches: MatchStore) -> Bool {
+        state(of: feature, teamCode: teamCode, hasRecordedMatch: !matches.matches.isEmpty) == .locked
     }
 }
 

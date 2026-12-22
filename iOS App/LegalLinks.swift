@@ -20,8 +20,8 @@ enum LegalLinks {
         components.scheme = "mailto"
         components.path = "info@nicemohawk.com"
         components.queryItems = [
-            URLQueryItem(name: "subject", value: "MatchTracker feedback"),
-            URLQueryItem(name: "body", value: "\n\n\nMatchTracker \(appVersion)\niOS \(systemVersion)\n\(deviceModel)"),
+            URLQueryItem(name: "subject", value: "Match Tracks feedback"),
+            URLQueryItem(name: "body", value: "\n\n\nMatch Tracks \(appVersion)\niOS \(systemVersion)\n\(deviceModel)"),
         ]
         return components.url!
     }

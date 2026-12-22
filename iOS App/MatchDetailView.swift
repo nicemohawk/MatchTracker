@@ -63,7 +63,7 @@ struct MatchDetailView: View {
                 }
             }
         } message: {
-            Text("It will be removed from MatchTracker and, when possible, from Apple Health.")
+            Text("It will be removed from Match Tracks and, when possible, from Apple Health.")
         }
         .task {
             model.attach(store.detailModel(for: summary))
@@ -205,6 +205,7 @@ struct MatchDetailView: View {
                     Text(notes)
                 }
             }
+            if detail.analytics != nil { InviteTeammateCard(teamName: teamName) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -243,8 +244,39 @@ struct MatchDetailView: View {
         case .share: ShareMatchSheet(detail: detail, summary: summary, teamName: teamName)
         case .map: MatchMapView(detail: detail)
         case .video:
-            NavigationStack { MatchVideoView(detail: detail) }
+            NavigationStack { MatchVideoView(detail: detail).gated(.videoClips) }
         }
+    }
+}
+
+// MARK: - Invite
+
+/// The main way the app spreads: after a match, ask for a teammate. The system share sheet does the sending.
+private struct InviteTeammateCard: View {
+    let teamName: String?
+    private var settings: SettingsStore { SettingsStore.shared }
+
+    private var team: TeamInvite? {
+        let code = settings.teamCode
+        return code.isEmpty ? nil : settings.invite(code, sharedName: teamName)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Better with the team").font(.name(.title3))
+            Text("Your teammates’ matches sit beside yours. Send one an invite.")
+                .foregroundStyle(.secondary)
+            ShareLink(item: InviteLink.message(team: team)) {
+                Label("Invite a Teammate", systemImage: "person.badge.plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .simultaneousGesture(TapGesture().onEnded { AnalyticsCenter.shared.record(.inviteLinkShared) })
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: .rect(cornerRadius: 24))
     }
 }
 

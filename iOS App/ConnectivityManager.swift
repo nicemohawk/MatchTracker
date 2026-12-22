@@ -64,6 +64,8 @@ final class ConnectivityManager: NSObject, ObservableObject {
                 "playerName": settings.playerName,
                 // "automatic", "imperial" or "metric".
                 "units": settings.units.rawValue,
+                // "unanswered", "over" or "under": the watch records only on "over".
+                "ageStatus": AgeStatus(isThirteenOrOver: settings.isThirteenOrOver).rawValue,
                 "kit": KitColors.current.id,
                 "formatsWithoutScore": MatchTrackerKit.MatchFormat.allCases.filter { settings.playHabits[$0].keepsScore == false }.map(\.rawValue)
             ]
@@ -140,7 +142,8 @@ extension ConnectivityManager: WCSessionDelegate {
     /// replace the noisy rectangle with the crisp one, upgrade the source to `.satellite`, save,
     /// and mirror the updated field list back to the watch. Failures fall back silently.
     private func snapInferredField(_ field: FieldModel) {
-        guard field.source == .inferred else { return }
+        // Fetching the imagery tells Apple Maps where the field is, so it waits for the age answer.
+        guard field.source == .inferred, DeviceRegistration.isSendingPermitted else { return }
         Task { [weak self] in
             guard let snapped = await SatelliteFieldDetector().snap(rectangle: field.rectangle) else { return }
             guard let self else { return }
@@ -175,6 +178,21 @@ extension ConnectivityManager: WCSessionDelegate {
         }
     }
 
+    /// One reliability event per finished match. The watch can send a match twice, first as saved on
+    /// the way out and again once HealthKit answers, under a different id, so what's remembered
+    /// is when it started: the same for both.
+    private func reportReliability(of record: MatchRecord) {
+        // Not remembered while nothing is listening, so it goes out if analytics starts later.
+        guard AnalyticsCenter.isActive, let reliability = record.reliability, record.endDate != nil else { return }
+        let key = "reliabilityReportedMatches"
+        let matchKey = String(Int(record.startDate.timeIntervalSince1970))
+        var reported = AppGroup.defaults.stringArray(forKey: key) ?? []
+        guard !reported.contains(matchKey) else { return }
+        reported = Array((reported + [matchKey]).suffix(200))
+        AppGroup.defaults.set(reported, forKey: key)
+        AnalyticsCenter.shared.record(.matchFinished(reliability))
+    }
+
     private func handleMatchRecord(data: Data?) {
         guard let data else { return }
         guard let received = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data) else { return }
@@ -182,6 +200,7 @@ extension ConnectivityManager: WCSessionDelegate {
         let existing = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: url))
         let record = existing.map(received.keepingEdits(from:)) ?? received
         try? MatchTrackerJSON.encoder().encode(record).write(to: url, options: .atomic)
+        reportReliability(of: record)
         Task { @MainActor in
             onMatchRecordReceived?(record)
         }

@@ -12,6 +12,39 @@
         }
       }
     },
+    "%@ m" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ m"
+          }
+        }
+      }
+    },
+    "%@ m of %@ m, %@%%" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ m of %@ m, %@%%"
+          }
+        }
+      }
+    },
+    "%@ m walked" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@ m walked"
+          }
+        }
+      }
+    },
     "%@ × %@" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -19,6 +52,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%@ × %@"
+          }
+        }
+      }
+    },
+    "%@%%" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%@%%"
           }
         }
       }
@@ -134,6 +178,17 @@
         }
       }
     },
+    "%lld%% battery" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld%% battery"
+          }
+        }
+      }
+    },
     "%lld–%lld" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -230,6 +285,39 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "BPM"
+          }
+        }
+      }
+    },
+    "Calibration" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Calibration"
+          }
+        }
+      }
+    },
+    "Calibration walk" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Calibration walk"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cancel"
           }
         }
       }
@@ -643,6 +731,17 @@
         }
       }
     },
+    "Last %lld walks" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last %lld walks"
+          }
+        }
+      }
+    },
     "Location is off" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -688,6 +787,17 @@
         }
       }
     },
+    "Low battery: not sharing live" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Low battery: not sharing live"
+          }
+        }
+      }
+    },
     "Mark Moment" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -721,6 +831,39 @@
         }
       }
     },
+    "Match Tracks" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks"
+          }
+        }
+      }
+    },
+    "Match Tracks isn’t available yet. Open it on your iPhone." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks isn’t available yet. Open it on your iPhone."
+          }
+        }
+      }
+    },
+    "Match Tracks needs permission to record workouts. Allow it under Health in the Watch app." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks needs permission to record workouts. Allow it under Health in the Watch app."
+          }
+        }
+      }
+    },
     "Match Type" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -728,28 +871,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Match Type"
-          }
-        }
-      }
-    },
-    "MatchTracker" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker"
-          }
-        }
-      }
-    },
-    "MatchTracker needs permission to record workouts. Allow it under Health in the Watch app." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker needs permission to record workouts. Allow it under Health in the Watch app."
           }
         }
       }
@@ -886,6 +1007,17 @@
         }
       }
     },
+    "Open Match Tracks on your iPhone to finish setting up." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open Match Tracks on your iPhone to finish setting up."
+          }
+        }
+      }
+    },
     "Pause" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -915,6 +1047,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Paused"
+          }
+        }
+      }
+    },
+    "Pick a field" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pick a field"
           }
         }
       }
@@ -1119,13 +1262,13 @@
         }
       }
     },
-    "Saved to MatchTracker" : {
+    "Saved to Match Tracks" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Saved to MatchTracker"
+            "value" : "Saved to Match Tracks"
           }
         }
       }
@@ -1218,6 +1361,17 @@
         }
       }
     },
+    "Start Anyway" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start Anyway"
+          }
+        }
+      }
+    },
     "Start at a corner and walk the lines, all the way back to where you began." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1225,6 +1379,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Start at a corner and walk the lines, all the way back to where you began."
+          }
+        }
+      }
+    },
+    "Start at a corner of %@ and walk the touchline all the way round." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start at a corner of %@ and walk the touchline all the way round."
           }
         }
       }
@@ -1302,6 +1467,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Stints"
+          }
+        }
+      }
+    },
+    "Stop" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stop"
           }
         }
       }
@@ -1417,6 +1593,28 @@
         }
       }
     },
+    "Testers only. Nothing is uploaded." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Testers only. Nothing is uploaded."
+          }
+        }
+      }
+    },
+    "The field says %@ m" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The field says %@ m"
+          }
+        }
+      }
+    },
     "The watch was asleep when the match tried to start. Wake it and tap Start again." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1436,6 +1634,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Them"
+          }
+        }
+      }
+    },
+    "This may not last a whole match." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This may not last a whole match."
           }
         }
       }
@@ -1462,6 +1671,17 @@
         }
       }
     },
+    "Train a field first, then walk its touchline here." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Train a field first, then walk its touchline here."
+          }
+        }
+      }
+    },
     "Train Field" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1469,6 +1689,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Train Field"
+          }
+        }
+      }
+    },
+    "Turn Off" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Turn Off"
           }
         }
       }

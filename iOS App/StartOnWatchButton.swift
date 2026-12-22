@@ -59,7 +59,7 @@ struct StartOnWatchButton: View {
                 Label("Start on Apple Watch", systemImage: "applewatch")
             }
             .disabled(model.isStarting)
-            .accessibilityHint("Opens MatchTracker on your watch and starts recording")
+            .accessibilityHint("Opens Match Tracks on your watch and starts recording")
             .contextMenu {
                 Button("Start Indoor Match", systemImage: "house") { model.start(indoor: true) }
             }

@@ -329,8 +329,11 @@ final class MatchStore: ObservableObject {
         // Somebody updating with a history isn't recording their first match.
         let yesterday = Date().addingTimeInterval(-86_400)
         let isFirstEver = !isFirstLook || arrived.allSatisfy { $0.startDate > yesterday }
-        AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: AppGroup.defaults,
-                                   analytics: isFirstEver ? AnalyticsCenter.shared : NoAnalytics())
+        if isFirstEver {
+            AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
+        } else {
+            AnalyticsCenter.markRecordedOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
+        }
         knownRecordIDs.formUnion(arrived.map(\.id))
         AppGroup.defaults.set(knownRecordIDs.map(\.uuidString), forKey: "knownRecordIDs")
         // On the update that added this, everything but the last day's was already announced.

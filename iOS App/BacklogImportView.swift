@@ -52,7 +52,7 @@ struct BacklogImportView: View {
             Button("Try Again") { startImport() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Nothing was imported. Make sure MatchTracker can read your workouts in the Health app.")
+            Text("Nothing was imported. Make sure Match Tracks can read your workouts in the Health app.")
         }
     }
 
@@ -73,7 +73,7 @@ struct BacklogImportView: View {
                     }
                 } else if hasScanned {
                     Text("Nothing new to import").font(.title2.bold())
-                    Text("Every soccer workout MatchTracker can see in Health is already here.")
+                    Text("Every soccer workout Match Tracks can see in Health is already here.")
                         .foregroundStyle(Theme.secondaryLabel)
                 } else {
                     ProgressView("Looking in Health…").frame(maxWidth: .infinity)

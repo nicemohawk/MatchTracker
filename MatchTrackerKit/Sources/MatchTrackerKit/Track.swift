@@ -153,6 +153,12 @@ public struct MatchRecord: Codable, Identifiable, Sendable {
     public var reviewedAt: Date?
     /// The phone made this for a workout whose record hasn't come from the watch, if it ever will.
     public var startedOnPhone: Bool?
+    /// How the recording went on the watch, sent to analytics once by the phone. Nil from older watches.
+    public var reliability: MatchReliability?
+    /// Heart rate and energy the watch had written to disk, for a match whose HealthKit session was
+    /// lost along the way and so can't tell them.
+    public var recoveredHeartRates: [HeartRateSample]?
+    public var recoveredActiveEnergy: Double?
 
     /// Bump when the sub or period detectors change enough to redo old matches.
     public static let currentDetection = 2

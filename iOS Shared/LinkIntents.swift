@@ -39,7 +39,7 @@ struct OpenSeasonIntent: AppIntent {
 
 struct StartOnWatchIntent: AppIntent {
     static var title: LocalizedStringResource = "Start Match on Apple Watch"
-    static var description = IntentDescription("Opens MatchTracker on your Apple Watch and starts recording.")
+    static var description = IntentDescription("Opens Match Tracks on your Apple Watch and starts recording.")
     static var openAppWhenRun = true
 
     @MainActor

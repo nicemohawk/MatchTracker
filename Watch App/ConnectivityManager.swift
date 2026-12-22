@@ -25,6 +25,8 @@ final class ConnectivityManager: NSObject {
     var kitID = KitColors.current.id
     var teamCode: String? = AppGroupStorage.teamCode
     var playerName: String? = AppGroupStorage.playerName
+    /// Whether this watch may record, from what the phone said about the player's age.
+    var recordingPermission = AppGroupStorage.recordingPermission
 
     enum ContextKey {
         static let fields = "fields"
@@ -32,6 +34,7 @@ final class ConnectivityManager: NSObject {
         static let playerName = "playerName"
         static let units = "units"
         static let formatsWithoutScore = "formatsWithoutScore"
+        static let ageStatus = "ageStatus"
     }
 
     enum TransferType {
@@ -162,6 +165,7 @@ final class ConnectivityManager: NSObject {
         let kit = (context["kit"] as? String).flatMap(KitColors.init)
         let units = context[ContextKey.units] as? String
         let formatsWithoutScore = context[ContextKey.formatsWithoutScore] as? [String]
+        let ageStatus = (context[ContextKey.ageStatus] as? String).flatMap(AgeStatus.init(rawValue:))
         DispatchQueue.main.async {
             // "automatic" (or anything unknown) means the region's own convention.
             if let kit, kit != .current {
@@ -173,6 +177,10 @@ final class ConnectivityManager: NSObject {
             if let formatsWithoutScore { WatchSettings.setFormatsWithoutScore(formatsWithoutScore) }
             if let decodedFields {
                 self.replaceStoredFields(with: decodedFields)
+            }
+            if let ageStatus {
+                AppGroupStorage.ageStatus = ageStatus
+                self.recordingPermission = AppGroupStorage.recordingPermission
             }
             if let teamCode {
                 AppGroupStorage.teamCode = teamCode

@@ -46,9 +46,18 @@ final class FieldsModel: ObservableObject {
         }
     }
 
+    /// Names whatever was saved before the player had said they're 13 or over.
+    func nameUnnamedFields() {
+        for field in fields where Self.placeholderNames.contains(field.name) {
+            autoName(fieldID: field.id, center: field.rectangle.center.clCoordinate)
+        }
+    }
+
     /// Best-effort rename of a placeholder-named field once a real name resolves. Re-checks the
     /// name before writing so a user rename that landed in the meantime always wins.
     private func autoName(fieldID: UUID, center: CLLocationCoordinate2D) {
+        // Looking the name up tells Apple Maps where the field is, so it waits for the age answer.
+        guard DeviceRegistration.isSendingPermitted else { return }
         Task { [weak self] in
             guard let resolved = await FieldNamer.suggestedName(for: center),
                   let self,
