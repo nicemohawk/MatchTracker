@@ -205,6 +205,16 @@ struct RootTabView: View {
     private enum AppTab: Hashable { case summary, matches, team, search }
 
     var body: some View {
+        // One source of truth: under 13 the whole app is the blocked screen. A sheet answered into a
+        // cover in the same moment can lose the second presentation.
+        if hasOnboarded && settings.isUnderThirteen {
+            AgeBlockedView().background(Theme.background.ignoresSafeArea())
+        } else {
+            app
+        }
+    }
+
+    private var app: some View {
         tabs
             .id(settings.dressedKitID)
             .systemLinks(showingLive: $showingLive,
@@ -216,9 +226,6 @@ struct RootTabView: View {
                          openTeam: { selectedTab = .team })
             .sheet(isPresented: .init(get: { hasOnboarded && settings.isThirteenOrOver == nil }, set: { _ in })) {
                 AgeQuestionSheet()
-            }
-            .fullScreenCover(isPresented: .init(get: { hasOnboarded && settings.isUnderThirteen }, set: { _ in })) {
-                AgeBlockedView().background(Theme.background.ignoresSafeArea())
             }
             .sheet(item: Bindable(entitlements).teamChoice) { TeamChoiceSheet(choice: $0) }
             .alert("Team", isPresented: .init(get: { entitlements.attachMessage != nil }, set: { if !$0 { entitlements.attachMessage = nil } })) {
