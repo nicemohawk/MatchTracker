@@ -225,6 +225,11 @@ struct SettingsView: View {
                         .labelStyle(.titleOnly)
                 }
             }
+            if uploads.refusedUploadCount > 0 {
+                Text(uploads.refusedUploadCount == 1 ? "The server refused 1 upload. It stays on this phone."
+                     : "The server refused \(uploads.refusedUploadCount) uploads. They stay on this phone.")
+                    .font(.footnote).foregroundStyle(Theme.secondaryLabel)
+            }
             if uploads.pendingUploadCount > 0 {
                 LabeledContent {
                     Button("Try Again") { Task { await uploads.flushQueue() } }

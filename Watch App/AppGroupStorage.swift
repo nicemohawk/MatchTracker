@@ -127,9 +127,15 @@ enum AppGroupStorage {
         try? FileManager.default.removeItem(at: inProgressMatchURL)
     }
 
+    /// Held while a finished record is written, replaced or removed, so a removal that was decided
+    /// on older bytes can check them again first (`MatchHandoff.removeIfUnchanged`).
+    static let finishedRecordsLock = NSLock()
+
     /// Writes the final record for a finished match, keyed by workout UUID. Nil if it didn't land.
     @discardableResult
     static func persistFinished(_ record: MatchRecord) -> URL? {
+        finishedRecordsLock.lock()
+        defer { finishedRecordsLock.unlock() }
         let directory = finishedMatchesDirectory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("\(record.id.uuidString).json")
@@ -142,6 +148,8 @@ enum AppGroupStorage {
     }
 
     static func removeFinished(id: UUID) {
+        finishedRecordsLock.lock()
+        defer { finishedRecordsLock.unlock() }
         try? FileManager.default.removeItem(
             at: finishedMatchesDirectory.appendingPathComponent("\(id.uuidString).json"))
     }

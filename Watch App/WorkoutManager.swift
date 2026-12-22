@@ -312,7 +312,7 @@ final class WorkoutManager: NSObject {
         matchStartDate = start
         countdownDeadline = start.addingTimeInterval(seconds)
         phase = .countdown
-        MatchLog.info("user: start tapped (format \(format.rawValue), field \(field == nil ? "none" : "chosen"), referee \(WatchSettings.refereeMode))",
+        MatchLog.info("user: start tapped (format \(format.rawValue), field \(field.map { "\($0.id)" } ?? "none"), referee \(WatchSettings.refereeMode))",
                       category: "workout")
 
         // Indoor: no location updates, route, field detection, or auto-sub.
@@ -1382,7 +1382,7 @@ final class WorkoutManager: NSObject {
         guard samples.count >= 5, let field = AppGroupStorage.fieldStore.bestMatch(for: samples) else { return }
         fieldID = field.id
         autoSubDetector = makeAutoSubDetector(for: field)
-        MatchLog.info("field: resolved after \(track.count) fixes", category: "location")
+        MatchLog.info("field: resolved \(field.id) after \(track.count) fixes", category: "location")
         persistInProgress()
     }
 

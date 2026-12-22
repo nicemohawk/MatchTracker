@@ -53,7 +53,8 @@ public struct LiveMatchState: Codable, Hashable, Sendable {
         // Always the current totals; nil again when the only goal was undone.
         goalsUs = update.usGoals
         goalsThem = update.themGoals
-        heartRate = update.heartRate.map { Int($0.rounded()) }
+        // Straight from the watch: a value that isn't a sane number is no reading, not a crash.
+        heartRate = update.heartRate.flatMap { Int(exactly: $0.rounded()) }
         for event in update.newEvents {
             switch event.kind {
             case .periodEnd: isAtBreak = true
@@ -134,7 +135,7 @@ extension UnitSystem {
     }
 
     public static func minutes(_ seconds: TimeInterval) -> Measure {
-        let minutes = Int((seconds / 60).rounded())
+        let minutes = Int(exactly: (seconds / 60).rounded()) ?? 0
         return Measure(value: "\(minutes)", unit: String(localized: "min", bundle: .module), spokenUnit: minutes == 1 ? String(localized: "minute", bundle: .module) : String(localized: "minutes", bundle: .module))
     }
 
