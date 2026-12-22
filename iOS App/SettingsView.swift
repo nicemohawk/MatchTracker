@@ -303,7 +303,7 @@ struct SettingsView: View {
         } header: {
             Text("Privacy")
         } footer: {
-            Text("Matches stay on your devices unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines and names, so other players don’t have to draw them.")
+            Text("Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them.")
         }
     }
 

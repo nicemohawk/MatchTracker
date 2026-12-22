@@ -146,7 +146,7 @@ public enum AcquisitionSource: String, CaseIterable, Sendable {
     case teammateInvite, sharedPicture, appStoreSearch, other
 }
 
-/// How one recorded match went, in coarse terms: no places, no times of day, no identifiers.
+/// How one recorded match went, in coarse terms: no places and no identifiers of its own (the SDK adds the time and day an event is sent).
 /// The watch fills it in and the phone sends it once the match arrives.
 public struct MatchReliability: Codable, Equatable, Sendable {
     public var durationMinutes: Int

@@ -20,20 +20,30 @@ address and the support email stay as they are.
 > heard of the app, if they choose to say, is counted too, as one of a few fixed answers. For each
 > match the watch records, the app counts how it went in coarse terms: how many minutes it lasted,
 > the watch model and watchOS version, the watch battery at the start and end (rounded to the nearest
-> five percent), and whether the route and heart rate were recorded completely or the match had to be
-> recovered. For teams: that a team was created, an invite was sent or its link was shared, a member
+> five percent), whether the route was recorded completely, whether heart rate was recorded (not any
+> reading), and whether the match had to be recovered. For teams: that a team was created, an invite was sent or its link was shared, a member
 > joined, and that the team plan screen was viewed (with the size of the team and how many of them
 > have recorded a match from a watch) or bought. In test builds only, the answer to a question about
 > whether the watch is allowed in a match.
 >
 > What is not counted: your name, your team's name or code, matches, scores, places, routes, heart
-> rate, Health data, contacts, or anything you type. Nothing in these counts says who you are.
+> rate readings, Health data, contacts, or anything you type. Nothing in these counts says who you are.
 >
-> Each event carries the app version, the system version, the device model, and the language and
-> region of the device, which TelemetryDeck's software adds to every event, and a randomly derived
-> identifier that TelemetryDeck creates on the device and then scrambles before it is stored. It
-> can't be used to look you up, it isn't shared with advertisers, and it isn't used to follow you
-> across other apps or sites. We don't track you.
+> Counts are grouped under a random identifier that Match Tracks makes on your iPhone, after you have
+> said you are 13 or over. It isn't derived from your device or your account, it isn't shared with
+> our other apps, it isn't backed up or synced, a reinstall makes a new one, and Delete My Server Data
+> deletes it (the next start makes a new one). TelemetryDeck scrambles it again before it is stored.
+>
+> TelemetryDeck's software also adds these to every event: the app version, build and bundle name,
+> whether it is a TestFlight or App Store build, the system name and version, the device model and
+> processor type, the time zone (as an offset from UTC), the language and region, the screen size, scale
+> and orientation, light or dark appearance and layout direction, these accessibility settings (reduce
+> motion, bold text, inverted or darker colours, reduced transparency, differentiate without colour,
+> text size), the day of the week, month and year, the week, whether it is a weekend and the hour of
+> the day, and how often and for how long the app has been used (number of sessions, days used, average
+> session length, the date of the first session, and whether it is a new install). None of it says who
+> you are. It isn't shared with advertisers and isn't used to follow you across other apps or sites.
+> We don't track you.
 >
 > We don't send any of this until you have told the app you are 13 or over. A player who says they are
 > under 13 sends nothing.
@@ -59,7 +69,7 @@ address and the support email stay as they are.
 > us or to anyone else. Until you have answered, and if the answer is that you are under 13, the app
 > sends nothing to our server or to usage statistics, and doesn't look up your fields in Apple Maps.
 > If you are under 13, the app on the Apple Watch doesn't record. If you already used Match Tracks
-> before we asked, your watch keeps recording until you answer, and those matches stay on your devices.
+> before we asked, your watch keeps recording until you answer, and those matches aren't sent to us.
 >
 > We don't knowingly collect personal information from children under 13. If you believe a child has
 > used Match Tracks, write to us at the support address and we will delete what we hold.
@@ -81,10 +91,15 @@ Notes for whoever edits the page:
 - The Apple Watch records once the phone has said "13 or over". A watch that has recorded before may
   also record while the question is still open (`AgeStatus.watchRecording`), so nobody misses a match
   because the phone is out of reach. "Under 13" always stops it.
-- TelemetryDeck's default event fields are described from its documentation as understood on the day
-  this was written (app version, system version, device model, language and region, among other
-  device settings). Check them against the SDK's current documentation (version in `Package.resolved`)
-  before the page goes live, and list anything wider.
+- The list of fields TelemetryDeck adds to every event was taken from SDK 3.0.1's default processors
+  (`Package.resolved`). Check it again if the SDK is updated. The random identifier is made by
+  `AnalyticsInstallIdentifier` (a file in the app's own Application Support folder, excluded from
+  backup) and passed to the SDK as its default user; the SDK's own default is derived from the vendor
+  identifier, which our other apps share, and isn't used.
+- Once the server has finished deleting routes sent by earlier versions, "The app doesn't send your
+  route to our server. Routes sent by earlier versions are being deleted from it." can become "We never
+  receive or store your route." Not before. Never write that a route "never leaves your devices": it is
+  saved to Apple Health, which can sync through the player's iCloud, and backups hold the app's data.
 
 ## Add: Reports and blocks (teams)
 
@@ -104,28 +119,42 @@ Check the existing wording still matches. The app sends to the Match Tracks serv
 join or share with a team:
 
 - the matches you share with a team: the distance you covered (from Apple Health when the workout
-  has one, otherwise from GPS), your sprints and your minutes on the pitch, and your average position
-  on the pitch, which is relative to the pitch and not a map coordinate. Your team's members see these,
-  and the average position in the team's formation. Also the goals, cards and notes you log.
-- the part of the route that is on the pitch or within 15 metres of it, only when the pitch is a field
-  the app knows (one you walked or saved, or one it found and checked): no route at all otherwise,
-  and nothing from the walk to and from the pitch. The route is used to map fields and isn't shown to
-  your team.
+  has one, otherwise from GPS), your sprints and your minutes on the pitch, and, when the app has
+  recognised the pitch, your average position on it, which is relative to the pitch and not a map
+  coordinate (a match without GPS, or played indoors, sends none). Your team's members see these, and
+  the average position in the team's formation. Also the match's start time, its sport and the field
+  it was played on (a number, not a name), and every event of the match: the goals, cards, flags and
+  notes you log, and the substitutions, half time, start and end that the app detects.
+- The app doesn't send your route to our server. Routes sent by earlier versions are being deleted from
+  it. The only location the app sends is the outline of a pitch, and only if you turn on Share fields.
+  A field you walked, saved or adjusted counts. Field names are not sent.
 - no heart rate is sent, as readings or as an average, and no effort score either. Distance is the only
   value that comes from Apple Health.
 - your team memberships, display name and a device registration that proves the request comes from a
-  real iPhone running Match Tracks (App Attest).
-- contributed field outlines and names, if "Share fields" is on.
+  real iPhone running Match Tracks (App Attest). Every request carries a device number.
+- team comments and coach notes you write (with your display name), team names, requests to join a
+  team, and the signed purchase record Apple gives for a team subscription.
+- the outline of a field, if "Share fields" is on.
 - reports and blocks (above).
+- Our server keeps the time your iPhone last contacted it, at most once an hour, so that support can
+  help if someone asks to take over a team.
+- When someone leaves a team, we keep their member number, device and team for 90 days so that blocks
+  keep working. When someone deletes their data, we keep only a random number for 90 days, with
+  nothing that says who it was.
 
-Matches stay on your devices unless you share them with a team.
+Matches aren't sent to our server unless you share them with a team.
+
+> **Health, iCloud and backups**
+>
+> Match Tracks saves your route to Apple Health on your devices, with the workout. It follows your own
+> iCloud and backup settings, which Apple manages. Heart rate is saved with the workout in the same way.
 
 ## Change: Your choices, export and deletion
 
 > **Export and delete**
 >
-> In Settings, under Privacy, **Export My Data** gives you a file with everything your iPhone has
-> uploaded. **Delete My Server Data** removes your matches, fields and live updates from our server and
+> In Settings, under Privacy, **Export My Data** gives you a file with what our server holds
+> about your iPhone. **Delete My Server Data** removes your matches, fields and live updates from our server and
 > takes you off your teams. What is on your iPhone stays until you delete it or the app. Usage
 > statistics are anonymous and can't be tied to you, so there is nothing to export or delete there.
 
@@ -145,14 +174,18 @@ In App Store Connect, the "App Privacy" answers should add, for the iPhone app:
 | Crash Data | Analytics | No | No |
 | Performance Data | Analytics | No | No |
 | Device ID | App Functionality, Analytics | Yes | No |
+| Other Usage Data | App Functionality | Yes | No |
 
 Health stays on the list, for one thing: the distance of your workout, read from Apple Health, which
 goes to your team with a match you share and is seen by that team's members. No heart rate, energy
-or other Health reading leaves the device. Precise Location stays, for the clipped route and for field
-outlines. Fitness stays, for the match figures.
+or other Health reading leaves the device. Precise Location stays, for field outlines (the route is not sent). Fitness stays, for the match figures.
 
 Device ID is one row because Apple takes one answer per data type. It covers two things: the device
 registration the Match Tracks server uses to accept team requests (App Functionality, linked to the
-device's team membership), and TelemetryDeck's scrambled identifier (Analytics, not linked to a name
-or account, not used for tracking). The manifest declares the same: one Device ID entry, linked, with
-both purposes. Apple Watch and widget targets collect nothing of their own.
+device's team membership), and the random identifier the usage counts are grouped under (Analytics).
+The manifest declares the same: one Device ID entry, linked, with both purposes. Apple takes one
+"linked" answer per data type, and the registration use is linked, so the answer for Device ID is Yes
+even though the analytics identifier is random, made on the install, and is never combined with the
+registration device number on our side. Product Interaction, Crash Data and Performance Data stay
+unlinked: they carry only that random identifier. Other Usage Data (App Functionality, linked) is the
+time of a device's last request. Apple Watch and widget targets collect nothing of their own.

@@ -14,7 +14,7 @@ What you get
 - Replay and share cards you can send to the group chat.
 - Optional teams: share a match with your squad and see who played where.
 
-Your matches are saved to Apple Health as soccer workouts. You decide what leaves your phone.
+Your matches are saved to Apple Health as soccer workouts. You decide what is sent to us.
 
 Match Tracks records your match, score and events, with your heatmap, using the sensors in your Apple Watch.
 

@@ -370,7 +370,7 @@ struct TeamPrivacyView: View {
                     Text("Your name, exactly as you typed it")
                     Text("Minutes, distance, sprints, goals and assists")
                     Text("Your average position on the pitch in each match, for the team's formation. It's a spot on the pitch, not a place on a map")
-                    Text("Goals, cards, flags and notes you log")
+                    Text("The date and start time of each match, and every event in it: the goals, cards, flags and notes you log, and the substitutions, half time, start and end the app detects")
                     Text("While you're playing: the clock, the score, your distance, and whether you're on the pitch")
                 }
                 Section {
@@ -380,7 +380,7 @@ struct TeamPrivacyView: View {
                 } header: {
                     Text("Your team doesn't see")
                 } footer: {
-                    Text("Only the part of a shared match's route that is on the pitch goes to the Match Tracks server, and only when the pitch is a known field. The server uses it to map fields, and it isn't shown to your team. Heart rate and effort are never sent.")
+                    Text("Your route isn't sent to our server. Heart rate and effort are never sent.")
                 }
                 Section {
                     Text("A team's captain decides who joins, and everyone on the team sees all of this. For a child, initials or a nickname are enough.")

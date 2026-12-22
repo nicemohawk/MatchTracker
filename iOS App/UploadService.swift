@@ -258,12 +258,12 @@ final class UploadService: ObservableObject {
 
     /// Manual re-upload of a single match (ignores the uploaded set).
     func reupload(_ summary: MatchSummary) async {
-        await upload(summaries: [summary], markUploaded: true)
+        await upload(summaries: [summary], markUploaded: true, onlyToTeams: true)
     }
 
     /// Upload every known match.
     func uploadAll() async {
-        await upload(summaries: matches.matches, markUploaded: true)
+        await upload(summaries: matches.matches, markUploaded: true, onlyToTeams: true)
         await uploadFields()
     }
 
