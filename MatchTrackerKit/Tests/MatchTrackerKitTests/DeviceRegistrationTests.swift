@@ -597,7 +597,7 @@ final class DeviceRegistrationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let queue = UploadQueue(directory: directory, client: makeRegistrar())
         func payload(team: String?) -> MatchPayload {
-            MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 1), coordinates: [], events: [], fieldUUID: nil, teamCode: team, stats: MatchStats(totalDistanceMeters: 1))
+            MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 1), events: [], fieldUUID: nil, teamCode: team, stats: MatchStats(totalDistanceMeters: 1))
         }
         try queue.enqueue(match: payload(team: "OLD123"))
         try queue.enqueue(match: payload(team: "KEEP99"))

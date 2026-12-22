@@ -149,7 +149,6 @@ final class MatchTrackerKitTests: XCTestCase {
         let payload = MatchPayload(
             uuid: UUID(),
             recordedAt: Date(timeIntervalSince1970: 0),
-            coordinates: [[40.0, -83.0], [40.001, -83.0]],
             events: [MatchEvent(kind: .goalMine, date: Date(timeIntervalSince1970: 60))],
             fieldUUID: UUID(),
             teamCode: "ABC",
@@ -185,12 +184,11 @@ final class MatchTrackerKitTests: XCTestCase {
         let payload = MatchPayload(
             uuid: UUID(),
             recordedAt: Date(timeIntervalSince1970: 0),
-            coordinates: [[40.0, -83.0]],
             events: [],
             fieldUUID: UUID(),
             teamCode: "U14-RED",
             playerName: "Sam Rivera",
-            stats: MatchStats(report: report, position: position)
+            stats: MatchStats(report: report, position: position, fieldSource: .trained)
         )
 
         let data = try MatchTrackerJSON.encoder().encode(payload)
@@ -222,14 +220,14 @@ final class MatchTrackerKitTests: XCTestCase {
             workrateScore: 72.4, effortSource: "gps+hr")
         let position = PositionEstimate(role: .midfielder, side: .left, confidence: 0.8,
                                         meanPoint: CGPoint(x: 0.4, y: 0.6), periodMeanPoints: [])
-        let withPosition = try statsKeys(MatchStats(report: report, position: position))
+        let withPosition = try statsKeys(MatchStats(report: report, position: position, fieldSource: .trained))
         XCTAssertEqual(withPosition, ["mean_x", "mean_y", "sprint_count", "time_on_pitch_s", "total_distance_m"])
         XCTAssertEqual(try statsKeys(MatchStats(report: report)), ["sprint_count", "time_on_pitch_s", "total_distance_m"],
                        "no position, no mean_x or mean_y")
     }
 
     private func statsKeys(_ stats: MatchStats) throws -> [String] {
-        let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), coordinates: [], events: [],
+        let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), events: [],
                                    fieldUUID: nil, teamCode: nil, stats: stats)
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: try MatchTrackerJSON.encoder().encode(payload)) as? [String: Any])
         return try XCTUnwrap(json["stats"] as? [String: Any]).keys.sorted()
@@ -251,7 +249,7 @@ final class MatchTrackerKitTests: XCTestCase {
     func testMatchStatsOmitsNilOptionalFields() throws {
         let payload = MatchPayload(
             uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0),
-            coordinates: [], events: [], fieldUUID: nil, teamCode: nil,
+            events: [], fieldUUID: nil, teamCode: nil,
             stats: MatchStats(report: WorkrateReport())
         )
         let data = try MatchTrackerJSON.encoder().encode(payload)

@@ -33,13 +33,20 @@ public struct MatchStats: Codable, Sendable {
 
     /// Derive the upload stats from the Kit's analytics outputs. This is the single place the
     /// wire summary is assembled from a `WorkrateReport` (+ optional `PositionEstimate`).
-    public init(report: WorkrateReport, position: PositionEstimate? = nil) {
+    ///
+    /// The average position goes only with a pitch the app recognised (`fieldSource`: one the player
+    /// walked or saved, or worked out from play). With no route, indoors, or only the rectangle
+    /// fitted round where someone moved, it is left out: it would say nothing about the pitch.
+    public init(report: WorkrateReport, position: PositionEstimate? = nil, fieldSource: FieldSource? = nil) {
+        let mean = fieldSource == nil ? nil : position?.meanPoint
+        let isOnPitch: (Double) -> Bool = { $0.isFinite && (0...1).contains($0) }
+        let meanPoint = mean.map { (Double($0.x), Double($0.y)) }.flatMap { isOnPitch($0.0) && isOnPitch($0.1) ? $0 : nil }
         self.init(
             totalDistanceMeters: report.totalDistanceMeters,
             timeOnPitch: report.timeOnPitch,
             sprintCount: report.sprintCount,
-            meanX: position.map { Double($0.meanPoint.x) },
-            meanY: position.map { Double($0.meanPoint.y) }
+            meanX: meanPoint?.0,
+            meanY: meanPoint?.1
         )
     }
 
@@ -71,12 +78,12 @@ public struct MatchStats: Codable, Sendable {
 }
 
 /// Mirrors the legacy "sessions" wire shape:
-/// `{ "track": {"coordinates": [[lat,lon],...]}, "recorded_at": ISO8601, "uuid": "..." }`
-/// plus `events`, `field_uuid`, `team_code`, `stats`.
+/// `{ "track": {"coordinates": []}, "recorded_at": ISO8601, "uuid": "..." }`
+/// plus `events`, `field_uuid`, `team_code`, `stats`. The route is never sent: the track is always
+/// empty, and there is no way to put a coordinate in it.
 public struct MatchPayload: Codable, Sendable {
     public var uuid: UUID
     public var recordedAt: Date
-    public var coordinates: [[Double]]   // [[lat, lon], ...]
     public var events: [MatchEvent]
     public var fieldUUID: UUID?
     public var teamCode: String?
@@ -88,10 +95,9 @@ public struct MatchPayload: Codable, Sendable {
     public var format: String?
     public var stats: MatchStats
 
-    public init(uuid: UUID, recordedAt: Date, coordinates: [[Double]], events: [MatchEvent], fieldUUID: UUID?, teamCode: String?, playerName: String? = nil, sportID: String? = nil, format: String? = nil, stats: MatchStats) {
+    public init(uuid: UUID, recordedAt: Date, events: [MatchEvent], fieldUUID: UUID?, teamCode: String?, playerName: String? = nil, sportID: String? = nil, format: String? = nil, stats: MatchStats) {
         self.uuid = uuid
         self.recordedAt = recordedAt
-        self.coordinates = coordinates
         self.events = events
         self.fieldUUID = fieldUUID
         self.teamCode = teamCode
@@ -121,7 +127,7 @@ public struct MatchPayload: Codable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         var track = container.nestedContainer(keyedBy: TrackKeys.self, forKey: .track)
-        try track.encode(coordinates, forKey: .coordinates)
+        try track.encode([[Double]](), forKey: .coordinates)
         try container.encode(recordedAt, forKey: .recordedAt)
         try container.encode(uuid, forKey: .uuid)
         try container.encode(events, forKey: .events)
@@ -135,8 +141,7 @@ public struct MatchPayload: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let track = try container.nestedContainer(keyedBy: TrackKeys.self, forKey: .track)
-        coordinates = try track.decode([[Double]].self, forKey: .coordinates)
+        // A track in a payload an earlier build queued is not read, so it can't be sent.
         recordedAt = try container.decode(Date.self, forKey: .recordedAt)
         uuid = try container.decode(UUID.self, forKey: .uuid)
         events = try container.decodeIfPresent([MatchEvent].self, forKey: .events) ?? []

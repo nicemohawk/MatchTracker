@@ -222,7 +222,7 @@ final class RoadmapBackendTests: XCTestCase {
         let report = WorkrateReport(totalDistanceMeters: 1000, timeOnPitch: 600, workrateScore: 50)
         let position = PositionEstimate(role: .midfielder, side: .center, confidence: 0.8,
                                         meanPoint: CGPoint(x: 0.62, y: 0.31), periodMeanPoints: [])
-        let stats = MatchStats(report: report, position: position)
+        let stats = MatchStats(report: report, position: position, fieldSource: .trained)
         XCTAssertEqual(try XCTUnwrap(stats.meanX), 0.62, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(stats.meanY), 0.31, accuracy: 1e-6)
 
@@ -263,7 +263,7 @@ final class RoadmapBackendTests: XCTestCase {
 
     func testMatchPayloadSportIDWireKey() throws {
         let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0),
-                                   coordinates: [[40, -83]], events: [], fieldUUID: nil,
+                                   events: [], fieldUUID: nil,
                                    teamCode: nil, sportID: "rugby", stats: MatchStats())
         let json = try jsonObject(try Self.isoEncoder.encode(payload))
         XCTAssertEqual(json["sport_id"] as? String, "rugby")
@@ -483,9 +483,9 @@ final class RoadmapBackendTests: XCTestCase {
         let stats = MatchStats(report: WorkrateReport(totalDistanceMeters: 9, speedZones: SpeedZones(standing: 1, walking: 1, jogging: 1, running: 1, sprinting: 1),
                                                       sprintCount: 2, runCount: 3, averageHeartRate: 150, timeOnPitch: 60,
                                                       workrateScore: 70, effortSource: "gps+hr"),
-                               position: PositionEstimate(role: .forward, side: .left, confidence: 1, meanPoint: CGPoint(x: 0.5, y: 0.5), periodMeanPoints: []))
-        let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), coordinates: [[40, -83]],
-                                   events: [MatchEvent(kind: .goalMine, date: Date(timeIntervalSince1970: 30), note: "n")],
+                               position: PositionEstimate(role: .forward, side: .left, confidence: 1, meanPoint: CGPoint(x: 0.5, y: 0.5), periodMeanPoints: []),
+                               fieldSource: .trained)
+        let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), events: [MatchEvent(kind: .goalMine, date: Date(timeIntervalSince1970: 30), note: "n")],
                                    fieldUUID: UUID(), teamCode: "ABC123", playerName: "Sam", sportID: "soccer", format: "match", stats: stats)
         try await stubbedClient().post(matches: [payload])
 
@@ -660,7 +660,7 @@ final class RoadmapBackendTests: XCTestCase {
 
     private func samplePayload() -> MatchPayload {
         MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0),
-                     coordinates: [[40, -83]], events: [], fieldUUID: nil, teamCode: "ABC123",
+                     events: [], fieldUUID: nil, teamCode: "ABC123",
                      stats: MatchStats())
     }
 

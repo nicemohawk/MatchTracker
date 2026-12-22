@@ -54,8 +54,7 @@ final class UploadQueueSafetyTests: XCTestCase {
     }
 
     private func payload() -> MatchPayload {
-        MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), coordinates: [[40, -83]],
-                     events: [], fieldUUID: nil, teamCode: "ABC123", stats: MatchStats())
+        MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), events: [], fieldUUID: nil, teamCode: "ABC123", stats: MatchStats())
     }
 
     private func uploadFiles(in directory: URL) -> [URL] {
@@ -311,9 +310,10 @@ final class UploadQueueSafetyTests: XCTestCase {
         queue.resume()
     }
 
-    // MARK: Routes already queued
+    // MARK: Routes are never sent
 
-    func testARouteQueuedByAnEarlierBuildIsStrippedOnceAndLaterOnesAreKept() throws {
+    func testAMatchQueuedByAnEarlierBuildGoesOutWithAnEmptyTrackAndOnlyTheFiveStats() async throws {
+        StubURLProtocol.reset(statusCode: 204)
         let directory = try makeDirectory()
         let uploads = directory.appendingPathComponent("uploads", isDirectory: true)
         try FileManager.default.createDirectory(at: uploads, withIntermediateDirectories: true)
@@ -329,18 +329,12 @@ final class UploadQueueSafetyTests: XCTestCase {
         try encoder.encode(item).write(to: uploads.appendingPathComponent("\(id.uuidString).json"))
 
         let queue = UploadQueue(directory: directory, client: stubbedClient())
-        let sent = try JSONSerialization.jsonObject(with: try XCTUnwrap(queue.pending.first).payloadJSON) as? [String: Any]
-        let track = sent?["track"] as? [String: Any]
-        XCTAssertEqual((track?["coordinates"] as? [Any])?.count, 0, "no route")
-        XCTAssertEqual((sent?["stats"] as? [String: Any])?.keys.sorted(), ["sprint_count", "time_on_pitch_s", "total_distance_m"])
-
-        // A route queued by this build was clipped to the pitch, and survives a relaunch.
-        let kept = payload()
-        try queue.enqueue(match: kept)
-        let relaunched = UploadQueue(directory: directory, client: stubbedClient())
-        let keptItem = try XCTUnwrap(relaunched.pending.first { $0.id == kept.uuid })
-        let keptTrack = (try JSONSerialization.jsonObject(with: keptItem.payloadJSON) as? [String: Any])?["track"] as? [String: Any]
-        XCTAssertEqual((keptTrack?["coordinates"] as? [Any])?.count, 1)
+        _ = await queue.flush()
+        let body = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.body)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let session = try XCTUnwrap((sent["sessions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(((session["track"] as? [String: Any])?["coordinates"] as? [Any])?.count, 0, "no route")
+        XCTAssertEqual((session["stats"] as? [String: Any])?.keys.sorted(), ["sprint_count", "time_on_pitch_s", "total_distance_m"])
     }
 
     // MARK: Consent
