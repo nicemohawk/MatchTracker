@@ -65,8 +65,8 @@ final class JoinApprovals {
         requestsByTeam[teamCode] = before.filter { $0.id != request.id }
         do {
             try await TeamService.decide(request, teamCode: teamCode, accept: accept)
-        } catch APIError.httpStatus(404) {
-            // Somebody cancelled, or it expired: it's gone either way.
+        } catch APIError.rejected(404, _) {
+            // `unknown_request`: somebody cancelled, or it expired. It's gone either way.
         } catch {
             requestsByTeam[teamCode] = before
             problem = TeamService.explain(error)

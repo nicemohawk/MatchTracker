@@ -329,7 +329,9 @@ enum TeamService {
             return String(localized: "No team has that code. Check it with whoever sent it.")
         case APIError.joinDeclinedRecently:
             return String(localized: "That team's captain didn't accept your last request. You can ask again in a week.")
-        case APIError.httpStatus(401), APIError.httpStatus(403):
+        case APIError.rejected(403, "not_team_captain"):
+            return String(localized: "Only a team's captain can do that.")
+        case APIError.httpStatus(401), APIError.httpStatus(403), APIError.rejected(401, _), APIError.rejected(403, _):
             return String(localized: "This team isn't sharing with you. You may have been taken off it, or the code may be wrong.")
         default:
             return String(localized: "The team service isn't answering. Your own matches are safe.")
