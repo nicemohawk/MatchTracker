@@ -74,6 +74,10 @@ final class TeamMinutesTests: XCTestCase {
         XCTAssertEqual(MatchTrackerLink(full.link!), .join(full))
         XCTAssertEqual(TeamInvite(pasted: "Join Red Dragons on MatchTracker. In the Team tab, choose Join a Team and paste this message.\nTeam code: K7QM2P"),
                        TeamInvite(code: "K7QM2P", name: "Red Dragons"), "Invites sent by earlier versions")
+        XCTAssertEqual(TeamInvite(pasted: "Join Red Dragons on Match Tracks.\nTeam code: K7QM2P"),
+                       TeamInvite(code: "K7QM2P", name: "Red Dragons"), "Invites sent by this version, without their link")
+        XCTAssertEqual(TeamInvite(pasted: "Join Kings on Match Tracks on MatchTracker.\nTeam code: K7QM2P")?.name, "Kings on Match Tracks")
+        XCTAssertTrue(invite.message.hasPrefix("Join Red Dragons on Match Tracks."))
         XCTAssertNil(TeamInvite(link: URL(string: "matchtracker-join://x?team=Too%20Short")!))
         XCTAssertNil(TeamInvite(link: URL(string: "https://K7QM2P")!))
         XCTAssertEqual(TeamInvite(link: URL(string: "matchtracker-join://K7QM2P?team=A%0AB&captain=")!),

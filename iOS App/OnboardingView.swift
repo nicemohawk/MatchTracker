@@ -69,7 +69,7 @@ struct OnboardingView: View {
             Button("Try Again", action: importHistory)
             Button("Not Now", role: .cancel) {}
         } message: {
-            Text("MatchTracker couldn’t read your workouts from Health. You can import them later from Settings.")
+            Text("Match Tracks couldn’t read your workouts from Health. You can import them later from Settings.")
         }
     }
 
