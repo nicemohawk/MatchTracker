@@ -69,6 +69,68 @@ for path in files:
         if "CODE_SIGNING_ALLOWED=NO" in text and " test" in text:
             problems.append(f"{path}: CODE_SIGNING_ALLOWED=NO on a test run")
 
+# MatchLog marks every line public and keeps it in an exportable journal, so nothing that says where
+# someone was, how their heart was, who they or their team are, or what unlocks a team goes in one.
+# Only the values interpolated into a message are looked at, not the words round them, and counting
+# such things (`heartRates.count`) is fine.
+SENSITIVE_IN_LOG = re.compile(
+    r"coordinate|latitude|longitude|(?<![A-Za-z])(lat|lon|lng)(?![A-Za-z])"
+    r"|heartRate|heart_rate|bpm|(?<![A-Za-z])hr(?![A-Za-z])"
+    r"|playerName|teamName|captain|guardian|fieldName|(?<![A-Za-z])field\??\.name"
+    r"|(?<![\w.])code(?!\w)|(?:team|old|new|invite|join|share)Code"
+    r"|secret|apiKey|api_key|token|password|(?<![A-Za-z])key(?![A-Za-z])",
+    re.IGNORECASE)
+
+
+def swift_interpolations(text, start):
+    """The expressions interpolated into the string literals of the call whose arguments start at `start`, and where it ends."""
+    found = []
+    depth = 1
+    index = start
+    while index < len(text) and depth:
+        character = text[index]
+        if character == '"':
+            index = swift_string(text, index + 1, found)
+            continue
+        depth += character == "(" and 1 or character == ")" and -1 or 0
+        index += 1
+    return found, index
+
+
+def swift_string(text, index, found):
+    """Reads one string literal from just past its opening quote, adding its interpolations to `found`."""
+    while index < len(text) and text[index] != '"':
+        if text[index] == "\\" and text[index + 1:index + 2] == "(":
+            begin = index + 2
+            depth = 1
+            index = begin
+            while index < len(text) and depth:
+                if text[index] == '"':
+                    index = swift_string(text, index + 1, found)
+                    continue
+                depth += text[index] == "(" and 1 or text[index] == ")" and -1 or 0
+                index += 1
+            found.append(text[begin:index - 1])
+            continue
+        index += 2 if text[index] == "\\" else 1
+    return index + 1
+
+
+for path in files:
+    if not path.endswith(".swift"):
+        continue
+    try:
+        text = open(os.path.join(ROOT, path), encoding="utf-8").read()
+    except (UnicodeDecodeError, FileNotFoundError):
+        continue
+    for call in re.finditer(r"\bMatchLog\s*\.\s*(?:info|error)\s*\(", text):
+        interpolations, _ = swift_interpolations(text, call.end())
+        line = text.count("\n", 0, call.start()) + 1
+        for expression in interpolations:
+            checked = re.sub(r"[\w?.]+\.count\b", "", expression)
+            if SENSITIVE_IN_LOG.search(checked):
+                problems.append(f"{path}:{line}: MatchLog is public; don't interpolate `{' '.join(expression.split())}`")
+
 if problems:
     print("\n".join(problems))
     sys.exit(1)
