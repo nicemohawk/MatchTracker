@@ -292,7 +292,7 @@ struct SettingsView: View {
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
                     Button("Delete Server Data", role: .destructive) { Task { await requestDeletion() } }
                 } message: {
-                    Text("Your matches, fields and live updates are removed from the Match Tracks server. You leave your teams. What’s on this iPhone stays.")
+                    Text("Your matches, fields and live updates are deleted from our live systems right away. Copies may remain in backups for a limited time. You leave your teams. What’s on this iPhone stays.")
                 }
             if let privacyMessage {
                 Text(privacyMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)

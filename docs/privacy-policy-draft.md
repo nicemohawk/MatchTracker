@@ -155,8 +155,10 @@ Matches aren't sent to our server unless you share them with a team.
 >
 > In Settings, under Privacy, **Export My Data** gives you a file with what our server holds
 > about your iPhone. **Delete My Server Data** removes your matches, fields and live updates from our server and
-> takes you off your teams. What is on your iPhone stays until you delete it or the app. Usage
-> statistics are anonymous and can't be tied to you, so there is nothing to export or delete there.
+> takes you off your teams. We delete your data from our live systems right away. Copies may remain in
+> backups for a limited time; we are confirming how long and will state it here. What is on your iPhone
+> stays until you delete it or the app. Usage statistics are anonymous and can't be tied to you, so
+> there is nothing to export or delete there.
 
 ## Change: Services we use (third parties)
 
