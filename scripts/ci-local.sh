@@ -123,7 +123,7 @@ if [ -f MatchTrackerKit/Package.swift ]; then
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600
     fi
-elif grep -q "MatchTracker Watch App" MatchTracker.xcodeproj/project.pbxproj 2>/dev/null; then
+elif [ -d "iOS App" ] || grep -q "iOS Widgets" MatchTracker.xcodeproj/project.pbxproj 2>/dev/null; then
     SUMMARY+=("FAIL  The app is here but MatchTrackerKit isn't: nothing was built")
     FAILED=1
 else
