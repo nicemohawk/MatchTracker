@@ -177,27 +177,27 @@ final class RoadmapBackendTests: XCTestCase {
     }
 
     func testMatchCommentWireKeys() throws {
-        let comment = MatchComment(id: UUID(), matchUUID: UUID(), author: "Ben L",
+        let comment = MatchComment(id: UUID(), matchUUID: UUID(), author: "Sam R",
                                    body: "great pressing", postedAt: Date(timeIntervalSince1970: 0))
         let json = try jsonObject(try Self.isoEncoder.encode(comment))
         XCTAssertNotNil(json["match_uuid"])
         XCTAssertNotNil(json["posted_at"])
-        XCTAssertEqual(json["author"] as? String, "Ben L")
+        XCTAssertEqual(json["author"] as? String, "Sam R")
         XCTAssertNil(json["matchUUID"])
         XCTAssertNil(json["postedAt"])
     }
 
     func testTeamFormationSlotWireKeys() throws {
         let formation = TeamFormation(name: "4-3-3", confidence: 0.74,
-                                      slots: [.init(playerName: "Ben L", x: 0.35, y: 0.18, role: "left midfielder")])
+                                      slots: [.init(playerName: "Sam R", x: 0.35, y: 0.18, role: "left midfielder")])
         let json = try jsonObject(try Self.isoEncoder.encode(formation))
         let slots = try XCTUnwrap(json["slots"] as? [[String: Any]])
-        XCTAssertEqual(slots.first?["player_name"] as? String, "Ben L")
+        XCTAssertEqual(slots.first?["player_name"] as? String, "Sam R")
         XCTAssertNil(slots.first?["playerName"])
     }
 
     func testLivePlayerStatusWireKeys() throws {
-        let status = LivePlayerStatus(playerName: "Ben L", updatedAt: Date(timeIntervalSince1970: 0),
+        let status = LivePlayerStatus(playerName: "Sam R", updatedAt: Date(timeIntervalSince1970: 0),
                                       x: 0.62, y: 0.31, heartRate: 156, distanceMeters: 4321,
                                       onPitch: true, stale: false)
         let json = try jsonObject(try Self.isoEncoder.encode(status))
@@ -221,43 +221,14 @@ final class RoadmapBackendTests: XCTestCase {
     func testMatchStatsMeanKeysFromPosition() throws {
         let report = WorkrateReport(totalDistanceMeters: 1000, timeOnPitch: 600, workrateScore: 50)
         let position = PositionEstimate(role: .midfielder, side: .center, confidence: 0.8,
-                                        meanPoint: CGPoint(x: 0.62, y: 0.31), periodMeanPoints: [])
-        let stats = MatchStats(report: report, position: position)
+                                        meanPoint: CGPoint(x: 0.62, y: 0.31), periodMeanPoints: [CGPoint(x: 0.62, y: 0.31)])
+        let stats = MatchStats(report: report, position: position, fieldSource: .trained)
         XCTAssertEqual(try XCTUnwrap(stats.meanX), 0.62, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(stats.meanY), 0.31, accuracy: 1e-6)
 
         let json = try jsonObject(try Self.isoEncoder.encode(stats))
         XCTAssertEqual(json["mean_x"] as? Double, 0.62)
         XCTAssertEqual(json["mean_y"] as? Double, 0.31)
-    }
-
-    func testMatchStatsReportedPositionsWireShape() throws {
-        let stats = MatchStats(
-            report: WorkrateReport(totalDistanceMeters: 0, timeOnPitch: 0, workrateScore: 0),
-            reportedPositions: [
-                ReportedPosition(role: .midfielder, side: .center),
-                ReportedPosition(role: .forward)   // side-less entry
-            ]
-        )
-        let json = try jsonObject(try Self.isoEncoder.encode(stats))
-        let positions = try XCTUnwrap(json["reported_positions"] as? [[String: Any]])
-        XCTAssertEqual(positions.count, 2)
-        XCTAssertEqual(positions[0]["role"] as? String, "midfielder")
-        XCTAssertEqual(positions[0]["side"] as? String, "center")
-        XCTAssertEqual(positions[1]["role"] as? String, "forward")
-        XCTAssertNil(positions[1]["side"], "a side-less reported position omits the side key")
-
-        let decoded = try Self.isoDecoder.decode(MatchStats.self, from: try Self.isoEncoder.encode(stats))
-        XCTAssertEqual(decoded.reportedPositions, stats.reportedPositions)
-    }
-
-    func testMatchStatsOmitsReportedPositionsWhenNil() throws {
-        let stats = MatchStats(report: WorkrateReport(totalDistanceMeters: 0, timeOnPitch: 0, workrateScore: 0))
-        let json = try jsonObject(try Self.isoEncoder.encode(stats))
-        XCTAssertNil(json["reported_positions"], "nil reportedPositions is omitted from the wire")
-
-        let decoded = try Self.isoDecoder.decode(MatchStats.self, from: try Self.isoEncoder.encode(stats))
-        XCTAssertNil(decoded.reportedPositions)
     }
 
     // MARK: - MatchRecord reportedPositions persistence
@@ -292,7 +263,7 @@ final class RoadmapBackendTests: XCTestCase {
 
     func testMatchPayloadSportIDWireKey() throws {
         let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0),
-                                   coordinates: [[40, -83]], events: [], fieldUUID: nil,
+                                   events: [], fieldUUID: nil,
                                    teamCode: nil, sportID: "rugby", stats: MatchStats())
         let json = try jsonObject(try Self.isoEncoder.encode(payload))
         XCTAssertEqual(json["sport_id"] as? String, "rugby")
@@ -404,13 +375,13 @@ final class RoadmapBackendTests: XCTestCase {
         let matchID = UUID()
         let body = """
         {"comments":[{"id":"\(Self.goldenA.uuidString)","match_uuid":"\(matchID.uuidString)",
-         "author":"Ben L","body":"nice","posted_at":"2023-11-14T22:13:20Z"}]}
+         "author":"Sam R","body":"nice","posted_at":"2023-11-14T22:13:20Z"}]}
         """.data(using: .utf8)!
         StubURLProtocol.reset(statusCode: 200, body: body)
 
         let comments = try await stubbedClient().comments(match: matchID)
         XCTAssertEqual(comments.count, 1)
-        XCTAssertEqual(comments.first?.author, "Ben L")
+        XCTAssertEqual(comments.first?.author, "Sam R")
         let request = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.request)
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.url?.path, "/matches/\(matchID.uuidString)/comments")
@@ -419,7 +390,7 @@ final class RoadmapBackendTests: XCTestCase {
     func testPostCommentSendsMinimalBody() async throws {
         let matchID = UUID()
         StubURLProtocol.reset(statusCode: 204)
-        let comment = MatchComment(id: Self.goldenA, matchUUID: matchID, author: "Ben L",
+        let comment = MatchComment(id: Self.goldenA, matchUUID: matchID, author: "Sam R",
                                    body: "great pressing", postedAt: Date(timeIntervalSince1970: 0))
         try await stubbedClient().postComment(comment, match: matchID)
 
@@ -429,7 +400,7 @@ final class RoadmapBackendTests: XCTestCase {
         let json = try jsonObject(try XCTUnwrap(recorded.body))
         XCTAssertEqual(json["id"] as? String, Self.goldenA.uuidString)
         XCTAssertEqual(json["body"] as? String, "great pressing")
-        XCTAssertEqual(json["author"] as? String, "Ben L")
+        XCTAssertEqual(json["author"] as? String, "Sam R")
         XCTAssertNil(json["match_uuid"])
         XCTAssertNil(json["posted_at"])
     }
@@ -437,13 +408,13 @@ final class RoadmapBackendTests: XCTestCase {
     func testFormationDecodeAndQuery() async throws {
         let body = """
         {"name":"4-3-3","confidence":0.74,
-         "slots":[{"player_name":"Ben L","x":0.35,"y":0.18,"role":"left midfielder"}]}
+         "slots":[{"player_name":"Sam R","x":0.35,"y":0.18,"role":"left midfielder"}]}
         """.data(using: .utf8)!
         StubURLProtocol.reset(statusCode: 200, body: body)
 
         let formation = try await stubbedClient().formation(code: "ABC123")
         XCTAssertEqual(formation.name, "4-3-3")
-        XCTAssertEqual(formation.slots.first?.playerName, "Ben L")
+        XCTAssertEqual(formation.slots.first?.playerName, "Sam R")
         let request = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.request)
         XCTAssertEqual(request.url?.query, "window_days=30")
         XCTAssertEqual(request.url?.path, "/teams/ABC123/formation")
@@ -484,6 +455,74 @@ final class RoadmapBackendTests: XCTestCase {
         XCTAssertEqual(events.first?["note"] as? String, "header")
     }
 
+    /// Every key at every depth of the live body. A new field on the update stays off the wire until
+    /// somebody adds it here on purpose.
+    func testTheLiveBodyHasExactlyTheKnownKeysEvenWhenTheUpdateHasHeartRateSpeedAndPoints() async throws {
+        StubURLProtocol.reset(statusCode: 204)
+        let point = TrackPoint(coordinate: Coordinate2D(latitude: 40, longitude: -83),
+                               timestamp: Date(timeIntervalSince1970: 0), speedMetersPerSecond: 4,
+                               courseDegrees: 90, horizontalAccuracy: 5)
+        let update = LiveMatchUpdate(matchID: UUID(), sequence: 7, timestamp: Date(timeIntervalSince1970: 0),
+                                     elapsed: 60, heartRate: 150, distanceMeters: 500, currentSpeed: 5, onPitch: true,
+                                     latestPoints: [point],
+                                     newEvents: [MatchEvent(kind: .goalMine, date: Date(timeIntervalSince1970: 30), note: "header")],
+                                     usGoals: 2, themGoals: 1, removedEventIDs: [UUID()])
+        try await stubbedClient().postLive(update, matchUUID: UUID(), teamCode: "ABC123")
+
+        let body = try jsonObject(try XCTUnwrap(StubURLProtocol.recorder.requests.first?.body))
+        XCTAssertEqual(Self.keyPaths(of: body), [
+            "distance_m", "elapsed_s", "match_uuid", "new_events[].date", "new_events[].id", "new_events[].kind",
+            "new_events[].note", "new_events[].source", "on_pitch", "sequence", "team_code", "them_goals",
+            "timestamp", "us_goals"
+        ])
+    }
+
+    /// The same for the session body: nothing about the body, the route aside, that isn't listed.
+    func testTheSessionBodyHasExactlyTheKnownKeys() async throws {
+        StubURLProtocol.reset(statusCode: 204)
+        let stats = MatchStats(report: WorkrateReport(totalDistanceMeters: 9, speedZones: SpeedZones(standing: 1, walking: 1, jogging: 1, running: 1, sprinting: 1),
+                                                      sprintCount: 2, runCount: 3, averageHeartRate: 150, timeOnPitch: 60,
+                                                      workrateScore: 70, effortSource: "gps+hr"),
+                               position: PositionEstimate(role: .forward, side: .left, confidence: 1, meanPoint: CGPoint(x: 0.5, y: 0.5), periodMeanPoints: [CGPoint(x: 0.5, y: 0.5)]),
+                               fieldSource: .trained)
+        let payload = MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0), events: [MatchEvent(kind: .goalMine, date: Date(timeIntervalSince1970: 30), note: "n")],
+                                   fieldUUID: UUID(), teamCode: "ABC123", playerName: "Sam", sportID: "soccer", format: "match", stats: stats)
+        try await stubbedClient().post(matches: [payload])
+
+        let body = try jsonObject(try XCTUnwrap(StubURLProtocol.recorder.requests.first?.body))
+        XCTAssertEqual(Self.keyPaths(of: body), [
+            "sessions[].events[].date", "sessions[].events[].id", "sessions[].events[].kind", "sessions[].events[].note",
+            "sessions[].events[].source", "sessions[].field_uuid", "sessions[].format", "sessions[].player_name",
+            "sessions[].recorded_at", "sessions[].sport_id", "sessions[].stats.mean_x", "sessions[].stats.mean_y",
+            "sessions[].stats.sprint_count", "sessions[].stats.time_on_pitch_s", "sessions[].stats.total_distance_m",
+            "sessions[].team_code", "sessions[].track.coordinates", "sessions[].uuid"
+        ])
+    }
+
+    /// Every key path in `value`, arrays as `[]`, sorted.
+    private static func keyPaths(of value: Any, prefix: String = "") -> [String] {
+        if let object = value as? [String: Any] {
+            return object.flatMap { key, child -> [String] in
+                let path = prefix.isEmpty ? key : "\(prefix).\(key)"
+                let nested = keyPaths(of: child, prefix: path)
+                return nested.isEmpty ? [path] : nested
+            }.sorted()
+        }
+        if let array = value as? [Any] {
+            return Array(Set(array.flatMap { keyPaths(of: $0, prefix: prefix + "[]") })).sorted()
+        }
+        return []
+    }
+
+    func testAnOlderResponseWithAnAverageWorkrateScoreStillDecodes() throws {
+        let wire = Data("""
+        {"team_code":"ABC123","players":[{"player_name":"Sam","matches_played":1,"total_distance_m":8000,
+         "avg_workrate_score":63.5,"goals":0,"assists":0}]}
+        """.utf8)
+        let stats = try JSONDecoder().decode(TeamStats.self, from: wire)
+        XCTAssertEqual(stats.players.map(\.name), ["Sam"])
+    }
+
     func testPostLiveEncodesEmptyEventsAsEmptyArray() async throws {
         StubURLProtocol.reset(statusCode: 204)
         let update = LiveMatchUpdate(sequence: 1, timestamp: Date(timeIntervalSince1970: 0),
@@ -501,13 +540,13 @@ final class RoadmapBackendTests: XCTestCase {
         let matchID = UUID()
         let eventID = Self.goldenA
         let wire = """
-        {"id":"\(eventID.uuidString)","player_name":"Ben L","match_uuid":"\(matchID.uuidString)",
+        {"id":"\(eventID.uuidString)","player_name":"Sam R","match_uuid":"\(matchID.uuidString)",
          "kind":"goalMine","date":"2023-11-14T22:13:20Z","note":"top corner",
          "coach_label":"great finish","source":"manual"}
         """.data(using: .utf8)!
         let event = try Self.isoDecoder.decode(TeamEvent.self, from: wire)
         XCTAssertEqual(event.id, eventID)
-        XCTAssertEqual(event.playerName, "Ben L")
+        XCTAssertEqual(event.playerName, "Sam R")
         XCTAssertEqual(event.matchUUID, matchID)
         XCTAssertEqual(event.kindRawValue, "goalMine")
         XCTAssertEqual(event.kind, .goalMine)
@@ -533,14 +572,14 @@ final class RoadmapBackendTests: XCTestCase {
 
     func testTeamEventsUnwrapAndQuery() async throws {
         let body = """
-        {"events":[{"id":"\(Self.goldenA.uuidString)","player_name":"Ben L",
+        {"events":[{"id":"\(Self.goldenA.uuidString)","player_name":"Sam R",
          "match_uuid":"\(UUID().uuidString)","kind":"flag","date":"2023-11-14T22:13:20Z"}]}
         """.data(using: .utf8)!
         StubURLProtocol.reset(statusCode: 200, body: body)
 
         let events = try await stubbedClient().teamEvents(code: "ABC123", sinceHours: 12)
         XCTAssertEqual(events.count, 1)
-        XCTAssertEqual(events.first?.playerName, "Ben L")
+        XCTAssertEqual(events.first?.playerName, "Sam R")
         let request = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.request)
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.url?.path, "/teams/ABC123/events")
@@ -621,7 +660,7 @@ final class RoadmapBackendTests: XCTestCase {
 
     private func samplePayload() -> MatchPayload {
         MatchPayload(uuid: UUID(), recordedAt: Date(timeIntervalSince1970: 0),
-                     coordinates: [[40, -83]], events: [], fieldUUID: nil, teamCode: "ABC123",
+                     events: [], fieldUUID: nil, teamCode: "ABC123",
                      stats: MatchStats())
     }
 

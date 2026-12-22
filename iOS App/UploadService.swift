@@ -182,6 +182,8 @@ final class UploadService: ObservableObject {
         refusedUploadCount = 0
         settings.confirmedTeams = []
         defaults.removeObject(forKey: uploadedKey)
+        // Usage counts start over under a new random id the next launch (see `TelemetryDeckAnalytics.stop`).
+        TelemetryDeckAnalytics.stop()
     }
 
     /// Attempt everything due in the retry queue; safe to call anytime.
@@ -261,12 +263,12 @@ final class UploadService: ObservableObject {
 
     /// Manual re-upload of a single match (ignores the uploaded set).
     func reupload(_ summary: MatchSummary) async {
-        await upload(summaries: [summary], markUploaded: true)
+        await upload(summaries: [summary], markUploaded: true, onlyToTeams: true)
     }
 
     /// Upload every known match.
     func uploadAll() async {
-        await upload(summaries: matches.matches, markUploaded: true)
+        await upload(summaries: matches.matches, markUploaded: true, onlyToTeams: true)
         await uploadFields()
     }
 
@@ -373,21 +375,18 @@ final class UploadService: ObservableObject {
     private var discardedAllUploadsCount = 0
 
     private func buildPayload(summary: MatchSummary, detail: MatchDetailModel) -> MatchPayload {
-        // Record-only matches (no HK workout / GPS route) still upload, with empty coordinates.
-        let coordinates = detail.track.map { [$0.coordinate.latitude, $0.coordinate.longitude] }
         let report = detail.analytics?.workrate ?? WorkrateReport()
         let position = detail.analytics?.position
         let playerName = settings.playerName.isEmpty ? nil : settings.playerName
         return MatchPayload(
             uuid: summary.id,
             recordedAt: summary.startDate,
-            coordinates: coordinates,
             events: summary.record?.events ?? [],
             fieldUUID: summary.record?.fieldID,
             teamCode: teamCode(for: summary),
             playerName: playerName,
             sportID: summary.record?.sportID,
-            stats: MatchStats(report: report, position: position)
+            stats: MatchStats(report: report, position: position, fieldSource: detail.analytics?.fieldSource)
         )
     }
 
@@ -415,6 +414,8 @@ final class UploadService: ObservableObject {
         guard deletionClient != nil else { throw PrivacyError.unavailableOnThisDevice }
         makeQueueIfNeeded()
         guard let serverDeletion else { throw PrivacyError.unavailableOnThisDevice }
+        // Analytics stops as soon as the player asks, not when the server answers.
+        TelemetryDeckAnalytics.stop()
         let outcome = try await serverDeletion.run()
         discardAllUploads()
         forgetServerView()

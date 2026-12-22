@@ -337,7 +337,7 @@ enum DiagnosticArchiveImport {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let url = documents.appendingPathComponent(DiagnosticArchive.headlessImportFilename)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            MatchLog.error("Diagnostics headless import: no archive at \(url.path)", category: "diagnostics")
+            MatchLog.error("Diagnostics headless import: no archive named \(url.lastPathComponent)", category: "diagnostics")
             return
         }
 

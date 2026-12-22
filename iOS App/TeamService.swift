@@ -263,7 +263,7 @@ enum TeamService {
         let settings = SettingsStore.shared
         guard let membership = settings.team(code),
               TeamCodeMigration.startedHere(membership, playerName: settings.playerName) else {
-            MatchLog.error("The server has no team \(code)", category: "team")
+            MatchLog.error("The server has no such team", category: "team")
             return
         }
         // The same key for every try at this team, so a lost answer never makes two.
@@ -295,7 +295,7 @@ enum TeamService {
             // The team an earlier try made is gone: the next try is a new attempt.
             AppGroup.defaults.removeObject(forKey: keyName)
         } catch {
-            MatchLog.error("Making team \(code) on the server failed: \(error.localizedDescription)", category: "team")
+            MatchLog.error("Making a team on the server failed: \(error.localizedDescription)", category: "team")
         }
     }
 

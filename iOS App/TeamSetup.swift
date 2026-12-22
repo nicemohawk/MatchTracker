@@ -54,7 +54,10 @@ struct TeamJoinSheet: View {
                     } else if !pasted.isEmpty && joining == nil {
                         Text("That doesn't look like a team code. Codes are letters and numbers, with no spaces.")
                     } else if invite != nil {
-                        Text("Names are as the invite has them. Join only if the code is one a teammate gave you.")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Opened from a link. Check the code with your captain.")
+                            Text("Names are as the invite has them. Join only if the code is one a teammate gave you.")
+                        }
                     } else {
                         Text("Ask a teammate to send you an invite from their Team tab.")
                     }
@@ -374,21 +377,21 @@ struct TeamPrivacyView: View {
                 Section("Your team sees") {
                     Text("Your name, exactly as you typed it")
                     Text("Minutes, distance, sprints, goals and assists")
-                    Text("Where you usually play on the pitch")
-                    Text("Goals, cards, flags and notes you log")
+                    Text("Your average position on the pitch in each match, for the team's formation. It's a spot on the pitch, not a place on a map")
+                    Text("The date and start time of each match, and every event in it: the goals, cards, flags and notes you log, and the substitutions, half time, start and end the app detects")
                     Text("While you're playing: the clock, the score, your distance, and whether you're on the pitch")
                 }
                 Section {
-                    Text("Heart rate")
+                    Text("Heart rate or effort")
                     Text("Your route and heat map")
                     Text("Matches from before you joined, or after you leave")
                 } header: {
                     Text("Your team doesn't see")
                 } footer: {
-                    Text("A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team.")
+                    Text("Your route is never sent to our server. Heart rate and effort are never sent.")
                 }
                 Section {
-                    Text("Anyone with the team code can join and see all of this, so only send it to people you play with. For a child, initials or a nickname are enough.")
+                    Text("On teams that require approval, the captain decides who joins. Open teams let in anyone with the invite code. Everyone on the team sees all of this. For a child, initials or a nickname are enough.")
                     Text("Leaving stops sharing. Delete My Server Data in Settings removes what you've already shared.")
                 }
             }

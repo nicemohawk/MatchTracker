@@ -564,9 +564,7 @@ public final class UploadQueue {
     }
 
     private func loadPersisted() {
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil
-        ) else { return }
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         var loaded: [PendingUpload] = []
         for file in files where file.pathExtension == "json" {
             if let data = try? Data(contentsOf: file),

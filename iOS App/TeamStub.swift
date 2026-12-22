@@ -22,13 +22,13 @@ final class TeamStub {
 
     private var names: [String] {
         switch scenario {
-        case .solo: return ["Ben Lachman"]
-        case .pair: return ["Maya Ortiz", "Ben Lachman"]
+        case .solo: return ["Sam Rivera"]
+        case .pair: return ["Maya Ortiz", "Sam Rivera"]
         default: return Self.squad
         }
     }
 
-    private static let squad = ["Maya Ortiz", "Ben Lachman", "Sam Whitfield", "Ana Kowalczyk", "Jordan Okafor", "Priya Raman", "Lou Bergström",
+    private static let squad = ["Maya Ortiz", "Sam Rivera", "Sam Whitfield", "Ana Kowalczyk", "Jordan Okafor", "Priya Raman", "Lou Bergström",
                          "Theo Nakamura", "Chris Adeyemi", "Dana Fitzgerald-Moore", "Eli Sandoval", "Noor Haddad", "Gus Pereira"]
 
     private func respond() async throws {
@@ -60,7 +60,7 @@ final class TeamStub {
             return TeamStats.Player(
                 name: name, matchesPlayed: max(1, Int(matches * share)),
                 totalDistanceMeters: matches * 8_900 * share + Double(index * 137 % 400),
-                averageWorkrateScore: 60 * share, goals: [3, 1, 2, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0][index] * (isWeek ? 1 : 3),
+                goals: [3, 1, 2, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0][index] * (isWeek ? 1 : 3),
                 assists: [0, 2, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0][index], minutesPlayed: matches * 88 * share,
                 sprints: index == 7 ? nil : Int(matches * 19 * share))
         }

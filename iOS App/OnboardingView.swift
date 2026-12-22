@@ -403,7 +403,7 @@ private struct HealthPage: View {
                 OnboardingRow(symbol: "switch.2", title: String(localized: "Tap Turn On All"),
                               detail: String(localized: "On the next screen. Anything left off goes missing from your matches."))
             }
-            Text("Your matches stay on your devices unless you join a team, which then sees the ones you record.")
+            Text("Your matches aren't sent to us unless you join a team, which then sees the ones you record.")
                 .font(.footnote)
                 .foregroundStyle(Theme.secondaryLabel)
         }

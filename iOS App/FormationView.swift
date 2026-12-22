@@ -45,7 +45,7 @@ struct FormationView: View {
                 Button("Add") { withAnimation(.snappy) { board.add(guest: newName) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("For someone without Match Tracks. The name stays on this device.")
+                Text("For someone without Match Tracks. The name isn't sent to your team.")
             }
     }
 
@@ -197,7 +197,7 @@ struct FormationView: View {
                         .buttonStyle(.bordered)
                 }
             } else {
-                Text(board.isEdited ? "Only on this device until you share it. Drop one player on another to swap."
+                Text(board.isEdited ? "Not shared until you share it. Drop one player on another to swap."
                      : "From where everyone has played. Drag a player to move them.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

@@ -85,4 +85,15 @@ final class AnalyticsSeamTests: XCTestCase {
         XCTAssertEqual(AnalyticsEvent.hangDurationBucket(seconds: 7.5), "5to10s")
         XCTAssertEqual(AnalyticsEvent.hangDurationBucket(seconds: 60), "over10s")
     }
+
+    func testAfterStoppingNothingSetUpLaterInTheRunIsListening() {
+        defer { AnalyticsCenter.resumeForTests() }
+        AnalyticsCenter.shared = Recorder()
+        XCTAssertTrue(AnalyticsCenter.isActive)
+        AnalyticsCenter.stopUntilNextLaunch()
+        XCTAssertFalse(AnalyticsCenter.isActive)
+        XCTAssertTrue(AnalyticsCenter.isStoppedUntilNextLaunch)
+        AnalyticsCenter.shared = Recorder()
+        XCTAssertFalse(AnalyticsCenter.isActive, "no new analytics in the same run")
+    }
 }
