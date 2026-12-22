@@ -85,11 +85,9 @@ final class TeamStub {
     func livePlayers() async throws -> [LivePlayerStatus] {
         try await respond()
         guard scenario == .live else { return [] }
-        return zip(names, FormationShape.startingPoints).enumerated().map { index, player in
-            LivePlayerStatus(playerName: player.0, updatedAt: Date().addingTimeInterval(index == 9 ? -140 : -3),
-                             x: index >= 10 ? nil : min(0.95, player.1.x + 0.1), y: index >= 10 ? nil : player.1.y,
-                             heartRate: index == 5 ? nil : Double(142 + index * 4), distanceMeters: 3_100 + Double(index * 260),
-                             onPitch: index < 10, stale: index == 9)
+        return names.enumerated().map { index, name in
+            LivePlayerStatus(playerName: name, updatedAt: Date().addingTimeInterval(index == 9 ? -140 : -3),
+                             distanceMeters: 3_100 + Double(index * 260), onPitch: index < 10, stale: index == 9)
         }
     }
 

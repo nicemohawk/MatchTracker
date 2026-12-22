@@ -74,7 +74,7 @@ final class RoadmapBackendTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubURLProtocol.self]
         let session = URLSession(configuration: config)
-        return APIClient(baseURL: baseURL, apiKey: "SECRET", deviceID: deviceID, session: session)
+        return APIClient(baseURL: baseURL, deviceID: deviceID, deviceSecret: "SECRET", session: session)
     }
 
     private func jsonObject(_ data: Data) throws -> [String: Any] {
@@ -198,22 +198,31 @@ final class RoadmapBackendTests: XCTestCase {
 
     func testLivePlayerStatusWireKeys() throws {
         let status = LivePlayerStatus(playerName: "Sam R", updatedAt: Date(timeIntervalSince1970: 0),
-                                      x: 0.62, y: 0.31, heartRate: 156, distanceMeters: 4321,
-                                      onPitch: true, stale: false)
+                                      distanceMeters: 4321, onPitch: true, stale: false)
         let json = try jsonObject(try Self.isoEncoder.encode(status))
-        for key in ["player_name", "updated_at", "heart_rate", "distance_m", "on_pitch", "stale"] {
-            XCTAssertNotNil(json[key], "missing wire key \(key)")
-        }
+        XCTAssertEqual(Set(json.keys), ["player_name", "updated_at", "distance_m", "on_pitch", "stale"],
+                       "no position and no heart rate, and no member id when there isn't one")
+    }
 
-        // Decode the documented GET /teams/{code}/live shape.
-        let wire = """
+    func testLivePlayerStatusDecodesWithOrWithoutPositionsAndHeartRates() throws {
+        // An older server still sends x, y and heart_rate: they are ignored.
+        let withThem = Data("""
         {"player_name":"Sam K","updated_at":"1970-01-01T00:00:00Z","x":0.5,"y":0.5,
          "heart_rate":140.0,"distance_m":1200.0,"on_pitch":false,"stale":true}
-        """.data(using: .utf8)!
-        let decoded = try Self.isoDecoder.decode(LivePlayerStatus.self, from: wire)
-        XCTAssertEqual(decoded.playerName, "Sam K")
-        XCTAssertEqual(decoded.onPitch, false)
-        XCTAssertEqual(decoded.stale, true)
+        """.utf8)
+        let old = try Self.isoDecoder.decode(LivePlayerStatus.self, from: withThem)
+        XCTAssertEqual(old.playerName, "Sam K")
+        XCTAssertEqual(old.distanceMeters, 1200)
+        XCTAssertEqual(old.onPitch, false)
+        XCTAssertEqual(old.stale, true)
+
+        let without = Data(#"{"player_name":"Sam K","updated_at":"1970-01-01T00:00:00Z","distance_m":1200.0,"on_pitch":true,"stale":false,"member_id":"m1"}"#.utf8)
+        XCTAssertEqual(try Self.isoDecoder.decode(LivePlayerStatus.self, from: without).memberID, "m1")
+
+        let noDistance = Data(#"{"player_name":"Sam K","updated_at":"1970-01-01T00:00:00Z","distance_m":null,"on_pitch":true,"stale":false}"#.utf8)
+        XCTAssertEqual(try Self.isoDecoder.decode(LivePlayerStatus.self, from: noDistance).distanceMeters, 0)
+        let missing = Data(#"{"player_name":"Sam K","updated_at":"1970-01-01T00:00:00Z","on_pitch":true,"stale":false}"#.utf8)
+        XCTAssertEqual(try Self.isoDecoder.decode(LivePlayerStatus.self, from: missing).distanceMeters, 0)
     }
 
     // MARK: - MatchPayload / MatchStats wire keys
@@ -363,12 +372,13 @@ final class RoadmapBackendTests: XCTestCase {
 
     // MARK: - APIClient V2 endpoints
 
-    func testAuthorizationHeader() async throws {
+    func testDeviceSecretHeaderAndNoAuthorization() async throws {
         StubURLProtocol.reset(statusCode: 200,
                               body: #"{"players":[]}"#.data(using: .utf8)!)
         _ = try await stubbedClient().liveTeam(code: "ABC123")
         let request = try XCTUnwrap(StubURLProtocol.recorder.requests.first?.request)
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "APIKey SECRET")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Device-Secret"), "SECRET")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
     }
 
     func testCommentsUnwrapAndPath() async throws {
@@ -744,9 +754,8 @@ final class RoadmapBackendTests: XCTestCase {
         let directory = try makeQueueDirectory()
         let queue = UploadQueue(directory: directory, client: stubbedClient())
 
-        let rectangle = OrientedRectangle(center: Coordinate2D(latitude: 40, longitude: -83),
-                                          lengthMeters: 100, widthMeters: 60, headingDegrees: 10,
-                                          corners: [])
+        let rectangle = makeOrientedRectangle(center: Coordinate2D(latitude: 40, longitude: -83),
+                                              lengthMeters: 100, widthMeters: 60, headingDegrees: 10)
         let field = FieldModel(id: UUID(), name: "Pitch", createdAt: Date(timeIntervalSince1970: 0),
                                outline: [], rectangle: rectangle, source: .inferred, observationCount: 1)
         try queue.enqueue(fields: [field])
@@ -755,6 +764,6 @@ final class RoadmapBackendTests: XCTestCase {
         let remaining = await queue.flush()
         XCTAssertEqual(remaining, 0)
         let recorded = try XCTUnwrap(StubURLProtocol.recorder.requests.first)
-        XCTAssertEqual(recorded.request.url?.path, "/devices/\(deviceID.uuidString)/fields")
+        XCTAssertEqual(recorded.request.url?.absoluteString, "https://example.test/devices/\(deviceID.uuidString)/fields/")
     }
 }

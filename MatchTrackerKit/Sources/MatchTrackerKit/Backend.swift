@@ -226,17 +226,13 @@ public struct APIClient: Sendable {
     public static let defaultBaseURL = URL(string: "https://match-tracks.service.nicemohawk.com")!
 
     let baseURL: URL
-    /// The shared key, sent as `Authorization` only while a device has no secret of its own yet.
-    /// See `BackendCredentials`.
-    private let apiKey: String?
     let deviceID: UUID
     /// The per-device secret, sent as `X-Device-Secret` once the device has registered.
     private let deviceSecret: String?
     let session: URLSession
 
-    public init(baseURL: URL, apiKey: String? = nil, deviceID: UUID, deviceSecret: String? = nil) {
-        self.init(baseURL: baseURL, apiKey: apiKey, deviceID: deviceID, deviceSecret: deviceSecret,
-                  session: Self.makeSession())
+    public init(baseURL: URL, deviceID: UUID, deviceSecret: String? = nil) {
+        self.init(baseURL: baseURL, deviceID: deviceID, deviceSecret: deviceSecret, session: Self.makeSession())
     }
 
     /// A session that never carries credentials to another host (see `CredentialRedirectGuard`) and
@@ -250,27 +246,63 @@ public struct APIClient: Sendable {
 
     /// Testability seam: inject a `URLSession` (e.g. one backed by a `URLProtocol` stub). Not part
     /// of the public API surface.
-    init(baseURL: URL, apiKey: String? = nil, deviceID: UUID, deviceSecret: String? = nil, session: URLSession) {
+    init(baseURL: URL, deviceID: UUID, deviceSecret: String? = nil, session: URLSession) {
         self.baseURL = baseURL
-        self.apiKey = apiKey
         self.deviceID = deviceID
         self.deviceSecret = deviceSecret
         self.session = session
     }
 
-    public func post(fields: [FieldModel]) async throws {
-        guard !fields.isEmpty else { return }
-        let wire = fields.map { field -> FieldWire in
-            let coordinates = field.outline.map { [$0.latitude, $0.longitude] }
+    /// The most sessions, or fields, the server takes in one request. A longer list is sent in turns.
+    public static let uploadBatchLimit = 200
+
+    /// Upload fields (`POST /devices/{id}/fields/`), in requests of at most `uploadBatchLimit`. This is
+    /// the only call a field's shape travels in, and the app makes it only while the player is sharing
+    /// fields. A field goes as its four corners in `track.coordinates`, with `uuid` and `sport_id`, and
+    /// `detected: true` when the app found it (`FieldSource.isDetected`); a field the player walked
+    /// carries no `detected` key. A field with no four corners, or one received from the community, isn't sent.
+    /// Fields the server leaves out come back in the result, with why, and are not sent again.
+    @discardableResult
+    public func post(fields: [FieldModel]) async throws -> FieldUploadResult {
+        let wire = fields.compactMap { field -> FieldWire? in
+            guard field.source != .community, field.rectangle.corners.count == 4 else { return nil }
+            let coordinates = field.rectangle.corners.map { [$0.latitude, $0.longitude] }
             return FieldWire(track: .init(coordinates: coordinates), recordedAt: field.createdAt,
-                             uuid: field.id, sportID: field.sportID)
+                             uuid: field.id, sportID: field.sportID, detected: field.source.isDetected ? true : nil)
         }
-        try await send(path: "/devices/\(deviceID.uuidString)/fields", body: FieldsEnvelope(fields: wire))
+        guard !wire.isEmpty else { return FieldUploadResult() }
+        var result = FieldUploadResult()
+        for body in try await upload(wire, to: "/devices/\(deviceID.uuidString)/fields/", wrapping: FieldsEnvelope.init) {
+            // Stored, whatever the answer says: an answer that can't be read must not make the upload run again.
+            result.merge((try? Self.jsonDecoder().decode(FieldUploadResult.self, from: body)) ?? FieldUploadResult())
+        }
+        Self.log(result.rejectedFields)
+        return result
     }
 
-    public func post(matches: [MatchPayload]) async throws {
-        guard !matches.isEmpty else { return }
-        try await send(path: "/devices/\(deviceID.uuidString)/sessions", body: SessionsEnvelope(sessions: matches))
+    /// Upload matches (`POST /devices/{id}/sessions/`), in requests of at most `uploadBatchLimit`.
+    /// Sessions and events the server leaves out come back in the result, with why, and are not sent again.
+    @discardableResult
+    public func post(matches: [MatchPayload]) async throws -> SessionUploadResult {
+        var result = SessionUploadResult()
+        for body in try await upload(matches, to: "/devices/\(deviceID.uuidString)/sessions/", wrapping: SessionsEnvelope.init) {
+            result.merge((try? Self.jsonDecoder().decode(SessionUploadResult.self, from: body)) ?? SessionUploadResult())
+        }
+        Self.log(result.rejectedSessions)
+        Self.log(result.rejectedEvents)
+        return result
+    }
+
+    /// Every session this device has uploaded (`GET /devices/{id}/sessions/`), a page at a time until
+    /// the server has no more. `pageSize` is asked of the server, which allows at most 200.
+    public func uploadedSessions(pageSize: Int = uploadBatchLimit) async throws -> [UploadedTrack] {
+        try await uploadedTracks(of: "sessions", pageSize: pageSize)
+    }
+
+    /// Every field this device has uploaded (`GET /devices/{id}/fields/`), a page at a time until the
+    /// server has no more.
+    public func uploadedFields(pageSize: Int = uploadBatchLimit) async throws -> [UploadedTrack] {
+        try await uploadedTracks(of: "fields", pageSize: pageSize)
     }
 
     /// Per-player totals (`GET /teams/{code}/stats?since=`); everything ever recorded when `since` is nil.
@@ -287,11 +319,16 @@ public struct APIClient: Sendable {
     /// `.pending` until the captain decides.
     /// Throws `APIError.teamNotFound` when the server has no team with that code, and
     /// `APIError.joinDeclinedRecently` when the captain turned this device away within the week.
+    /// The code is sent as typed, trimmed: the server finds it in either case. The answer's
+    /// `teamCode` is the one to keep the team under.
     @discardableResult
-    public func joinTeam(code: String) async throws -> JoinOutcome {
-        let (_, status) = try await sendJSON(method: "POST", path: "/devices/\(deviceID.uuidString)/teams",
-                                             body: TeamPost(teamCode: code), mapsTeamNotFound: true, keepsReason: false)
-        return status == 202 ? .pending : .joined
+    public func joinTeam(code: String) async throws -> JoinResult {
+        let typed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (data, status) = try await sendJSON(method: "POST", path: "/devices/\(deviceID.uuidString)/teams",
+                                                body: TeamPost(teamCode: typed), mapsTeamNotFound: true, keepsReason: true)
+        try Self.requireEmptyOrJSONObject(data)
+        let canonical = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["team_code"] as? String
+        return JoinResult(outcome: status == 202 ? .pending : .joined, teamCode: canonical ?? typed)
     }
 
     /// This device's teams, including the ones it is still waiting to join
@@ -351,21 +388,6 @@ public struct APIClient: Sendable {
     public func issueDeviceSecret(proof: DeviceAttestationProof?) async throws -> String {
         let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret",
                                                  body: try proof.map { try Self.jsonEncoder().encode($0) } ?? Data("{}".utf8))
-        return try Self.jsonDecoder().decode(DeviceSecretResponse.self, from: data).secret
-    }
-
-    /// Swap the secret for a new one, proving ownership with the current secret
-    /// (`POST /devices/{id}/secret/rotate`).
-    public func rotateDeviceSecret() async throws -> String {
-        let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret/rotate", body: nil)
-        return try Self.jsonDecoder().decode(DeviceSecretResponse.self, from: data).secret
-    }
-
-    /// Swap the secret for a new one when the old one was lost, proving ownership with a fresh
-    /// attestation.
-    public func rotateDeviceSecret(proof: DeviceAttestationProof) async throws -> String {
-        let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret/rotate",
-                                                 body: try Self.jsonEncoder().encode(proof))
         return try Self.jsonDecoder().decode(DeviceSecretResponse.self, from: data).secret
     }
 
@@ -452,17 +474,20 @@ public struct APIClient: Sendable {
     /// Attach (or overwrite) a note on one team event
     /// (`POST /matches/{match_uuid}/events/{id}/annotation`, V2 §11). Idempotent: re-posting a
     /// different label replaces `coach_label`; the player's own note is never touched.
+    /// Only the captain and coaches may (`APIError.rejected(403, "not_allowed")` for anyone else).
     public func annotateEvent(id: UUID, matchUUID: UUID, label: String) async throws {
-        try await postJSON(path: "/matches/\(matchUUID.uuidString)/events/\(id.uuidString)/annotation",
-                           body: AnnotationPost(label: label))
+        _ = try await sendJSON(method: "POST", path: "/matches/\(matchUUID.uuidString)/events/\(id.uuidString)/annotation",
+                               body: AnnotationPost(label: label))
     }
 
     /// Relay one live update to the backend (`POST /devices/{id}/live`, V2 §1). The watch->phone-only
     /// `latestPoints` (raw track) are stripped, but `newEvents` are forwarded as `new_events` so live
     /// events reach the team-scoped event log (V2 §11); `matchUUID` and `teamCode` are added.
+    /// Answers `204`, or `200` listing events another device already owns, which are not sent again.
     public func postLive(_ update: LiveMatchUpdate, matchUUID: UUID, teamCode: String) async throws {
-        try await postJSON(path: "/devices/\(deviceID.uuidString)/live",
-                           body: LiveWire(update: update, matchUUID: matchUUID, teamCode: teamCode))
+        let (data, _) = try await sendJSON(method: "POST", path: "/devices/\(deviceID.uuidString)/live",
+                                           body: LiveWire(update: update, matchUUID: matchUUID, teamCode: teamCode), keepsReason: false)
+        if let refused = try? JSONDecoder().decode(SessionUploadResult.self, from: data) { Self.log(refused.rejectedEvents) }
     }
 
     /// Record guardian consent for a minor (`POST /devices/{id}/consent`, V2 §5).
@@ -477,12 +502,12 @@ public struct APIClient: Sendable {
         try await get(path: "/devices/\(deviceID.uuidString)/export")
     }
 
-    /// Request full server-side deletion of this device's data (`DELETE /devices/{id}`, V2 §5).
-    /// - Returns: how many team events the server removed, when its answer says.
+    /// Request full server-side deletion of this device's data (`DELETE /devices/{id}`, V2 §5). It
+    /// answers `202`, and says how many events this device recorded on team timelines were deleted with it.
     @discardableResult
-    public func requestDeletion() async throws -> Int? {
-        let answer = try await delete(path: "/devices/\(deviceID.uuidString)")
-        return (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["deleted_team_events"] as? Int
+    public func requestDeletion() async throws -> DeviceDeletion {
+        let data = try await delete(path: "/devices/\(deviceID.uuidString)")
+        return (try? Self.jsonDecoder().decode(DeviceDeletion.self, from: data)) ?? DeviceDeletion()
     }
 
     // MARK: - Private wire helpers
@@ -582,16 +607,19 @@ public struct APIClient: Sendable {
         var recordedAt: Date
         var uuid: UUID
         var sportID: String?
+        /// Only ever `true`, or left out: the server refuses any other value.
+        var detected: Bool?
 
         enum CodingKeys: String, CodingKey {
             case track
             case recordedAt = "recorded_at"
             case uuid
             case sportID = "sport_id"
+            case detected
         }
     }
 
-    /// The device secret and the shared key only ever travel over HTTPS. DEBUG builds may also talk
+    /// The device secret only ever travels over HTTPS. DEBUG builds may also talk
     /// to a server on this machine.
     static func requireSecureTransport(_ url: URL) throws {
         let scheme = url.scheme?.lowercased()
@@ -604,7 +632,6 @@ public struct APIClient: Sendable {
 
     func applyHeaders(to request: inout URLRequest) throws {
         try Self.requireSecureTransport(baseURL)
-        if let apiKey { request.setValue("APIKey \(apiKey)", forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         // Team reads are for members: the device is who it says it is by its secret.
         request.setValue(deviceID.uuidString, forHTTPHeaderField: "X-Device-ID")
@@ -619,22 +646,65 @@ public struct APIClient: Sendable {
         request.httpBody = body
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw APIError.rejected(status: http.statusCode, reason: Self.reason(in: data))
+            if http.statusCode == 429 { throw APIError.rateLimited(retryAfter: Self.retryAfter(in: http)) }
+            let reason = Self.reason(in: data)
+            if http.statusCode == 409, reason == "erasure_in_progress" { throw APIError.erasureInProgress }
+            throw APIError.rejected(status: http.statusCode, reason: reason)
         }
         return data
     }
 
-    private func send<Body: Encodable>(path: String, body: Body) async throws {
-        let url = baseURL.appendingPathComponent(path)
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        try applyHeaders(to: &request)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        request.httpBody = try encoder.encode(body)
-        let (data, response) = try await session.data(for: request)
-        // The reason is kept: the upload queue acts on it (see `UploadFailurePolicy`).
-        try Self.validate(response, data: data, keepsReason: true)
+    /// Posts `items` to `path` in requests of at most `uploadBatchLimit`, and answers each response's body.
+    /// A request the server calls too large (`413`) is halved; one item alone that is too large throws
+    /// `APIError.payloadTooLarge`.
+    private func upload<Item, Body: Encodable>(_ items: [Item], to path: String, wrapping wrap: ([Item]) -> Body) async throws -> [Data] {
+        var batches = stride(from: 0, to: items.count, by: Self.uploadBatchLimit).map {
+            Array(items[$0..<min($0 + Self.uploadBatchLimit, items.count)])
+        }
+        var bodies: [Data] = []
+        while !batches.isEmpty {
+            let batch = batches.removeFirst()
+            do {
+                var request = URLRequest(url: makeURL(path))
+                request.httpMethod = "POST"
+                try applyHeaders(to: &request)
+                request.httpBody = try Self.jsonEncoder().encode(wrap(batch))
+                let (data, response) = try await session.data(for: request)
+                // The reason is kept: the upload queue acts on it (see `UploadFailurePolicy`).
+                try Self.validate(response, data: data, keepsReason: true)
+                try Self.requireEmptyOrJSONObject(data)
+                bodies.append(data)
+            } catch APIError.payloadTooLarge where batch.count > 1 {
+                batches.insert(contentsOf: [Array(batch[..<(batch.count / 2)]), Array(batch[(batch.count / 2)...])], at: 0)
+            }
+        }
+        return bodies
+    }
+
+    /// What the server's own answer to an accepted request looks like: nothing, or a JSON object.
+    static func requireEmptyOrJSONObject(_ data: Data) throws {
+        guard !data.isEmpty else { return }
+        guard (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { throw APIError.unreadableAnswer }
+    }
+
+    private func uploadedTracks(of collection: String, pageSize: Int) async throws -> [UploadedTrack] {
+        var tracks: [UploadedTrack] = []
+        var cursor: String?
+        repeat {
+            var path = "/devices/\(deviceID.uuidString)/\(collection)/?limit=\(pageSize)"
+            if let cursor, let encoded = cursor.addingPercentEncoding(withAllowedCharacters: Self.pathSegmentAllowed) { path += "&cursor=\(encoded)" }
+            let page = try Self.jsonDecoder().decode(UploadedTracksPage.self, from: try await get(path: path))
+            tracks += page.tracks
+            // A server that answers the same cursor again would never end.
+            guard page.nextCursor != cursor else { break }
+            cursor = page.nextCursor
+        } while cursor != nil
+        return tracks
+    }
+
+    private static func log(_ refusals: [RejectedUpload]) {
+        guard !refusals.isEmpty else { return }
+        MatchLog.error("The server left out \(refusals.count) items. They aren't sent again.", category: "upload")
     }
 
     /// Builds a request URL, preserving any query string in `path` (which `appendingPathComponent`
@@ -705,6 +775,13 @@ public struct APIClient: Sendable {
         return decoder
     }
 
+    /// A backend timestamp. The legacy list routes leave off the trailing `Z` (a naive UTC `isoformat`),
+    /// which reads as UTC here.
+    static func timestamp(_ string: String) -> Date? {
+        fractionalSecondsFormatter.date(from: string) ?? wholeSecondsFormatter.date(from: string)
+            ?? fractionalSecondsFormatter.date(from: string + "Z") ?? wholeSecondsFormatter.date(from: string + "Z")
+    }
+
     // ISO8601DateFormatter is documented thread-safe; both are shared across requests.
     private static let fractionalSecondsFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
@@ -736,11 +813,25 @@ public struct APIClient: Sendable {
             if http.statusCode == 429, reason == "join_declined_recently" {
                 throw APIError.joinDeclinedRecently(retryAfter: retryAfter(in: data))
             }
+            if http.statusCode == 429 {
+                throw APIError.rateLimited(retryAfter: retryAfter(in: http))
+            }
+            if http.statusCode == 413 {
+                throw APIError.payloadTooLarge
+            }
+            if http.statusCode == 409, reason == "erasure_in_progress" {
+                throw APIError.erasureInProgress
+            }
             if keepsReason {
                 throw APIError.rejected(status: http.statusCode, reason: reason)
             }
             throw APIError.httpStatus(http.statusCode)
         }
+    }
+
+    /// How many seconds the `Retry-After` header says to wait before asking again, if it said.
+    static func retryAfter(in response: HTTPURLResponse) -> TimeInterval? {
+        response.value(forHTTPHeaderField: "Retry-After").flatMap { TimeInterval($0.trimmingCharacters(in: .whitespaces)) }
     }
 
     /// How many seconds the server says to wait before asking again, if it said.
@@ -768,13 +859,36 @@ public enum APIError: Error, Sendable {
     /// `429 join_declined_recently`: the captain turned this device away. It can ask again after
     /// `retryAfter` seconds (a week from the decision).
     case joinDeclinedRecently(retryAfter: TimeInterval?)
+    /// `429` from the server's rate limits (a `Retry-After` says how long, in seconds): back off, never retry at once.
+    case rateLimited(retryAfter: TimeInterval?)
+    /// `413`: the request is over the server's size cap, and sending it again as it is won't change that.
+    case payloadTooLarge
+    /// `409 erasure_in_progress`: the server is still erasing this device's data and answers only the
+    /// request to delete. Nothing is wrong with the credentials or the request: it waits.
+    case erasureInProgress
     /// The base URL isn't HTTPS, so nothing was sent: credentials never go out in the clear.
     case insecureTransport
     /// An id that can't be put in a path safely.
     case invalidPath
+    /// A 2xx answer that is neither empty nor a JSON object, such as a page from something between the
+    /// phone and the server. What was sent isn't known to be stored, so it is tried again later.
+    case unreadableAnswer
 }
 
-/// Keeps `X-Device-Secret` (and the shared key) from following a redirect to somewhere else:
+extension APIError {
+    var isRateLimited: Bool {
+        if case .rateLimited = self { return true }
+        return false
+    }
+
+    /// How long the server asked to be left alone, when it said.
+    var retryAfter: TimeInterval? {
+        if case .rateLimited(let retryAfter) = self { return retryAfter }
+        return nil
+    }
+}
+
+/// Keeps `X-Device-Secret` from following a redirect to somewhere else:
 /// `URLSession` keeps custom headers across hosts, so a redirect is only followed when it stays on
 /// the same scheme, host and port. Anything else is refused and the redirect response comes back
 /// as an ordinary error.
@@ -800,6 +914,138 @@ public enum DeviceSecretProblem: String, Sendable {
     case revoked = "device_secret_revoked"
 }
 
+/// A session, field or event the server left out of an upload, and why (`uuid_taken`, `device_match_limit`,
+/// `outline_not_fittable`, `invalid_uuid`, ...). It would be refused again, so it is never sent again.
+public struct RejectedUpload: Decodable, Equatable, Sendable {
+    public var id: String
+    public var reason: String
+
+    public init(id: String, reason: String) {
+        self.id = id
+        self.reason = reason
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, uuid, reason }
+
+    /// Sessions and fields are named by `uuid`, events by `id`.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .uuid) ?? container.decode(String.self, forKey: .id)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason) ?? "unknown"
+    }
+}
+
+/// What a session upload (or the live relay) left out; the rest was stored.
+public struct SessionUploadResult: Decodable, Equatable, Sendable {
+    public var rejectedSessions: [RejectedUpload] = []
+    public var rejectedEvents: [RejectedUpload] = []
+    /// Sessions kept without their team tag, because this device isn't an active member of it.
+    public var untaggedSessions: [String] = []
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case rejectedSessions = "rejected_sessions"
+        case rejectedEvents = "rejected_events"
+        case untaggedSessions = "untagged_sessions"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        rejectedSessions = try container.decodeIfPresent([RejectedUpload].self, forKey: .rejectedSessions) ?? []
+        rejectedEvents = try container.decodeIfPresent([RejectedUpload].self, forKey: .rejectedEvents) ?? []
+        untaggedSessions = try container.decodeIfPresent([String].self, forKey: .untaggedSessions) ?? []
+    }
+
+    mutating func merge(_ other: SessionUploadResult) {
+        rejectedSessions += other.rejectedSessions
+        rejectedEvents += other.rejectedEvents
+        untaggedSessions += other.untaggedSessions
+    }
+}
+
+/// What a field upload left out; the rest was stored.
+public struct FieldUploadResult: Decodable, Equatable, Sendable {
+    public var rejectedFields: [RejectedUpload] = []
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey { case rejectedFields = "rejected_fields" }
+
+    public init(from decoder: Decoder) throws {
+        rejectedFields = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent([RejectedUpload].self, forKey: .rejectedFields) ?? []
+    }
+
+    mutating func merge(_ other: FieldUploadResult) {
+        rejectedFields += other.rejectedFields
+    }
+}
+
+/// One entry of the server's list of this device's uploaded sessions or fields.
+public struct UploadedTrack: Decodable, Equatable, Sendable {
+    public var uuid: String?
+    public var recordedAt: Date?
+    public var coordinates: [[Double]]
+
+    private enum CodingKeys: String, CodingKey {
+        case uuid, track
+        case recordedAt = "recorded_at"
+    }
+
+    private struct Track: Decodable { var coordinates: [[Double]]? }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = try container.decodeIfPresent(String.self, forKey: .uuid)
+        recordedAt = try container.decodeIfPresent(String.self, forKey: .recordedAt).flatMap(APIClient.timestamp)
+        coordinates = try container.decodeIfPresent(Track.self, forKey: .track)?.coordinates ?? []
+    }
+}
+
+/// One page of `GET /devices/{id}/sessions/` or `/fields/`. Whichever of the two keys the server used
+/// holds the entries, and `next_cursor` is absent (or null) on the last page.
+struct UploadedTracksPage: Decodable {
+    var tracks: [UploadedTrack]
+    var nextCursor: String?
+
+    private struct AnyKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: AnyKey.self)
+        tracks = try container.decodeIfPresent([UploadedTrack].self, forKey: AnyKey(stringValue: "sessions")!)
+            ?? container.decodeIfPresent([UploadedTrack].self, forKey: AnyKey(stringValue: "fields")!) ?? []
+        nextCursor = try container.decodeIfPresent(String.self, forKey: AnyKey(stringValue: "next_cursor")!)
+    }
+}
+
+/// What erasing this device removed from the server.
+public struct DeviceDeletion: Decodable, Equatable, Sendable {
+    public var deletionID: String
+    /// Events this device recorded that were shown on team timelines: deleted from them as well.
+    public var deletedTeamEvents: Int
+
+    public init(deletionID: String = "", deletedTeamEvents: Int = 0) {
+        self.deletionID = deletionID
+        self.deletedTeamEvents = deletedTeamEvents
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case deletionID = "deletion_id"
+        case deletedTeamEvents = "deleted_team_events"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        deletionID = try container.decodeIfPresent(String.self, forKey: .deletionID) ?? ""
+        deletedTeamEvents = try container.decodeIfPresent(Int.self, forKey: .deletedTeamEvents) ?? 0
+    }
+}
+
 /// A team the server just made: its code is the server's, not ours.
 public struct TeamCreated: Decodable, Equatable, Sendable {
     public let code: String
@@ -811,7 +1057,7 @@ public struct TeamCreated: Decodable, Equatable, Sendable {
     }
 }
 
-/// What App Attest proved about this install, in the wire shape of the issue and rotate routes.
+/// What App Attest proved about this install, in the wire shape of the issue route.
 public struct DeviceAttestationProof: Encodable, Equatable, Sendable {
     public let keyID: String
     public let attestation: Data

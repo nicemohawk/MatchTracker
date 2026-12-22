@@ -33,7 +33,9 @@ jobs:
         with:
           args: -color
       - name: Repository checks
-        run: python3 scripts/ci-checks.py
+        run: |
+          python3 scripts/ci-checks.py --self-test
+          python3 scripts/ci-checks.py
       - name: The Mac check script is there and runnable
         run: test -x scripts/ci-local.sh && bash -n scripts/ci-local.sh
       - name: Does this change affect the build?

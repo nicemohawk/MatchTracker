@@ -14,6 +14,8 @@ enum TeamDestination: Hashable {
 /// split view, so every page gets the detail column rather than a split view pushed inside a stack.
 struct TeamView: View {
     @EnvironmentObject private var settings: SettingsStore
+    /// Followed so that this screen changes when a waiting deletion ends.
+    @EnvironmentObject private var uploads: UploadService
     @Environment(EntitlementStore.self) private var entitlements
     @Environment(JoinApprovals.self) private var approvals
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -51,6 +53,7 @@ struct TeamView: View {
                 }
             }
         }
+        .onAppear { uploads.refreshDeletionState() }
         .task(id: LoadKey(code: code, isPending: isPending)) {
             // A team that hasn't let this player in shows nothing, so there's nothing to read from it.
             guard !isPending else { return await TeamService.refreshWaitingTeams() }
@@ -125,7 +128,7 @@ struct TeamView: View {
             ContentUnavailableView {
                 Label("Teams are paused", systemImage: "person.3")
             } description: {
-                Text("Match Tracks is waiting for our server to confirm that your data is deleted. Teams will be available again after that.")
+                ServerDeletionHoldNotice()
             }
             .canvasBackground()
         } else {
@@ -529,9 +532,26 @@ extension SettingsStore {
         }
         teamMemberships = memberships
         ServerDataDeletion.endAwaitingTeamUse(in: AppGroup.defaults)
+        TeamService.joinPlan.joinedAgain(invite.code)
         if isFirst, status == .active { teamCode = invite.code }
         leftTeams.removeAll { $0 == invite.code }
         viewedTeam = invite.code
+    }
+
+    /// The server knows the team by its own `team_code`, which may not be the case or the join code it was
+    /// joined with. Everything held under `code` moves to it. Answers the code the team is now held under.
+    @discardableResult
+    func useServersCode(_ serverCode: String, for code: String) -> String {
+        guard serverCode != code, !teamMemberships.contains(where: { $0.code == serverCode }) else { return code }
+        let outcome = TeamCodeMigration.apply(TeamCreated(code: serverCode, name: nil), replacing: code, memberships: teamMemberships,
+                                              teamCode: teamCode, viewedTeam: viewedTeam)
+        teamMemberships = outcome.memberships
+        teamCode = outcome.teamCode
+        viewedTeam = outcome.viewedTeam
+        confirmedTeams = confirmedTeams.map { $0 == code ? serverCode : $0 }
+        leftTeams.removeAll { $0 == serverCode }
+        NotificationCenter.default.post(name: .teamCodeMigrated, object: nil, userInfo: ["oldCode": code, "newCode": serverCode])
+        return serverCode
     }
 
     /// The captain has let this player in: the team shows, and matches from now on can go to it.

@@ -205,7 +205,7 @@ struct TeamBlockedSection: View {
             } header: {
                 Text("Blocked")
             } footer: {
-                Text("You don't see their names or matches in this team on this iPhone.")
+                Text("You don't see their names or matches in this team on this iPhone. Unblocking lifts the block on every team.")
             }
         }
     }

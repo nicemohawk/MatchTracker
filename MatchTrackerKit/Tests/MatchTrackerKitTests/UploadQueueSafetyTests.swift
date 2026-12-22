@@ -43,7 +43,7 @@ final class UploadQueueSafetyTests: XCTestCase {
     private func stubbedClient() -> APIClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubURLProtocol.self]
-        return APIClient(baseURL: baseURL, apiKey: "SECRET", deviceID: deviceID, session: URLSession(configuration: config))
+        return APIClient(baseURL: baseURL, deviceID: deviceID, deviceSecret: "SECRET", session: URLSession(configuration: config))
     }
 
     private func makeDirectory() throws -> URL {
@@ -412,9 +412,9 @@ final class UploadQueueSafetyTests: XCTestCase {
         // The next launch asks again before sending anything, and then discards what was queued.
         let relaunched = UploadQueue(directory: directory, client: stubbedClient())
         let requests = RequestCounter()
-        let deletion = ServerDataDeletion(defaults: defaults, queue: relaunched, now: { Date().addingTimeInterval(7200) }) { requests.increment(); return nil }
+        let deletion = ServerDataDeletion(defaults: defaults, queue: relaunched, now: { Date().addingTimeInterval(7200) }) { requests.increment(); return DeviceDeletion() }
         let deleted = await deletion.finishIfPending()
-        XCTAssertEqual(deleted, .deleted(teamEventsRemoved: nil))
+        XCTAssertEqual(deleted, .deleted(teamEventsRemoved: 0))
         XCTAssertEqual(requests.value, 1)
         XCTAssertFalse(ServerDataDeletion.isPending(in: defaults))
         XCTAssertTrue(relaunched.pending.isEmpty, "what was queued is not put back")
@@ -438,8 +438,17 @@ final class UploadQueueSafetyTests: XCTestCase {
         XCTAssertTrue(StubURLProtocol.recorder.requests.isEmpty)
     }
 
+    func testAnUploadThatNeverReachedTheServerIsNotCountedAgainstIt() {
+        let held: [Error] = [DeviceRegistrationError.backingOff(until: Date()), DeviceRegistrationError.notPermitted,
+                             DeviceRegistrationError.unsupported, DeviceRegistrationError.keychainLocked,
+                             URLError(.notConnectedToInternet), APIError.erasureInProgress]
+        for error in held { XCTAssertTrue(UploadQueue.isNotTheUploadsFault(error), "\(error)") }
+        let counted: [Error] = [URLError(.timedOut), APIError.httpStatus(503), DeviceRegistrationError.revoked, APIError.unreadableAnswer]
+        for error in counted { XCTAssertFalse(UploadQueue.isNotTheUploadsFault(error), "\(error)") }
+    }
+
     func testARetryThatFindsTheDeviceGoneEndsTheDeletion() async throws {
-        for gone: Error in [APIError.httpStatus(404), APIError.httpStatus(410)] {
+        for gone: Error in [ServerDataDeletion.DeviceGone()] {
             let defaults = defaultsSuite()
             let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
             let answers = LockedFlag(false)
@@ -456,6 +465,29 @@ final class UploadQueueSafetyTests: XCTestCase {
         }
     }
 
+    func testAnUploadTheServerAnswersWhileErasingStaysQueuedWithoutAnAttemptCounted() async throws {
+        StubURLProtocol.reset(statusCode: 409, body: Data(#"{"reason":"erasure_in_progress"}"#.utf8))
+        let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
+        try queue.enqueue(match: payload())
+        _ = await queue.flush()
+        let item = try XCTUnwrap(queue.pending.first)
+        XCTAssertEqual(item.attempts, 0)
+        XCTAssertNil(item.refusal)
+        XCTAssertEqual(StubURLProtocol.recorder.requests.count, 1)
+    }
+
+    func testARefusedSecretOrARevokedDeviceLeavesTheDeletionUnconfirmed() async throws {
+        for refused: Error in [APIError.deviceSecret(.invalid), APIError.deviceSecret(.required), DeviceRegistrationError.revoked,
+                               DeviceRegistrationError.unsupported] {
+            let defaults = defaultsSuite()
+            let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
+            let deletion = ServerDataDeletion(defaults: defaults, queue: queue) { throw refused }
+            for _ in 0..<2 { do { try await deletion.run(); XCTFail("not confirmed") } catch {} }
+            XCTAssertTrue(ServerDataDeletion.isPending(in: defaults), "\(refused)")
+            XCTAssertFalse(ServerDataDeletion.awaitsTeamUse(in: defaults))
+        }
+    }
+
     func testTheFirstRequestDoesNotTreatAMissingDeviceAsDone() async throws {
         let defaults = defaultsSuite()
         let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
@@ -467,7 +499,7 @@ final class UploadQueueSafetyTests: XCTestCase {
     func testAnAnswerCarriesTheTeamEventCountAndOpensTheRequestCount() async throws {
         let defaults = defaultsSuite()
         let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
-        let deletion = ServerDataDeletion(defaults: defaults, queue: queue) { 12 }
+        let deletion = ServerDataDeletion(defaults: defaults, queue: queue) { DeviceDeletion(deletedTeamEvents: 12) }
         XCTAssertEqual(ServerDataDeletion.requestCount(in: defaults), 0)
         let outcome = try await deletion.run()
         XCTAssertEqual(outcome, .deleted(teamEventsRemoved: 12))
@@ -481,7 +513,7 @@ final class UploadQueueSafetyTests: XCTestCase {
         let defaults = defaultsSuite()
         defaults.set(Date(), forKey: "serverDeletionRequestedAt")
         let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
-        _ = ServerDataDeletion(defaults: defaults, queue: queue) { nil }
+        _ = ServerDataDeletion(defaults: defaults, queue: queue) { DeviceDeletion() }
         try queue.enqueue(match: payload())
         _ = await queue.flush()
         XCTAssertTrue(StubURLProtocol.recorder.requests.isEmpty)
@@ -494,7 +526,7 @@ final class UploadQueueSafetyTests: XCTestCase {
         let deletion = ServerDataDeletion(defaults: defaults, queue: queue) {
             requests.increment()
             try await Task.sleep(for: .milliseconds(200))
-            return nil
+            return DeviceDeletion()
         }
         async let first = deletion.run()
         try await Task.sleep(for: .milliseconds(50))
@@ -510,7 +542,7 @@ final class UploadQueueSafetyTests: XCTestCase {
     }
 }
 
-private final class LockedFlag: @unchecked Sendable {
+final class LockedFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: Bool
     init(_ value: Bool) { stored = value }

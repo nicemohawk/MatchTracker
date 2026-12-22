@@ -90,17 +90,21 @@ public struct ServerEntitlements: Codable, Equatable, Sendable {
         public var productID: String
         public var status: SubscriptionStatus
         public var expiresAt: Date?
+        /// Where Apple sold it (`Production`, `Sandbox`, ...). Any string decodes, and nothing here depends on it.
+        public var environment: String?
 
-        public init(productID: String, status: SubscriptionStatus, expiresAt: Date? = nil) {
+        public init(productID: String, status: SubscriptionStatus, expiresAt: Date? = nil, environment: String? = nil) {
             self.productID = productID
             self.status = status
             self.expiresAt = expiresAt
+            self.environment = environment
         }
 
         private enum CodingKeys: String, CodingKey {
             case productID = "product_id"
             case status
             case expiresAt = "expires_at"
+            case environment
         }
     }
 
@@ -114,13 +118,17 @@ public struct ServerEntitlements: Codable, Equatable, Sendable {
         public var expiresAt: Date?
         /// Nil until it is attached to a team.
         public var teamCode: String?
+        /// Where Apple sold it (`Production`, `Sandbox`, ...). Any string decodes, and nothing here depends on it.
+        public var environment: String?
 
-        public init(originalTransactionID: String, productID: String, status: SubscriptionStatus, expiresAt: Date? = nil, teamCode: String? = nil) {
+        public init(originalTransactionID: String, productID: String, status: SubscriptionStatus, expiresAt: Date? = nil, teamCode: String? = nil,
+                    environment: String? = nil) {
             self.originalTransactionID = originalTransactionID
             self.productID = productID
             self.status = status
             self.expiresAt = expiresAt
             self.teamCode = teamCode
+            self.environment = environment
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -129,6 +137,7 @@ public struct ServerEntitlements: Codable, Equatable, Sendable {
             case status
             case expiresAt = "expires_at"
             case teamCode = "team_code"
+            case environment
         }
     }
 
@@ -201,6 +210,32 @@ public enum TeamAttachProblem: String, Sendable {
 
     public init?(_ error: Error) {
         guard case APIError.rejected(_, let reason?) = error, let problem = TeamAttachProblem(rawValue: reason) else { return nil }
+        self = problem
+    }
+}
+
+/// Why the server wouldn't keep a signed transaction.
+public enum ReceiptProblem: String, Sendable {
+    /// It was bought by someone else and shared with this Apple Account. Family Sharing isn't supported,
+    /// nothing is stored, and the paywall stays.
+    case familySharedNotSupported = "family_shared_not_supported"
+    /// The subscription is linked to another phone's identity, in any of the three ways the server says so.
+    case accountTokenMismatch = "account_token_mismatch"
+    case subscriptionClaimed = "subscription_claimed"
+    case accountTokenConflict = "account_token_conflict"
+    /// The transaction is from an environment the server doesn't take (a test build's, say). Nothing for the player to do.
+    case environmentNotAllowed = "environment_not_allowed"
+
+    /// Whether the player can act on it: the subscription is linked to another phone, and support can move it.
+    public var isLinkedToAnotherPhone: Bool {
+        switch self {
+        case .accountTokenMismatch, .subscriptionClaimed, .accountTokenConflict: true
+        case .familySharedNotSupported, .environmentNotAllowed: false
+        }
+    }
+
+    public init?(_ error: Error) {
+        guard case APIError.rejected(_, let reason?) = error, let problem = ReceiptProblem(rawValue: reason) else { return nil }
         self = problem
     }
 }

@@ -171,7 +171,6 @@ final class AppEnvironment: ObservableObject {
 
     func bootstrap() async {
         // All of these send nothing until the player has said they're 13 or over.
-        await uploads.bootstrapAPIKey()
         await uploads.registerDevice()
 #if DEBUG
         // Headless diagnostic import: `-ImportDiagnostics YES` loads Documents/diagnostics-import.
@@ -197,6 +196,8 @@ final class AppEnvironment: ObservableObject {
     func reconcile() async {
         await matches.refresh()
         await uploads.flushQueue()
+        // Renewals, grace periods and refunds reach the server from Apple, which is what decides.
+        await entitlements.refreshEntitlements()
         // A captain's newest requests, and whether this player's own has been answered.
         await TeamService.refreshWaitingTeams()
         await joinApprovals.refresh(learningCaptaincy: true)
@@ -207,7 +208,6 @@ final class AppEnvironment: ObservableObject {
     /// answer are sent.
     func ageAnsweredThirteenOrOver() async {
         fields.nameUnnamedFields()
-        await uploads.bootstrapAPIKey()
         await uploads.registerDevice()
         await reconcile()
         uploads.autoUpload(matches.matches)

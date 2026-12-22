@@ -98,11 +98,11 @@ final class TeamSafetyTests: XCTestCase {
         do { try await client.unblock(memberID: "m-1"); XCTFail("an unreasoned 404 isn't proof the block is gone") } catch {}
     }
 
-    func testARefusedSecretIsMendedLikeAnyOtherCall() async throws {
-        let rotated = Counter()
+    func testARefusedSecretIsReplacedLikeAnyOtherCall() async throws {
         RoutedURLProtocol.reset { request, _ in
             let path = request.url?.path ?? ""
-            if path.hasSuffix("/secret/rotate") { _ = rotated.next(); return .init(status: 200, body: #"{"secret":"new"}"#) }
+            if path == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
+            if path.hasSuffix("/secret") { return .init(status: 201, body: #"{"secret":"new"}"#) }
             return request.value(forHTTPHeaderField: "X-Device-Secret") == "new"
                 ? .init(status: 201, body: "{}") : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
         }
@@ -113,7 +113,6 @@ final class TeamSafetyTests: XCTestCase {
         let registrar = DeviceRegistrar(baseURL: { URL(string: "https://example.test")! }, attestation: StubAttestation(), store: store,
                                         session: URLSession(configuration: config), now: { Date() }, jitter: { 1 })
         try await registrar.perform { try await $0.block(memberID: "m-1") }
-        XCTAssertEqual(rotated.value, 1)
         XCTAssertEqual(store.secret, "new")
     }
 

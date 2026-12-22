@@ -8,7 +8,8 @@ import FoundationNetworking
 ///
 ///     MT_BACKEND_URL=http://127.0.0.1:8765 swift test --filter BackendContractTests
 ///
-/// The server must be a dev one that accepts unattested registration (`ATTEST_ALLOW_UNVERIFIED`).
+/// The server must be a dev one that accepts unattested registration (`ATTEST_ALLOW_UNVERIFIED`), at
+/// the contract in the backend's `docs/BACKEND_DEVICE_REGISTRATION.md`.
 /// Every run uses fresh device ids, so it can be repeated against a long-lived server. Joins are
 /// limited to 10 an hour per device and 60 an hour per address, and a run makes about a dozen, so a
 /// burst of runs against one server can meet `429 rate_limited`.
@@ -16,6 +17,12 @@ import FoundationNetworking
 /// Receipts need a server that skips Apple's signature check (`ENTITLEMENT_ALLOW_UNVERIFIED`). Without
 /// one, `testReceiptsAttachAndTeamFeatures` is skipped; point `MT_BACKEND_RECEIPTS_URL` at such a
 /// server to run it.
+///
+/// The server lets one address make 20 bootstrap calls a minute by default, which this suite is spaced to stay under;
+/// a server started with a higher `RATE_LIMIT_BOOTSTRAP_PER_MINUTE` can be told so with `MT_BACKEND_BOOTSTRAP_PER_MINUTE`.
+///
+/// `testLegacyTeamsOnlyTakeJoinersWithTheCaptainsSay` needs a server with test data: give the code of its older
+/// team in `MT_BACKEND_LEGACY_TEAM`, or it is skipped.
 final class BackendContractTests: XCTestCase {
     private var baseURL: URL!
 
@@ -27,7 +34,7 @@ final class BackendContractTests: XCTestCase {
         continueAfterFailure = true
     }
 
-    private struct Device {
+    fileprivate struct Device {
         let store: MemoryCredentialStore
         let registrar: DeviceRegistrar
         var deviceID: UUID { store.deviceID }
@@ -35,6 +42,7 @@ final class BackendContractTests: XCTestCase {
     }
 
     private func makeDevice() -> Device {
+        BootstrapBudget.spend(1)
         let store = MemoryCredentialStore()
         store.deviceID = UUID()
         let registrar = DeviceRegistrar(baseURL: { self.baseURL }, attestation: StubAttestation(isSupported: false),
@@ -61,15 +69,13 @@ final class BackendContractTests: XCTestCase {
         }
     }
 
-    /// Events of a team without Team: either the old 402, or (once the backend is free) 200 with no notes or coach labels.
-    private func expectFreeEvents(of code: String, by device: Device, file: StaticString = #filePath, line: UInt = #line) async throws {
-        do {
-            let events = try await device.registrar.perform { try await $0.teamEvents(code: code) }
-            XCTAssertTrue(events.allSatisfy { ($0.note ?? "").isEmpty && ($0.coachLabel ?? "").isEmpty },
-                          "events of a team without Team carry no notes or coach labels", file: file, line: line)
-        } catch APIError.teamSubscriptionRequired {
-            // The backend hasn't made events free yet.
-        }
+    /// Events are free: a team without Team gets them, with notes and coach labels left out. Answers them.
+    @discardableResult
+    private func expectFreeEvents(of code: String, by device: Device, file: StaticString = #filePath, line: UInt = #line) async throws -> [TeamEvent] {
+        let events = try await device.registrar.perform { try await $0.teamEvents(code: code) }
+        XCTAssertTrue(events.allSatisfy { ($0.note ?? "").isEmpty && ($0.coachLabel ?? "").isEmpty },
+                      "events of a team without Team carry no notes or coach labels", file: file, line: line)
+        return events
     }
 
     private func exportJSON(_ device: Device) async throws -> [String: Any] {
@@ -112,7 +118,7 @@ final class BackendContractTests: XCTestCase {
         let second = makeDevice()
         try await second.registrar.ensureRegistered()
         // A new team asks its captain about everyone after the first, so the captain lets this one in.
-        let outcome = try await second.registrar.perform { try await $0.joinTeam(code: code) }
+        let outcome = try await second.registrar.perform { try await $0.joinTeam(code: code) }.outcome
         XCTAssertEqual(outcome, .pending)
         let waiting = try await first.registrar.perform { try await $0.joinRequests(code: code) }
         let request = try XCTUnwrap(waiting.first)
@@ -178,15 +184,11 @@ final class BackendContractTests: XCTestCase {
         XCTAssertNotNil(memberships.first?["member_id"] as? String)
         XCTAssertEqual((exported["reports"] as? [Any])?.count, 5, "five reports were filed")
 
-        // 7. rotate with the current secret (no body), then old secret is refused
-        let oldSecret = first.secret
-        let newSecret = try await APIClient(baseURL: baseURL, deviceID: first.deviceID, deviceSecret: oldSecret).rotateDeviceSecret()
-        XCTAssertNotEqual(newSecret, oldSecret)
-        await expectError("old secret after rotation", { if case APIError.deviceSecret(.invalid) = $0 { return true } else { return false } }) {
-            try await APIClient(baseURL: self.baseURL, deviceID: first.deviceID, deviceSecret: oldSecret).exportData()
+        // 7. a wrong secret is refused, and none at all too
+        let secret = first.secret
+        await expectError("a wrong secret", { if case APIError.deviceSecret(.invalid) = $0 { return true } else { return false } }) {
+            try await APIClient(baseURL: self.baseURL, deviceID: first.deviceID, deviceSecret: "not-the-secret").exportData()
         }
-        first.store.secret = newSecret
-        _ = try await first.registrar.perform { try await $0.exportData() }
         await expectError("no secret at all", { if case APIError.deviceSecret(.required) = $0 { return true } else { return false } }) {
             try await APIClient(baseURL: self.baseURL, deviceID: first.deviceID).exportData()
         }
@@ -203,10 +205,7 @@ final class BackendContractTests: XCTestCase {
         // 8. delete the device; afterwards its secret is gone
         try await first.registrar.perform { try await $0.requestDeletion() }
         await expectError("export after deletion", { if case APIError.deviceSecret = $0 { return true } else { return false } }) {
-            try await APIClient(baseURL: self.baseURL, deviceID: first.deviceID, deviceSecret: newSecret).exportData()
-        }
-        await expectError("rotate after deletion", { if case APIError.rejected(404, "no_secret_issued") = $0 { return true } else { return false } }) {
-            try await APIClient(baseURL: self.baseURL, deviceID: first.deviceID, deviceSecret: newSecret).rotateDeviceSecret()
+            try await APIClient(baseURL: self.baseURL, deviceID: first.deviceID, deviceSecret: secret).exportData()
         }
         // Device 2 no longer sees device 1 in the team.
         let afterDeletion = try await second.registrar.perform { try await $0.teamStats(code: code) }
@@ -220,7 +219,8 @@ final class BackendContractTests: XCTestCase {
         try await captain.registrar.ensureRegistered()
         let created = try await captain.registrar.perform { try await $0.createTeam(name: name, idempotencyKey: UUID()) }
         let outcome = try await captain.registrar.perform { try await $0.joinTeam(code: created.code) }
-        XCTAssertEqual(outcome, .joined, "the first to join is the captain, with nobody to ask")
+        XCTAssertEqual(outcome.outcome, .joined, "the first to join is the captain, with nobody to ask")
+        XCTAssertEqual(outcome.teamCode, created.code)
         return created.code
     }
 
@@ -242,7 +242,7 @@ final class BackendContractTests: XCTestCase {
         try await joiner.registrar.ensureRegistered()
         for _ in 0..<2 {
             let outcome = try await joiner.registrar.perform { try await $0.joinTeam(code: code) }
-            XCTAssertEqual(outcome, .pending)
+            XCTAssertEqual(outcome, JoinResult(outcome: .pending, teamCode: code))
         }
         // Pending sees nothing of the team: the reads are refused, and its own list says why.
         let notAMember: (Error) -> Bool = { if case APIError.httpStatus(403) = $0 { return true } else { return false } }
@@ -277,7 +277,7 @@ final class BackendContractTests: XCTestCase {
         let remaining = try await captain.registrar.perform { try await $0.joinRequests(code: code) }
         XCTAssertTrue(remaining.isEmpty)
         let again = try await joiner.registrar.perform { try await $0.joinTeam(code: code) }
-        XCTAssertEqual(again, .joined, "asking again once in is a quiet yes")
+        XCTAssertEqual(again.outcome, .joined, "asking again once in is a quiet yes")
         await expectError("deciding a request that is gone", isStatus(404, "unknown_request")) {
             try await captain.registrar.perform { try await $0.decide(joinRequest: request.memberID, teamCode: code, accept: true) }
         }
@@ -291,8 +291,12 @@ final class BackendContractTests: XCTestCase {
         await expectError("rejoin after decline", { if case APIError.joinDeclinedRecently(let wait?) = $0 { return wait > 6 * 86_400 && wait <= 7 * 86_400 } else { return false } }) {
             try await declined.registrar.perform { try await $0.joinTeam(code: code) }
         }
+        // The row stays while the wait lasts, with no join code and no request time, so a rotated code isn't learned.
         let afterDecline = try await declined.registrar.perform { try await $0.deviceTeams() }
-        XCTAssertTrue(afterDecline.isEmpty, "a declined request is gone from the list")
+        XCTAssertEqual(afterDecline.map(\.status), [.declined])
+        XCTAssertEqual(afterDecline.first?.teamCode, code)
+        XCTAssertGreaterThan(afterDecline.first?.retryAfter ?? 0, 6 * 86_400)
+        XCTAssertNil(afterDecline.first?.requestedAt)
 
         // Cancelling a request is leaving: the captain's list forgets it.
         let cancelling = makeDevice()
@@ -316,35 +320,28 @@ final class BackendContractTests: XCTestCase {
         let walkIn = makeDevice()
         try await walkIn.registrar.ensureRegistered()
         let walkedIn = try await walkIn.registrar.perform { try await $0.joinTeam(code: code) }
-        XCTAssertEqual(walkedIn, .joined)
+        XCTAssertEqual(walkedIn.outcome, .joined)
         _ = try await walkIn.registrar.perform { try await $0.team(code: code) }
         try await captain.registrar.perform { try await $0.setJoinPolicy(.approval, teamCode: code) }
     }
 
     /// A pending device that tags an upload with the team's code. The client never does this (it holds uploads
     /// for a team that hasn't let the player in), so this records what the server does when something does.
+    /// The server used to auto-join such a device; now it stores the match untagged.
     func testPendingDeviceUploadsDoNotBypassApproval() async throws {
         let captain = makeDevice()
         let code = try await newTeam(by: captain, name: "Upload FC")
         let pending = makeDevice()
         try await pending.registrar.ensureRegistered()
         _ = try await pending.registrar.perform { try await $0.joinTeam(code: code) }
-        do {
-            try await pending.registrar.perform { try await $0.post(matches: [self.samplePayload(teamCode: code)]) }
-        } catch {
-            // Refused is the right answer.
-        }
+        let tagged = samplePayload(teamCode: code)
+        let result = try await pending.registrar.perform { try await $0.post(matches: [tagged]) }
+        XCTAssertEqual(result.untaggedSessions, [tagged.uuid.uuidString.lowercased()], "stored, but not as the team's")
         let rows = try await pending.registrar.perform { try await $0.deviceTeams() }
-        // KNOWN SERVER BUG (match_tracks/routes.py `_validate_session_team_memberships`): a device with no
-        // membership anywhere is auto-joined to whatever team an upload names, and a pending request isn't a
-        // membership. Remove this expectation once the server stops doing that.
-        #if canImport(Darwin)
-        XCTExpectFailure("The server's legacy auto-join lets a pending device in by uploading") {
-            XCTAssertFalse(rows.contains { $0.status == .active }, "pending device became active by uploading: \(rows)")
+        XCTAssertEqual(rows.map(\.status), [.pending], "still waiting")
+        await expectError("pending reads the team's stats", { if case APIError.httpStatus(403) = $0 { return true } else { return false } }) {
+            try await pending.registrar.perform { try await $0.teamStats(code: code) }
         }
-        #else
-        XCTAssertFalse(rows.contains { $0.status == .active }, "pending device became active by uploading: \(rows)")
-        #endif
     }
 
     // MARK: - Team features
@@ -385,7 +382,7 @@ final class BackendContractTests: XCTestCase {
 
     /// A StoreKit-shaped signed transaction. The signature is rubbish: only a server that skips Apple's check takes it.
     private func signedTransaction(originalTransactionID: String, product: String = SubscriptionProduct.teamYearly,
-                                   expires: Date = Date().addingTimeInterval(86_400 * 30)) -> String {
+                                   expires: Date = Date().addingTimeInterval(86_400 * 30), ownership: String = "PURCHASED") -> String {
         func segment(_ object: [String: Any]) -> String {
             let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
             return data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
@@ -393,7 +390,8 @@ final class BackendContractTests: XCTestCase {
         }
         let claims: [String: Any] = ["productId": product, "originalTransactionId": originalTransactionID, "transactionId": originalTransactionID,
                                      "expiresDate": Int(expires.timeIntervalSince1970 * 1000), "bundleId": "com.nicemohawk.MatchTracker",
-                                     "environment": "Sandbox", "signedDate": Int(Date().timeIntervalSince1970 * 1000)]
+                                     "environment": "Sandbox", "signedDate": Int(Date().timeIntervalSince1970 * 1000),
+                                     "inAppOwnershipType": ownership]
         return [segment(["alg": "ES256"]), segment(claims), "signature"].joined(separator: ".")
     }
 
@@ -441,9 +439,21 @@ final class BackendContractTests: XCTestCase {
         let held = try await captain.registrar.perform { try await $0.postReceipt(jws: self.signedTransaction(originalTransactionID: teamID)) }
         let subscription = try XCTUnwrap(held.teamSubscriptions.first { $0.originalTransactionID == teamID })
         XCTAssertEqual(subscription.status, .active)
+        XCTAssertNotNil(subscription.environment, "the server says where Apple sold it")
         XCTAssertNil(subscription.teamCode, "two teams to choose from, so nothing was attached")
         XCTAssertTrue(held.unattachedTeamSubscriptions.contains { $0.originalTransactionID == teamID })
         XCTAssertEqual(held.tier, .team)
+
+        // A subscription shared by family is refused and stored nowhere, so the paywall stays.
+        let shared = "family-\(UUID().uuidString)"
+        do {
+            _ = try await captain.registrar.perform { try await $0.postReceipt(jws: self.signedTransaction(originalTransactionID: shared, ownership: "FAMILY_SHARED")) }
+            XCTFail("a family-shared subscription is not taken")
+        } catch {
+            XCTAssertEqual(ReceiptProblem(error), .familySharedNotSupported)
+        }
+        let afterShared = try await captain.registrar.perform { try await $0.entitlements() }
+        XCTAssertNil(afterShared.teamSubscriptions.first { $0.originalTransactionID == shared })
 
         // Plus is recorded on the device.
         let withPlus = try await captain.registrar.perform {
@@ -502,6 +512,417 @@ final class BackendContractTests: XCTestCase {
         let lockedAgain = try await captain.registrar.perform { try await $0.team(code: created.code) }
         XCTAssertEqual(lockedAgain.teamFeatures, false)
     }
+}
+
+
+// MARK: - Contract at backend 16ddba0
+
+extension BackendContractTests {
+    /// A request the typed client doesn't expose: the status, the machine-readable reason, and the headers.
+    fileprivate func rawRequest(_ device: Device, _ method: String, _ path: String, json: Any? = nil)
+        async throws -> (status: Int, reason: String?, headers: [AnyHashable: Any], json: [String: Any]) {
+        var request = URLRequest(url: URL(string: baseURL.absoluteString + path)!)
+        request.httpMethod = method
+        request.setValue(device.deviceID.uuidString, forHTTPHeaderField: "X-Device-ID")
+        request.setValue(device.secret, forHTTPHeaderField: "X-Device-Secret")
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        let object = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (http.statusCode, object["reason"] as? String, http.allHeaderFields, object)
+    }
+
+    /// A member of `code`, in on the captain's say-so.
+    fileprivate func member(of code: String, captain: Device) async throws -> Device {
+        let player = makeDevice()
+        try await player.registrar.ensureRegistered()
+        _ = try await player.registrar.perform { try await $0.joinTeam(code: code) }
+        let requests = try await captain.registrar.perform { try await $0.joinRequests(code: code) }
+        let request = try XCTUnwrap(requests.last)
+        try await captain.registrar.perform { try await $0.decide(joinRequest: request.memberID, teamCode: code, accept: true) }
+        return player
+    }
+
+    // MARK: Leaving, and teams that aren't there
+
+    func testALeaverReadsNothingAndAMissingTeamLooksTheSameButJoiningStillSays404() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Leavers FC")
+        let leaver = try await member(of: code, captain: captain)
+        _ = try await leaver.registrar.perform { try await $0.teamStats(code: code) }
+
+        try await leaver.registrar.perform { try await $0.leaveTeam(code: code) }
+        let notAMember: (Error) -> Bool = { if case APIError.httpStatus(403) = $0 { return true } else { return false } }
+        await expectError("stats after leaving", notAMember) { try await leaver.registrar.perform { try await $0.teamStats(code: code) } }
+        await expectError("roster after leaving", notAMember) { try await leaver.registrar.perform { try await $0.team(code: code) } }
+        await expectError("events after leaving", notAMember) { try await leaver.registrar.perform { try await $0.teamEvents(code: code) } }
+        await expectError("live after leaving", notAMember) { try await leaver.registrar.perform { try await $0.liveTeam(code: code) } }
+        let refused = try await rawRequest(leaver, "GET", "/teams/\(code)/stats")
+        XCTAssertEqual(refused.status, 403)
+        XCTAssertEqual(refused.reason, "not_a_member")
+
+        // An upload that still names the team is kept, but not as the team's.
+        let tagged = samplePayload(teamCode: code)
+        let result = try await leaver.registrar.perform { try await $0.post(matches: [tagged]) }
+        XCTAssertEqual(result.untaggedSessions, [tagged.uuid.uuidString.lowercased()])
+
+        // A team that isn't there answers as a team the caller isn't on, so a 404 never says a team was deleted.
+        let missing = "NOSUCH42"
+        await expectError("stats of a missing team", notAMember) { try await captain.registrar.perform { try await $0.teamStats(code: missing) } }
+        await expectError("roster of a missing team", notAMember) { try await captain.registrar.perform { try await $0.team(code: missing) } }
+        let missingRefusal = try await rawRequest(captain, "GET", "/teams/\(missing)/stats")
+        XCTAssertEqual(missingRefusal.status, 403)
+        XCTAssertEqual(missingRefusal.reason, "not_a_member")
+        await expectError("join a missing team", { if case APIError.teamNotFound = $0 { return true } else { return false } }) {
+            try await captain.registrar.perform { try await $0.joinTeam(code: missing) }
+        }
+    }
+
+    // MARK: Join codes
+
+    func testAJoinCodeIsTrimmedNeverUpperCasedByTheAppAndTheAnswersCodeIsTheOneToKeep() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Codes FC")
+        let joiner = makeDevice()
+        try await joiner.registrar.ensureRegistered()
+
+        // Typed in lower case with a stray space and line break, the way a keyboard can leave it.
+        let typed = "  \(code.lowercased())\n"
+        XCTAssertNotEqual(TeamInvite(pasted: typed)?.code, code, "the app doesn't upper-case what it was given")
+        XCTAssertEqual(TeamInvite(pasted: typed)?.code, code.lowercased())
+        let result = try await joiner.registrar.perform { try await $0.joinTeam(code: typed) }
+        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: code), "the server's own code comes back, whatever was typed")
+        let rows = try await joiner.registrar.perform { try await $0.deviceTeams() }
+        XCTAssertEqual(rows.map(\.teamCode), [code])
+    }
+
+    func testLegacyTeamsOnlyTakeJoinersWithTheCaptainsSay() async throws {
+        guard let legacy = ProcessInfo.processInfo.environment["MT_BACKEND_LEGACY_TEAM"] else {
+            throw XCTSkip("Set MT_BACKEND_LEGACY_TEAM to the code of an older team (see this file's header).")
+        }
+        let url = ProcessInfo.processInfo.environment["MT_BACKEND_LEGACY_URL"].flatMap(URL.init) ?? baseURL!
+        let store = MemoryCredentialStore()
+        store.deviceID = UUID()
+        let joiner = Device(store: store, registrar: DeviceRegistrar(baseURL: { url }, attestation: StubAttestation(isSupported: false),
+                                                                      store: store, allowsUnattested: true))
+        try await joiner.registrar.ensureRegistered()
+
+        let result = try await joiner.registrar.perform { try await $0.joinTeam(code: "  \(legacy) ") }
+        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: legacy), "kept as the team is spelled, not as upper case")
+        let rows = try await joiner.registrar.perform { try await $0.deviceTeams() }
+        XCTAssertEqual(rows.map(\.status), [.pending])
+        // A legacy code with capitals resolves only as it was stored, which is why the app mustn't change its case.
+        await expectError("legacy code in the wrong case", { if case APIError.teamNotFound = $0 { return true } else { return false } }) {
+            try await joiner.registrar.perform { try await $0.joinTeam(code: legacy.lowercased()) }
+        }
+    }
+
+    // MARK: Uploads
+
+    func testTheAppsOwnSessionEncodingIsAccepted() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Encoder FC")
+        let start = Date().addingTimeInterval(-7200)
+        let goal = MatchEvent(kind: .goalMine, date: start.addingTimeInterval(600), note: "top corner", source: .manual)
+        let sub = MatchEvent(kind: .subOut, date: start.addingTimeInterval(1200), source: .automatic)
+        let stats = MatchStats(totalDistanceMeters: 5400.5, timeOnPitch: 2700, sprintCount: 7, meanX: 0.42, meanY: 0.31)
+        let payload = MatchPayload(uuid: UUID(), recordedAt: start, events: [MatchEvent(kind: .matchStart, date: start), goal, sub, MatchEvent(kind: .matchEnd, date: start.addingTimeInterval(2700))],
+                                   fieldUUID: UUID(), teamCode: code, playerName: "Encoder Tester", sportID: "soccer", format: "small_sided", stats: stats)
+        let result = try await captain.registrar.perform { try await $0.post(matches: [payload]) }
+        XCTAssertEqual(result, SessionUploadResult(), "nothing refused, nothing untagged")
+        let stored = try await captain.registrar.perform { try await $0.uploadedSessions() }
+        XCTAssertEqual(stored.map { $0.uuid?.lowercased() }, [payload.uuid.uuidString.lowercased()])
+        XCTAssertEqual(stored.first?.coordinates.count, 0, "no route is sent")
+        let exported = try await exportJSON(captain)
+        let match = try XCTUnwrap((exported["matches"] as? [[String: Any]])?.first)
+        XCTAssertEqual(match["team_code"] as? String, code)
+        let events = try await captain.registrar.perform { try await $0.teamEvents(code: code) }
+        XCTAssertTrue(events.contains { $0.id == goal.id }, "the team timeline shows the events")
+    }
+
+    func testRefusedSessionsAndEventsComeBackWithAReasonAndTheQueueDoesNotSendThemAgain() async throws {
+        let owner = makeDevice()
+        let other = makeDevice()
+        let shared = MatchEvent(kind: .goalMine, date: Date().addingTimeInterval(-600), note: "mine")
+        let original = samplePayload(teamCode: nil, event: shared)
+        try await owner.registrar.perform { try await $0.post(matches: [original]) }
+
+        // Somebody else's match uuid, and somebody else's event id.
+        var reusedMatch = samplePayload(teamCode: nil)
+        reusedMatch.uuid = original.uuid
+        let sameMatch = reusedMatch
+        let sameEvent = samplePayload(teamCode: nil, event: shared)
+        let result = try await other.registrar.perform { try await $0.post(matches: [sameMatch, sameEvent]) }
+        XCTAssertEqual(result.rejectedSessions, [RejectedUpload(id: original.uuid.uuidString.lowercased(), reason: "uuid_taken")])
+        XCTAssertEqual(result.rejectedEvents, [RejectedUpload(id: shared.id.uuidString.lowercased(), reason: "uuid_taken")])
+        let kept = try await other.registrar.perform { try await $0.uploadedSessions() }
+        XCTAssertEqual(kept.map { $0.uuid?.lowercased() }, [sameEvent.uuid.uuidString.lowercased()], "the rest was stored")
+        let ownerKeeps = try await owner.registrar.perform { try await $0.uploadedSessions() }
+        XCTAssertEqual(ownerKeeps.count, 1, "the owner's match is untouched")
+
+        // The queue takes the 200 as done: a refused match is not kept for another try.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let queue = UploadQueue(directory: directory, client: other.registrar)
+        try queue.enqueue(match: sameMatch)
+        let remaining = await queue.flush()
+        XCTAssertEqual(remaining, 0)
+    }
+
+    func testTheServerCapsUploadsAt200AndTheClientSendsBatchesAndReadsEveryPage() async throws {
+        let device = makeDevice()
+        try await device.registrar.ensureRegistered()
+
+        // The cap is real: one request of 201 is refused whole.
+        let refused = try await rawRequest(device, "POST", "/devices/\(device.deviceID.uuidString)/sessions/",
+                                           json: ["sessions": (0..<201).map { _ in ["uuid": UUID().uuidString.lowercased()] }])
+        XCTAssertEqual(refused.status, 400)
+        XCTAssertEqual(refused.reason, "too_many_sessions")
+        let refusedFields = try await rawRequest(device, "POST", "/devices/\(device.deviceID.uuidString)/fields/",
+                                                 json: ["fields": (0..<201).map { _ in ["uuid": UUID().uuidString.lowercased()] }])
+        XCTAssertEqual(refusedFields.reason, "too_many_fields")
+
+        // The client splits the same list in two, and every match is stored.
+        let payloads = (0..<201).map { _ in samplePayload(teamCode: nil) }
+        let result = try await device.registrar.perform { try await $0.post(matches: payloads) }
+        XCTAssertEqual(result, SessionUploadResult())
+        let storedMatches = try await device.registrar.perform { try await $0.uploadedSessions() }
+        XCTAssertEqual(Set(storedMatches.compactMap { $0.uuid?.lowercased() }), Set(payloads.map { $0.uuid.uuidString.lowercased() }),
+                       "every one of the 201 is stored, not only accepted")
+        let stored = try await device.registrar.perform { try await $0.uploadedSessions(pageSize: 50) }
+        XCTAssertEqual(Set(stored.compactMap { $0.uuid?.lowercased() }), Set(payloads.map { $0.uuid.uuidString.lowercased() }),
+                       "five pages of at most 50, followed to the end")
+        XCTAssertEqual(stored.count, 201)
+        // A limit above the cap is clamped, so asking for more never loses a page.
+        let big = try await device.registrar.perform { try await $0.uploadedSessions(pageSize: 5000) }
+        XCTAssertEqual(big.count, 201)
+
+        // Fields: 201 outlines in two requests. Each is a pitch walked at its own place, so none merges with another.
+        let longitude = Double.random(in: -170..<170)
+        let fields = (0..<201).map { index -> FieldModel in
+            let latitude = -50 + Double(index) * 0.05
+            let corners = [(0.0, 0.0), (0.0, 0.0009), (0.0006, 0.0009), (0.0006, 0.0)].map { Coordinate2D(latitude: latitude + $0.0, longitude: longitude + $0.1) }
+            let rectangle = OrientedRectangle(center: Coordinate2D(latitude: latitude + 0.0003, longitude: longitude + 0.00045), lengthMeters: 100, widthMeters: 66,
+                                              headingDegrees: 90, corners: corners)
+            return FieldModel(id: UUID(), name: "Pitch \(index)", createdAt: Date(), outline: corners + [corners[0]], rectangle: rectangle,
+                              source: .trained, observationCount: 1)
+        }
+        let fieldResult = try await device.registrar.perform { try await $0.post(fields: fields) }
+        XCTAssertEqual(fieldResult.rejectedFields, [])
+        let storedFields = try await device.registrar.perform { try await $0.uploadedFields(pageSize: 70) }
+        XCTAssertEqual(Set(storedFields.compactMap { $0.uuid?.lowercased() }), Set(fields.map { $0.id.uuidString.lowercased() }))
+    }
+
+    func testFieldsTheServerCannotUseAreRefusedWithAReason() async throws {
+        let device = makeDevice()
+        try await device.registrar.ensureRegistered()
+        let point = Coordinate2D(latitude: 1, longitude: 1)
+        let flat = FieldModel(id: UUID(), name: "A line", createdAt: Date(), outline: [point],
+                              rectangle: OrientedRectangle(center: point, lengthMeters: 1, widthMeters: 1,
+                                                           headingDegrees: 0, corners: [point, point, point, point]),
+                              source: .trained, observationCount: 1)
+        let result = try await device.registrar.perform { try await $0.post(fields: [flat]) }
+        XCTAssertEqual(result.rejectedFields.map(\.id), [flat.id.uuidString.lowercased()])
+        XCTAssertEqual(result.rejectedFields.map(\.reason), ["outline_not_fittable"])
+    }
+
+    func testAFieldOnlyOneDeviceHasWalkedIsNotListedToOthers() async throws {
+        let walker = makeDevice()
+        let other = makeDevice()
+        try await walker.registrar.ensureRegistered()
+        try await other.registrar.ensureRegistered()
+        // Somewhere no earlier run has walked, or this run's field would merge with theirs and have two observers.
+        let latitude = Double.random(in: -50..<50)
+        let longitude = Double.random(in: -170..<170)
+        let corners = [(0.0, 0.0), (0.0, 0.0009), (0.0006, 0.0009), (0.0006, 0.0)].map { Coordinate2D(latitude: latitude + $0.0, longitude: longitude + $0.1) }
+        let field = FieldModel(id: UUID(), name: "Back garden", createdAt: Date(), outline: corners + [corners[0]],
+                               rectangle: OrientedRectangle(center: Coordinate2D(latitude: latitude + 0.0003, longitude: longitude + 0.00045),
+                                                            lengthMeters: 100, widthMeters: 66, headingDegrees: 90, corners: corners),
+                               source: .trained, observationCount: 1)
+        try await walker.registrar.perform { try await $0.post(fields: [field]) }
+        let id = field.id.uuidString.lowercased()
+        func listed(to device: Device) async throws -> Bool {
+            let nearby = try await rawRequest(device, "GET", "/fields/nearby?lat=\(latitude + 0.0003)&lon=\(longitude + 0.00045)&radius_m=2000")
+            return (nearby.json["fields"] as? [[String: Any]] ?? []).contains { $0["uuid"] as? String == id }
+        }
+        let walkerSees = try await listed(to: walker)
+        let otherSees = try await listed(to: other)
+        XCTAssertTrue(walkerSees, "its own contributor sees it")
+        XCTAssertFalse(otherSees, "one observer isn't enough to show a place to anyone else")
+    }
+
+    // MARK: Free events, notes, reports, erasure
+
+    func testEventsAreFreeWithNotesLeftOutAndOnlyCoachesAndTheCaptainMayAnnotate() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Free Events FC")
+        let player = try await member(of: code, captain: captain)
+        let goal = MatchEvent(kind: .goalMine, date: Date().addingTimeInterval(-900), note: "a private note")
+        let payload = samplePayload(teamCode: code, event: goal)
+        try await player.registrar.perform { try await $0.post(matches: [payload]) }
+
+        let info = try await captain.registrar.perform { try await $0.team(code: code) }
+        XCTAssertEqual(info.teamFeatures, false)
+        for viewer in [captain, player] {
+            let events = try await expectFreeEvents(of: code, by: viewer)
+            let seen = try XCTUnwrap(events.first { $0.id == goal.id }, "the goal is on the timeline for everyone on the team")
+            XCTAssertEqual(seen.kindRawValue, "goalMine")
+            XCTAssertNil(seen.note)
+            XCTAssertNil(seen.coachLabel)
+        }
+
+        let playerRoster = try await player.registrar.perform { try await $0.team(code: code) }
+        XCTAssertFalse(playerRoster.canAddNotes, "the control is hidden from a plain member")
+        let captainRoster = try await captain.registrar.perform { try await $0.team(code: code) }
+        XCTAssertTrue(captainRoster.canAddNotes)
+        await expectError("a player adds a note", isStatus(403, "not_allowed")) {
+            try await player.registrar.perform { try await $0.annotateEvent(id: goal.id, matchUUID: payload.uuid, label: "nice") }
+        }
+        // The captain may, and writing a note is the one thing a team without Team still pays for.
+        await expectError("the captain adds a note without Team", { if case APIError.teamSubscriptionRequired = $0 { return true } else { return false } }) {
+            try await captain.registrar.perform { try await $0.annotateEvent(id: goal.id, matchUUID: payload.uuid, label: "nice") }
+        }
+    }
+
+    func testTheTwentyFirstReportInADayIsRefusedWithARetryAfter() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Reports FC")
+        let safety = SafetyCalls(registrar: captain.registrar)
+        for index in 0..<20 {
+            try await safety.report(.teamName("Reports FC"), teamCode: code, reason: .spam, note: "report \(index)")
+        }
+        await expectError("the 21st report", isStatus(429, "report_limit_reached")) {
+            try await safety.report(.teamName("Reports FC"), teamCode: code, reason: .spam, note: "one too many")
+        }
+        let raw = try await rawRequest(captain, "POST", "/devices/\(captain.deviceID.uuidString)/reports",
+                                       json: ["target_type": "team_name", "team_code": code, "reason": "spam"])
+        XCTAssertEqual(raw.status, 429)
+        XCTAssertNotNil(Double(raw.headers.first { ($0.key as? String)?.lowercased() == "retry-after" }?.value as? String ?? ""), "the wait is in seconds")
+    }
+
+    func testErasureSaysHowManyEventsLeftTheTeamTimeline() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Erasure FC")
+        let player = try await member(of: code, captain: captain)
+        let goal = MatchEvent(kind: .goalMine, date: Date().addingTimeInterval(-900), note: "gone soon")
+        let assist = MatchEvent(kind: .assist, date: Date().addingTimeInterval(-800))
+        let payload = samplePayload(teamCode: code, event: goal)
+        var extended = payload
+        extended.events.append(assist)
+        let withAssist = extended
+        try await player.registrar.perform { try await $0.post(matches: [withAssist]) }
+        let before = try await captain.registrar.perform { try await $0.teamEvents(code: code) }
+        let onTimeline = before.filter { [goal.id, assist.id].contains($0.id) }
+        XCTAssertEqual(onTimeline.count, 2)
+
+        let deletion = try await player.registrar.perform { try await $0.requestDeletion() }
+        XCTAssertFalse(deletion.deletionID.isEmpty)
+        XCTAssertGreaterThanOrEqual(deletion.deletedTeamEvents, 2, "everything the player recorded on the team's timeline, counted")
+        let after = try await captain.registrar.perform { try await $0.teamEvents(code: code) }
+        XCTAssertFalse(after.contains { [goal.id, assist.id].contains($0.id) })
+
+        // Somebody who never shared with a team has nothing to report.
+        let alone = makeDevice()
+        try await alone.registrar.perform { try await $0.post(matches: [self.samplePayload(teamCode: nil)]) }
+        let nothing = try await alone.registrar.perform { try await $0.requestDeletion() }
+        XCTAssertEqual(nothing.deletedTeamEvents, 0)
+    }
+
+    func testUnblockingLiftsTheBlockEverywhere() async throws {
+        let captain = makeDevice()
+        let code = try await newTeam(by: captain, name: "Blocks FC")
+        let other = try await member(of: code, captain: captain)
+        let roster = try await captain.registrar.perform { try await $0.team(code: code) }
+        let otherID = try XCTUnwrap(roster.members.first { $0.memberID != roster.myMemberID }?.memberID)
+        let safety = SafetyCalls(registrar: captain.registrar)
+        try await safety.block(memberID: otherID)
+        let blocked = try await safety.blocks()
+        XCTAssertEqual(blocked.map(\.memberID), [otherID])
+        try await safety.unblock(memberID: otherID)
+        let unblocked = try await safety.blocks()
+        XCTAssertTrue(unblocked.isEmpty, "one unblock, no block left on any team")
+        _ = other
+    }
+
+    // MARK: Registration
+
+    func testRegistrationAgainstTheRealServerWithAnAttestationThatRepeatsAKey() async throws {
+        let duplicate = "key-\(UUID().uuidString)"
+        let first = makeAttestedDevice(keys: [duplicate])
+        try await first.registrar.ensureRegistered()
+        XCTAssertEqual(first.store.attestKeyID, duplicate)
+
+        // The second install is handed a key the server already holds, so it makes a new one and attests again.
+        let fresh = "key-\(UUID().uuidString)"
+        let second = makeAttestedDevice(keys: [duplicate, fresh])
+        let secret = try await second.registrar.ensureRegistered()
+        XCTAssertFalse(secret.isEmpty)
+        XCTAssertEqual(second.store.attestKeyID, fresh)
+        XCTAssertNil(second.store.backoff)
+        try await second.registrar.perform { try await $0.post(matches: [self.samplePayload(teamCode: nil)]) }
+    }
+
+    func testALostSecretOnARegisteredDeviceBecomesANewDevice() async throws {
+        let device = makeAttestedDevice(keys: [])
+        try await device.registrar.ensureRegistered()
+        let before = device.deviceID
+        // The Keychain lost the secret: the server still holds one, and an attestation can't take it back.
+        BootstrapBudget.spend(4)
+        device.store.secret = nil
+        let secret = try await device.registrar.ensureRegistered()
+        XCTAssertFalse(secret.isEmpty)
+        XCTAssertNotEqual(device.deviceID, before)
+        try await device.registrar.perform { try await $0.post(matches: [self.samplePayload(teamCode: nil)]) }
+    }
+
+    fileprivate func makeAttestedDevice(keys: [String]) -> Device {
+        BootstrapBudget.spend(4)
+        let store = MemoryCredentialStore()
+        store.deviceID = UUID()
+        let attestation = ScriptedAttestation(keys: keys)
+        return Device(store: store, registrar: DeviceRegistrar(baseURL: { self.baseURL }, attestation: attestation, store: store))
+    }
+}
+
+/// The server lets one address make 20 bootstrap calls (challenges and registrations) a minute, and a run of this
+/// suite registers more devices than that, so a device is only made when the last minute has room.
+private enum BootstrapBudget {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var spent: [Date] = []
+    private static let perMinute = ProcessInfo.processInfo.environment["MT_BACKEND_BOOTSTRAP_PER_MINUTE"].flatMap(Int.init) ?? 16
+
+    static func spend(_ calls: Int) {
+        while true {
+            let wait: TimeInterval? = lock.withLock {
+                spent.removeAll { $0.timeIntervalSinceNow < -60 }
+                guard spent.count + calls > perMinute, let oldest = spent.first else {
+                    spent += Array(repeating: Date(), count: calls)
+                    return nil
+                }
+                return max(oldest.timeIntervalSinceNow + 61, 0.5)
+            }
+            guard let wait else { return }
+            Thread.sleep(forTimeInterval: wait)
+        }
+    }
+}
+
+/// App Attest that hands out the keys it is given first, then new ones. The server here takes any attestation.
+private final class ScriptedAttestation: DeviceAttestation, @unchecked Sendable {
+    let isSupported = true
+    private let lock = NSLock()
+    private var keys: [String]
+
+    init(keys: [String]) { self.keys = keys }
+
+    func generateKey() async throws -> String {
+        lock.withLock { keys.isEmpty ? "key-\(UUID().uuidString)" : keys.removeFirst() }
+    }
+
+    func attestKey(_ keyID: String, clientDataHash: Data) async throws -> Data { Data("attestation-for-\(keyID)".utf8) }
 }
 
 /// The report and block calls, run as the registered device the way the app runs them.

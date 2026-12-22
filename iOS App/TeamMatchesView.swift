@@ -5,7 +5,7 @@ import SwiftUI
 import MatchTrackerKit
 
 /// The team's matches, for everyone on it: who's on right now, who has played how much, and what happened.
-/// A plain list on iPhone; on iPad the live pitch sits beside the players.
+/// A plain list, on iPhone and iPad alike.
 struct TeamMatchesView: View {
     let teamCode: String
 
@@ -57,13 +57,9 @@ struct TeamMatchesView: View {
 private struct TeamLivePane: View {
     let model: TeamMatchesModel
 
-    @EnvironmentObject private var settings: SettingsStore
-    @State private var width: CGFloat = 0
-
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     @ViewBuilder private var content: some View {
@@ -84,56 +80,11 @@ private struct TeamLivePane: View {
                 ContentUnavailableView("Nobody's playing right now", systemImage: "figure.soccer",
                                        description: Text("Players appear here when they start a match on Apple Watch."))
             }
-        } else if width > 720 {
-            HStack(alignment: .top, spacing: 0) {
-                pitch
-                    .padding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                List { Group { playerSections }.listRowBackground(Theme.surface) }
-                    .frame(width: 320)
-            }
         } else {
-            List {
-                Group {
-                    if model.players.contains(where: \.hasPlace) {
-                        Section {
-                            pitch
-                                .frame(height: 400)
-                                .frame(maxWidth: .infinity)
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Color.clear)
-                        }
-                    }
-                    playerSections
-                }
-                .listRowBackground(Theme.surface)
-            }
-            .contentMargins(.top, 8, for: .scrollContent)
+            List { Group { playerSections }.listRowBackground(Theme.surface) }
+                .contentMargins(.top, 8, for: .scrollContent)
+                .readableFormWidth()
         }
-    }
-
-    private var pitch: some View {
-        GeometryReader { geometry in
-            let rect = PortraitPitch.fittedRect(in: geometry.size)
-            ZStack {
-                PortraitPitch()
-                ForEach(model.players.filter(\.hasPlace), id: \.playerName) { player in
-                    TeamMarker(player: player, isMe: settings.isMe(player.playerName))
-                        .teamSafety(teamCode: model.teamCode, name: player.playerName, memberID: model.memberID(for: player), allowsSwipe: false)
-                        .position(PortraitPitch.point(x: player.x ?? 0, y: player.y ?? 0, in: rect))
-                }
-            }
-            .animation(.smooth, value: model.players.map { "\($0.x ?? 0),\($0.y ?? 0)" })
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenPitch)
-    }
-
-    private var spokenPitch: String {
-        let placed = model.players.filter(\.hasPlace)
-        return String(localized: "Live positions. ") + placed.map { player in
-            String(localized: "\(player.playerName), \(FormationShape.role(x: player.x ?? 0, y: player.y ?? 0).lowercased())")
-        }.joined(separator: ". ")
     }
 
     @ViewBuilder private var playerSections: some View {
@@ -153,30 +104,6 @@ private struct TeamLivePane: View {
                 }
             }
         }
-    }
-}
-
-private extension LivePlayerStatus {
-    var hasPlace: Bool { x != nil && y != nil && onPitch }
-}
-
-private struct TeamMarker: View {
-    let player: LivePlayerStatus
-    let isMe: Bool
-
-    var body: some View {
-        VStack(spacing: 2) {
-            Text(RosterAvatar.initials(from: player.playerName))
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(player.stale ? Color.white : Theme.cloth)
-                .frame(width: 36, height: 36)
-                .background(player.stale ? Color.gray : isMe ? Color(cgColor: Knit.yarns[2]) : Theme.ivory, in: Circle())
-            Text(isMe ? String(localized: "You") : RosterAvatar.shortName(player.playerName))
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.white)
-                .fixedSize()
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -380,7 +307,7 @@ private struct TeamEventsPane: View {
         case .loaded:
             List {
                 Group {
-                    if isNotesLocked {
+                    if isNotesLocked && model.canAddNotes {
                         Section {
                             Button { showingPaywall = true } label: {
                                 Label("Add notes to these moments with Team", systemImage: "lock.fill")
@@ -392,7 +319,7 @@ private struct TeamEventsPane: View {
                         Section(day.day.formatted(.dateTime.weekday(.wide).month().day())) {
                             ForEach(day.events) { event in
                                 Group {
-                                    if !isNotesLocked {
+                                    if !isNotesLocked && model.canAddNotes {
                                         noteButton(event)
                                     } else {
                                         row(event)
@@ -498,6 +425,8 @@ final class TeamMatchesModel {
     private(set) var historyPhase: Phase = .loading
     /// The server still answers 402 for events of a team without Team: show a quiet line, not a lock.
     private(set) var eventsAreUnavailable = false
+    /// Whether this player may add a note to a teammate's event: only the captain and coaches may.
+    private(set) var canAddNotes = false
     /// What the screens show: everyone below, less anyone this device has blocked.
     var players: [LivePlayerStatus] { everyonePlaying.filter { !isBlocked(name: $0.playerName, memberID: memberID(for: $0)) } }
     /// Newest first.
@@ -532,6 +461,7 @@ final class TeamMatchesModel {
     func loadHistory() async {
         do {
             async let stats = TeamService.stats(code: teamCode, since: TeamModel.seasonStart)
+            async let canAddNotes = TeamService.canAddNotes(code: teamCode)
             let newEvents: [TeamEvent]
             do {
                 newEvents = try await TeamService.events(code: teamCode, sinceHours: Self.historyHours)
@@ -541,6 +471,7 @@ final class TeamMatchesModel {
                 eventsAreUnavailable = true
             }
             let newStats = try await stats
+            self.canAddNotes = await canAddNotes
             events = Dictionary(newEvents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
             everyoneInSquad = Set(newStats.players.map(\.name) + newEvents.map(\.playerName)).sorted()
             for player in newStats.players { directory.note(name: player.name, memberID: player.memberID) }
@@ -579,9 +510,8 @@ final class TeamMatchesModel {
         // Only the team this match is shared with: the other one isn't watching it.
         guard liveMatches.isLive, let update = liveMatches.latest, SettingsStore.shared.teamCode == teamCode else { return }
         let name = SettingsStore.shared.playerName.isEmpty ? String(localized: "You") : SettingsStore.shared.playerName
-        let known = everyonePlaying.first { $0.playerName == name }
         everyonePlaying.removeAll { $0.playerName == name }
-        everyonePlaying.append(LivePlayerStatus(playerName: name, updatedAt: update.timestamp, x: known?.x, y: known?.y,
+        everyonePlaying.append(LivePlayerStatus(playerName: name, updatedAt: update.timestamp,
                                                 distanceMeters: update.distanceMeters,
                                                 onPitch: update.onPitch, stale: false))
         everyonePlaying.sort { $0.playerName < $1.playerName }

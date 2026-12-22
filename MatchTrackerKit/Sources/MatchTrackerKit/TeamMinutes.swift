@@ -182,7 +182,7 @@ public struct TeamInvite: Hashable, Identifiable, Sendable {
         func text(_ key: String) -> String? {
             items.first(where: { $0.name == key })?.value.flatMap(Self.plainLine)
         }
-        self.init(code: host.uppercased(), name: text("team"), captain: text("captain"), kit: text("kit").flatMap(KitColors.init)?.id)
+        self.init(code: host, name: text("team"), captain: text("captain"), kit: text("kit").flatMap(KitColors.init)?.id)
     }
 
     /// Accepts a bare code, a link, or a pasted invite message.
@@ -194,10 +194,10 @@ public struct TeamInvite: Hashable, Identifiable, Sendable {
         } else if let range = trimmed.range(of: #"(?<=code:)\s*[A-Za-z0-9][A-Za-z0-9-]{2,23}"#, options: [.regularExpression, .caseInsensitive]) {
             let sentName = trimmed.range(of: #"(?<=^Join ).+?(?= on MatchTracker)"#, options: .regularExpression)
                 .flatMap { Self.plainLine(String(trimmed[$0])) }
-            self.init(code: trimmed[range].trimmingCharacters(in: .whitespaces).uppercased(),
+            self.init(code: trimmed[range].trimmingCharacters(in: .whitespaces),
                       name: sentName == "my team" ? nil : sentName)
         } else if Self.isCode(trimmed) {
-            self.init(code: trimmed.uppercased(), name: nil)
+            self.init(code: trimmed, name: nil)
         } else {
             return nil
         }

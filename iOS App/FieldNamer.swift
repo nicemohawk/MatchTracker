@@ -16,6 +16,8 @@ import CoreLocation
 @MainActor
 enum FieldNamer {
     static func suggestedName(for coordinate: CLLocationCoordinate2D) async -> String? {
+        // Asking Apple Maps about a place says where the player is: nothing is asked until they are known to be 13 or over.
+        guard DeviceRegistration.isSendingPermitted else { return nil }
         if let poi = await nearestFacilityName(coordinate) { return poi }
 
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
