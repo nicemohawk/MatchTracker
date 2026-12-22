@@ -64,7 +64,8 @@ final class ConnectivityManager: NSObject, ObservableObject {
                 "playerName": settings.playerName,
                 // "automatic", "imperial" or "metric".
                 "units": settings.units.rawValue,
-                "isBlockedByAge": settings.isUnderThirteen,
+                // "unanswered", "over" or "under": the watch records only on "over".
+                "ageStatus": AgeStatus(isThirteenOrOver: settings.isThirteenOrOver).rawValue,
                 "kit": KitColors.current.id,
                 "formatsWithoutScore": MatchTrackerKit.MatchFormat.allCases.filter { settings.playHabits[$0].keepsScore == false }.map(\.rawValue)
             ]

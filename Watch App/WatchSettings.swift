@@ -173,6 +173,9 @@ enum WatchSettings {
         read(\.formatHistory).predicted(on: Date())
     }
 
+    /// Whether a match has ever been started on this watch (a format is remembered from the first).
+    static var hasRecordedBefore: Bool { read(\.formatHistory) != FormatHistory() }
+
     static func recordFormat(_ format: MatchFormat, on date: Date) {
         var history = read(\.formatHistory)
         history.record(format, on: date)

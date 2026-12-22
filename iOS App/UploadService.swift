@@ -66,6 +66,7 @@ final class UploadService: ObservableObject {
 
     /// Gets this device its secret at launch, so the first team call doesn't wait for it. Best-effort.
     func registerDevice() async {
+        guard DeviceRegistration.isSendingPermitted else { return }
         #if DEBUG
         if TeamService.usesNoNetwork { return }
         #endif
@@ -75,6 +76,8 @@ final class UploadService: ObservableObject {
             // Nothing to try on this device; everything but teams works without.
         } catch DeviceRegistrationError.revoked {
             // Nothing more to try, ever: teams and uploads stay off and the rest keeps working.
+        } catch DeviceRegistrationError.notPermitted {
+            // The player hasn't said they're 13 or over: nothing is sent.
         } catch {
             MatchLog.error("Device registration failed: \(error.localizedDescription)", category: "register")
         }
@@ -86,6 +89,7 @@ final class UploadService: ObservableObject {
     /// the cached Keychain value on any failure. Best-effort — never throws to the caller. The key
     /// is only used while a device has no secret yet: delete this once the server drops it.
     func bootstrapAPIKey() async {
+        guard DeviceRegistration.isSendingPermitted else { return }
         do {
             // Explicit identifier instead of CKContainer.default(): .default() raises an
             // uncatchable CKException (containerIdentifier nil) when entitlements are absent
@@ -168,6 +172,7 @@ final class UploadService: ObservableObject {
 
     /// Upload matches not yet sent. Called after new records arrive.
     func autoUpload(_ summaries: [MatchSummary]) {
+        guard DeviceRegistration.isSendingPermitted else { return }
         // Only a team can see matches, so without one they stay on the phone.
         let pending = summaries.filter { !uploadedIDs.contains($0.id) && teamCode(for: $0) != nil }
         guard !pending.isEmpty else { return }
@@ -312,7 +317,7 @@ final class UploadService: ObservableObject {
     // MARK: - Fields
 
     func uploadFields() async {
-        guard settings.contributeDetectedFields else { return }
+        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields else { return }
         guard let client else { status = String(localized: "Teams aren't available on this device"); return }
         let toUpload = fields.fields
         guard !toUpload.isEmpty else { return }
@@ -334,7 +339,7 @@ final class UploadService: ObservableObject {
     /// field list, and only when the user has opted in. Best-effort — failures survive in the
     /// queue and retry later.
     func contributeSeeds(_ seeds: [FieldModel]) async {
-        guard settings.contributeDetectedFields else { return }
+        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields else { return }
         guard !seeds.isEmpty else { return }
         makeQueueIfNeeded()
         guard let queue else { return }

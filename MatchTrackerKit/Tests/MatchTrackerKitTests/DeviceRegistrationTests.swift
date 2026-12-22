@@ -106,13 +106,14 @@ final class DeviceRegistrationTests: XCTestCase {
     private let originalDeviceID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
 
     private func makeRegistrar(attestation: StubAttestation = StubAttestation(), store: MemoryCredentialStore = MemoryCredentialStore(),
-                               allowsUnattested: Bool = false, sharedKey: String? = nil,
+                               allowsUnattested: Bool = false, isPermitted: Bool = true, sharedKey: String? = nil,
                                deviceIDChanged: @escaping @Sendable () -> Void = {}) -> DeviceRegistrar {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RoutedURLProtocol.self]
         let now = clock
         return DeviceRegistrar(baseURL: { URL(string: "https://example.test")! }, attestation: attestation, store: store,
-                               allowsUnattested: allowsUnattested, sharedKey: { sharedKey }, deviceIDChanged: deviceIDChanged,
+                               allowsUnattested: allowsUnattested, isPermitted: { isPermitted },
+                               sharedKey: { sharedKey }, deviceIDChanged: deviceIDChanged,
                                session: URLSession(configuration: config), now: { now }, jitter: { 1 })
     }
 
@@ -420,6 +421,27 @@ final class DeviceRegistrationTests: XCTestCase {
             XCTFail("should be unavailable")
         } catch {
             XCTAssertEqual(error as? DeviceRegistrationError, .unsupported)
+        }
+        XCTAssertTrue(RoutedURLProtocol.requests.isEmpty)
+    }
+
+    func testWhenNothingMayBeSentNoRequestIsMadeEvenWithASecretAndASharedKey() async throws {
+        healthyServer()
+        let store = MemoryCredentialStore()
+        store.secret = "already-registered"
+        let registrar = makeRegistrar(store: store, isPermitted: false, sharedKey: "shared")
+        XCTAssertFalse(registrar.canRegister)
+        do {
+            try await registrar.perform { try await $0.requestDeletion() }
+            XCTFail("should not be permitted")
+        } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .notPermitted)
+        }
+        do {
+            try await registrar.ensureRegistered()
+            XCTFail("should not be permitted")
+        } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .notPermitted)
         }
         XCTAssertTrue(RoutedURLProtocol.requests.isEmpty)
     }

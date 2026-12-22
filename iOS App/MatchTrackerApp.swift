@@ -144,6 +144,7 @@ final class AppEnvironment: ObservableObject {
     }
 
     func bootstrap() async {
+        // All of these send nothing until the player has said they're 13 or over.
         await uploads.bootstrapAPIKey()
         await uploads.registerDevice()
 #if DEBUG
@@ -173,6 +174,14 @@ final class AppEnvironment: ObservableObject {
         // A captain's newest requests, and whether this player's own has been answered.
         await TeamService.refreshWaitingTeams()
         await joinApprovals.refresh(learningCaptaincy: true)
+    }
+
+    /// The player has just said they're 13 or over, so what waited for it can start: the device
+    /// registers and anything queued is sent.
+    func ageAnsweredThirteenOrOver() async {
+        await uploads.bootstrapAPIKey()
+        await uploads.registerDevice()
+        await reconcile()
     }
 
     /// Re-push settings-derived context to the watch (team/player changes).

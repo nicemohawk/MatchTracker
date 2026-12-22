@@ -16,11 +16,17 @@ enum DeviceRegistration {
         store: credentials,
         // Simulator builds can't attest. Only DEBUG may go without, against a server set up to allow it.
         allowsUnattested: allowsUnattested,
+        // The one gate for everything the phone sends: nothing leaves until the player has said
+        // they're 13 or over, so under 13 and not yet asked both send nothing at all.
+        isPermitted: { isSendingPermitted },
         // Dual-accept window only (see `BackendCredentials`): the CloudKit key `UploadService` fetches.
         sharedKey: { KeychainHelper.string(forKey: UploadService.sharedKeyKeychainKey) },
         // A new device id has told the server nothing yet: every team has to be joined again.
         deviceIDChanged: forgetConfirmedTeams
     )
+
+    /// Whether anything at all may be sent to the backend from this phone.
+    static var isSendingPermitted: Bool { SettingsStore.shared.isThirteenOrOver == true }
 
     private static let forgetConfirmedTeams: @Sendable () -> Void = { SettingsStore.shared.confirmedTeams = [] }
 

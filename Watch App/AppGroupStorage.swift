@@ -54,7 +54,7 @@ enum AppGroupStorage {
     enum DefaultsKey {
         static let teamCode = "teamCode"
         static let playerName = "playerName"
-        static let isBlockedByAge = "isBlockedByAge"
+        static let ageStatus = "ageStatus"
     }
 
     static var teamCode: String? {
@@ -67,10 +67,15 @@ enum AppGroupStorage {
         set { defaults.set(newValue, forKey: DefaultsKey.playerName) }
     }
 
-    /// Whether the phone said the player is under 13. Recording is off until it says otherwise.
-    static var isBlockedByAge: Bool {
-        get { defaults.bool(forKey: DefaultsKey.isBlockedByAge) }
-        set { defaults.set(newValue, forKey: DefaultsKey.isBlockedByAge) }
+    /// What the phone last said about the player's age; nil if it never has.
+    static var ageStatus: AgeStatus? {
+        get { defaults.string(forKey: DefaultsKey.ageStatus).flatMap(AgeStatus.init(rawValue:)) }
+        set { defaults.set(newValue?.rawValue, forKey: DefaultsKey.ageStatus) }
+    }
+
+    /// Whether this watch may record, from what the phone said and whether it has recorded before.
+    static var recordingPermission: AgeStatus.WatchRecording {
+        AgeStatus.watchRecording(received: ageStatus, hasRecordedBefore: WatchSettings.hasRecordedBefore)
     }
 
     /// A single shared field store bound to the app-group container. Loaded once on first use.

@@ -299,7 +299,7 @@ final class WorkoutManager: NSObject {
     /// countdown for 37 minutes, none of it recorded.)
     @MainActor
     func beginCountdown(field: FieldModel?, format: MatchFormat, seconds: TimeInterval = 3) {
-        guard phase == .idle, !AppGroupStorage.isBlockedByAge else { return }
+        guard phase == .idle, AppGroupStorage.recordingPermission == .allowed else { return }
         // Anything a previous match left behind goes out before this one writes over it.
         salvageInterruptedMatch()
         matchFormat = format

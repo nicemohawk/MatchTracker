@@ -22,12 +22,18 @@ struct StartView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 8) {
-                    if connectivity.isBlockedByAge {
-                        Text("Match Tracks is for people 13 and over, so it can’t record here.")
+                    switch connectivity.recordingPermission {
+                    case .notAvailable:
+                        Text("Match Tracks isn’t available yet. Open it on your iPhone.")
                             .font(.footnote)
                             .multilineTextAlignment(.center)
                             .padding(.vertical, 12)
-                    } else {
+                    case .needsPhoneSetup:
+                        Text("Open Match Tracks on your iPhone to finish setting up.")
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                            .padding(.vertical, 12)
+                    case .allowed:
                         if let failure = workoutManager.startFailure {
                             startFailureCard(failure)
                         }
@@ -37,13 +43,16 @@ struct StartView: View {
                         }
                     }
 
-                    NavigationLink {
-                        FieldTrainingView()
-                    } label: {
-                        Label("Train Field", systemImage: "map").font(.headline)
+                    // Training a field walks the touchline with GPS and a workout: only when recording is allowed.
+                    if connectivity.recordingPermission == .allowed {
+                        NavigationLink {
+                            FieldTrainingView()
+                        } label: {
+                            Label("Train Field", systemImage: "map").font(.headline)
+                        }
+                        .buttonStyle(WatchTileButtonStyle(tint: WatchTheme.pace, minHeight: 52))
+                        .padding(.top, 12)
                     }
-                    .buttonStyle(WatchTileButtonStyle(tint: WatchTheme.pace, minHeight: 52))
-                    .padding(.top, 12)
 
                     NavigationLink {
                         WatchSettingsView()

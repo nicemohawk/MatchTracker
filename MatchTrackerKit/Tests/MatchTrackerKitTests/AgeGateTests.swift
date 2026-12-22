@@ -29,4 +29,21 @@ final class AgeGateTests: XCTestCase {
         XCTAssertEqual(years.last, 1926)
         XCTAssertEqual(years.count, 101)
     }
+
+    func testTheWatchRecordsOnlyOnceThePhoneHasSaidOver() {
+        XCTAssertEqual(AgeStatus.watchRecording(received: .thirteenOrOver, hasRecordedBefore: false), .allowed)
+        XCTAssertEqual(AgeStatus.watchRecording(received: .underThirteen, hasRecordedBefore: true), .notAvailable)
+        XCTAssertEqual(AgeStatus.watchRecording(received: .unanswered, hasRecordedBefore: true), .needsPhoneSetup)
+    }
+
+    func testAWatchThatNeverHeardAboutAgeKeepsWorkingOnlyIfItHasRecordedBefore() {
+        XCTAssertEqual(AgeStatus.watchRecording(received: nil, hasRecordedBefore: true), .allowed)
+        XCTAssertEqual(AgeStatus.watchRecording(received: nil, hasRecordedBefore: false), .needsPhoneSetup)
+    }
+
+    func testAnswersMapToTheStatusSentToTheWatch() {
+        XCTAssertEqual(AgeStatus(isThirteenOrOver: nil), .unanswered)
+        XCTAssertEqual(AgeStatus(isThirteenOrOver: true).rawValue, "over")
+        XCTAssertEqual(AgeStatus(isThirteenOrOver: false).rawValue, "under")
+    }
 }

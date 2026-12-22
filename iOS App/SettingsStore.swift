@@ -223,7 +223,10 @@ final class SettingsStore: ObservableObject {
             AnalyticsCenter.shared = TelemetryDeckAnalytics.configuredAnalytics()
         }
         // Tells the watch, which stops recording for anyone under 13.
-        Task { @MainActor in AppEnvironment.current?.settingsChanged() }
+        Task { @MainActor in
+            AppEnvironment.current?.settingsChanged()
+            if self.isThirteenOrOver == true { await AppEnvironment.current?.ageAnsweredThirteenOrOver() }
+        }
     }
 
     // MARK: - Guardian consent (minors privacy)
