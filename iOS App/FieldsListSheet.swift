@@ -26,7 +26,7 @@ struct FieldsList: View {
                 Section("Found in this view") {
                     ForEach(detected) { candidate in
                         Button { onReview(candidate) } label: {
-                            FieldRow(title: "Possible field", rectangle: candidate.rectangle, isGuess: true)
+                            FieldRow(title: String(localized: "Possible field"), rectangle: candidate.rectangle, isGuess: true)
                         }
                         .foregroundStyle(.primary)
                         .swipeActions {
@@ -39,7 +39,7 @@ struct FieldsList: View {
                 Section {
                     ForEach(sortedFields, id: \.field.id) { entry in
                         Button { onSelect(entry.field) } label: {
-                            FieldRow(title: entry.field.name.isEmpty ? "Unnamed field" : entry.field.name,
+                            FieldRow(title: entry.field.name.isEmpty ? String(localized: "Unnamed field") : entry.field.name,
                                      rectangle: entry.field.rectangle,
                                      matchCount: entry.matchCount,
                                      isGuess: entry.field.needsOutlineCheck,
@@ -129,12 +129,12 @@ private struct FieldRow: View {
     private var spoken: String {
         [title, MatchFormat.spokenFieldSize(rectangle),
          matchCount > 0 ? Self.matches(matchCount) : nil,
-         needsCheck ? "Check outline" : nil]
+         needsCheck ? String(localized: "Check outline") : nil]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
     private static func matches(_ count: Int) -> String {
-        count == 1 ? "1 match" : "\(count) matches"
+        String(localized: "\(count) matches")
     }
 }
 

@@ -206,12 +206,12 @@ public enum PitchSentence {
     ///   about left or right, because either could be back to front.
     public static func describe(_ heat: PitchHeat, directionIsKnown: Bool = true,
                                 goals: Int = 0, assists: Int = 0) -> String {
-        guard !heat.isEmpty else { return "No positions recorded." }
+        guard !heat.isEmpty else { return String(localized: "No positions recorded.", bundle: .module) }
         let zones = heat.zoneShares
         var sentence = directionIsKnown ? directed(zones) : undirected(zones)
         let moments = [goals > 0 ? count(goals, "goal") : nil,
                        assists > 0 ? count(assists, "assist") : nil].compactMap { $0 }
-        if !moments.isEmpty { sentence += "; \(moments.joined(separator: " and ")) marked" }
+        if !moments.isEmpty { sentence += String(localized: "; \(moments.joined(separator: String(localized: " and ", bundle: .module))) marked", bundle: .module) }
         return sentence + "."
     }
 
@@ -225,16 +225,18 @@ public enum PitchSentence {
         let thirds = thirds(zones)
         let isAttacking = thirds[2] >= thirds[0]
         let share = fraction(isAttacking ? thirds[2] : thirds[0])
-        return "\(whereabouts(zones)); \(share) of the time in the \(isAttacking ? "attacking" : "defensive") third"
+        return isAttacking
+            ? String(localized: "\(whereabouts(zones)); \(share) of the time in the attacking third", bundle: .module)
+            : String(localized: "\(whereabouts(zones)); \(share) of the time in the defensive third", bundle: .module)
     }
 
     private static func undirected(_ zones: [[Double]]) -> String {
-        if zones[1][1] >= 0.35 { return "Mostly central midfield" }
+        if zones[1][1] >= 0.35 { return String(localized: "Mostly central midfield", bundle: .module) }
         let thirds = thirds(zones), lanes = lanes(zones)
-        if thirds[1] >= 0.5 { return "Mostly midfield" }
-        if max(thirds[0], thirds[2]) >= 0.5 { return "Mostly toward one end" }
-        if max(lanes[0], lanes[2]) >= 0.5 { return "Mostly along one side" }
-        return "All over the pitch"
+        if thirds[1] >= 0.5 { return String(localized: "Mostly midfield", bundle: .module) }
+        if max(thirds[0], thirds[2]) >= 0.5 { return String(localized: "Mostly toward one end", bundle: .module) }
+        if max(lanes[0], lanes[2]) >= 0.5 { return String(localized: "Mostly along one side", bundle: .module) }
+        return String(localized: "All over the pitch", bundle: .module)
     }
 
     private static func whereabouts(_ zones: [[Double]]) -> String {
@@ -242,30 +244,34 @@ public enum PitchSentence {
         for third in 0..<3 {
             for lane in 0..<3 where zones[third][lane] > best.share { best = (third, lane, zones[third][lane]) }
         }
-        let names = [["left back", "central defense", "right back"],
-                     ["left midfield", "central midfield", "right midfield"],
-                     ["the left wing", "up front through the middle", "the right wing"]]
+        let names = [[String(localized: "left back", bundle: .module), String(localized: "central defense", bundle: .module), String(localized: "right back", bundle: .module)],
+                     [String(localized: "left midfield", bundle: .module), String(localized: "central midfield", bundle: .module), String(localized: "right midfield", bundle: .module)],
+                     [String(localized: "the left wing", bundle: .module), String(localized: "up front through the middle", bundle: .module), String(localized: "the right wing", bundle: .module)]]
         let name = names[best.third][best.lane]
-        if best.share >= 0.35 { return "Mostly \(name)" }
-        if thirds(zones)[best.third] >= 0.5 { return "Mostly \(["defense", "midfield", "up front"][best.third])" }
-        if best.lane != 1, lanes(zones)[best.lane] >= 0.5 {
-            return "Up and down the \(best.lane == 0 ? "left" : "right")"
+        if best.share >= 0.35 { return String(localized: "Mostly \(name)", bundle: .module) }
+        if thirds(zones)[best.third] >= 0.5 {
+            return [String(localized: "Mostly defense", bundle: .module), String(localized: "Mostly midfield", bundle: .module),
+                    String(localized: "Mostly up front", bundle: .module)][best.third]
         }
-        return "All over the pitch, most often \(name)"
+        if best.lane != 1, lanes(zones)[best.lane] >= 0.5 {
+            return best.lane == 0 ? String(localized: "Up and down the left", bundle: .module)
+                : String(localized: "Up and down the right", bundle: .module)
+        }
+        return String(localized: "All over the pitch, most often \(name)", bundle: .module)
     }
 
     /// Words a person would use. Deliberately coarse: GPS doesn't know better than this.
     static func fraction(_ share: Double) -> String {
         switch share {
-        case ..<0.03: return "hardly any"
-        case ..<0.15: return "about a tenth"
-        case ..<0.225: return "a fifth"
-        case ..<0.29: return "a quarter"
-        case ..<0.415: return "a third"
-        case ..<0.585: return "half"
-        case ..<0.71: return "two thirds"
-        case ..<0.85: return "three quarters"
-        default: return "nearly all"
+        case ..<0.03: return String(localized: "hardly any", bundle: .module)
+        case ..<0.15: return String(localized: "about a tenth", bundle: .module)
+        case ..<0.225: return String(localized: "a fifth", bundle: .module)
+        case ..<0.29: return String(localized: "a quarter", bundle: .module)
+        case ..<0.415: return String(localized: "a third", bundle: .module)
+        case ..<0.585: return String(localized: "half", bundle: .module)
+        case ..<0.71: return String(localized: "two thirds", bundle: .module)
+        case ..<0.85: return String(localized: "three quarters", bundle: .module)
+        default: return String(localized: "nearly all", bundle: .module)
         }
     }
 

@@ -17,7 +17,7 @@ struct WatchSettingsView: View {
         Form {
             Section {
                 Toggle(isOn: $refereeMode) {
-                    settingLabel("Referee mode", systemImage: "flag.checkered", tint: WatchTheme.signal)
+                    settingLabel(String(localized: "Referee mode"), systemImage: "flag.checkered", tint: WatchTheme.signal)
                 }
                 .onChange(of: refereeMode) { _, newValue in
                     WatchSettings.refereeMode = newValue
@@ -32,7 +32,7 @@ struct WatchSettingsView: View {
                         Text(action.title).tag(action)
                     }
                 } label: {
-                    settingLabel("Double tap logs", systemImage: "hand.tap.fill", tint: WatchTheme.pace)
+                    settingLabel(String(localized: "Double tap logs"), systemImage: "hand.tap.fill", tint: WatchTheme.pace)
                 }
                 .onChange(of: doubleTapAction) { _, newValue in
                     WatchSettings.doubleTapAction = newValue

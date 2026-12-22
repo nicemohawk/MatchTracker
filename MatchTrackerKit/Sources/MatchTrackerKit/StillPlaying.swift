@@ -197,11 +197,11 @@ public struct StillPlaying: Sendable {
         let now = evidence.now
         guard now.timeIntervalSince(question.asked) >= Self.impossiblePatience else { return nil }
         if question.reason == .left, let impossibleSince, now.timeIntervalSince(impossibleSince) >= Self.impossiblePatience {
-            return "far from the pitch, or driving, for \(Int(now.timeIntervalSince(impossibleSince) / 60)) min"
+            return String(localized: "far from the pitch, or driving, for \(Int(now.timeIntervalSince(impossibleSince) / 60)) min", bundle: .module)
         }
         if let noPlaySince {
             let quiet = now.timeIntervalSince(max(noPlaySince, lastAnswer ?? noPlaySince))
-            if quiet >= Self.noPlayPatience { return "no sign of play for \(Int(quiet / 60)) min" }
+            if quiet >= Self.noPlayPatience { return String(localized: "no sign of play for \(Int(quiet / 60)) min", bundle: .module) }
         }
         return nil
     }

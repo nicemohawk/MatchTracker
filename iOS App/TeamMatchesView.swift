@@ -129,16 +129,16 @@ private struct TeamLivePane: View {
 
     private var spokenPitch: String {
         let placed = model.players.filter(\.hasPlace)
-        return "Live positions. " + placed.map { player in
-            "\(player.playerName), \(FormationShape.role(x: player.x ?? 0, y: player.y ?? 0).lowercased())"
+        return String(localized: "Live positions. ") + placed.map { player in
+            String(localized: "\(player.playerName), \(FormationShape.role(x: player.x ?? 0, y: player.y ?? 0).lowercased())")
         }.joined(separator: ". ")
     }
 
     @ViewBuilder private var playerSections: some View {
         let current = model.players.filter { !$0.stale }
-        section("On the pitch", current.filter(\.onPitch))
-        section("On the bench", current.filter { !$0.onPitch })
-        section("Not heard from", model.players.filter(\.stale))
+        section(String(localized: "On the pitch"), current.filter(\.onPitch))
+        section(String(localized: "On the bench"), current.filter { !$0.onPitch })
+        section(String(localized: "Not heard from"), model.players.filter(\.stale))
     }
 
     @ViewBuilder
@@ -168,7 +168,7 @@ private struct TeamMarker: View {
                 .foregroundStyle(player.stale ? Color.white : Theme.cloth)
                 .frame(width: 36, height: 36)
                 .background(player.stale ? Color.gray : isMe ? Color(cgColor: Knit.yarns[2]) : Theme.ivory, in: Circle())
-            Text(isMe ? "You" : RosterAvatar.shortName(player.playerName))
+            Text(isMe ? String(localized: "You") : RosterAvatar.shortName(player.playerName))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)
                 .fixedSize()
@@ -338,8 +338,8 @@ private struct TeamMinutesRow: View {
 
     private var spoken: String {
         guard load.matchesPlayed > 0 else { return load.summary }
-        let matches = load.perMatch.map { $0.map { "\(Int($0.rounded()))" } ?? "none" }.joined(separator: ", ")
-        return "\(load.summary). \(Int(load.minutes.rounded())) minutes in total. Match by match, oldest first: \(matches)"
+        let matches = load.perMatch.map { $0.map { "\(Int($0.rounded()))" } ?? String(localized: "none") }.joined(separator: ", ")
+        return String(localized: "\(load.summary). \(Int(load.minutes.rounded())) minutes in total. Match by match, oldest first: \(matches)")
     }
 }
 
@@ -404,7 +404,7 @@ private struct TeamEventsPane: View {
                             ForEach(model.squad, id: \.self) { Text($0).tag(String?.some($0)) }
                         }
                     } label: {
-                        Label(player ?? "Filter by player",
+                        Label(player ?? String(localized: "Filter by player"),
                               systemImage: player == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
                 }
@@ -535,7 +535,7 @@ final class TeamMatchesModel {
     private func mergeOwnMatch(_ liveMatches: LiveMatchStore) {
         // Only the team this match is shared with: the other one isn't watching it.
         guard liveMatches.isLive, let update = liveMatches.latest, SettingsStore.shared.teamCode == teamCode else { return }
-        let name = SettingsStore.shared.playerName.isEmpty ? "You" : SettingsStore.shared.playerName
+        let name = SettingsStore.shared.playerName.isEmpty ? String(localized: "You") : SettingsStore.shared.playerName
         let known = players.first { $0.playerName == name }
         players.removeAll { $0.playerName == name }
         players.append(LivePlayerStatus(playerName: name, updatedAt: update.timestamp, x: known?.x, y: known?.y,
@@ -566,13 +566,13 @@ final class TeamMatchesModel {
     /// The event as a sentence about the player who logged it.
     func sentence(_ event: TeamEvent) -> String {
         switch event.kind {
-        case .goalMine: return "\(event.playerName) scored"
-        case .assist: return "Assist by \(event.playerName)"
-        case .goalForUs: return "Goal for us"
-        case .goalAgainstUs: return "Goal against us"
-        case .yellowCard: return "Yellow card, \(event.playerName)"
-        case .redCard: return "Red card, \(event.playerName)"
-        case .flag: return "\(event.playerName) marked a moment"
+        case .goalMine: return String(localized: "\(event.playerName) scored")
+        case .assist: return String(localized: "Assist by \(event.playerName)")
+        case .goalForUs: return String(localized: "Goal for us")
+        case .goalAgainstUs: return String(localized: "Goal against us")
+        case .yellowCard: return String(localized: "Yellow card, \(event.playerName)")
+        case .redCard: return String(localized: "Red card, \(event.playerName)")
+        case .flag: return String(localized: "\(event.playerName) marked a moment")
         default: return event.playerName
         }
     }

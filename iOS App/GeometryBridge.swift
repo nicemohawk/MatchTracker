@@ -53,7 +53,7 @@ extension UnitSystem {
 
     /// "115 by 74 yards"
     func spokenFieldSize(length: Double, width: Double) -> String {
-        "\(shortDistance(length).value) by \(shortDistance(width).spoken)"
+        String(localized: "\(shortDistance(length).value) by \(shortDistance(width).spoken)")
     }
 }
 
@@ -90,6 +90,6 @@ enum MatchFormat {
 
     static func shortDuration(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())
-        return "\(minutes) min"
+        return String(localized: "\(minutes) min")
     }
 }

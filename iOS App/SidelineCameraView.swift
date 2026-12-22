@@ -163,10 +163,10 @@ struct SidelineCameraView: View {
     private var statusBadges: some View {
         VStack(alignment: .trailing, spacing: 8) {
             if controller.isStorageLow {
-                warningBadge("Storage low", systemImage: "externaldrive.badge.exclamationmark")
+                warningBadge(String(localized: "Storage low"), systemImage: "externaldrive.badge.exclamationmark")
             }
             if controller.isThermalPressureHigh {
-                warningBadge("Device hot", systemImage: "thermometer.high")
+                warningBadge(String(localized: "Device hot"), systemImage: "thermometer.high")
             }
         }
     }
@@ -454,7 +454,7 @@ private struct MatchPickerSheet: View {
                         ForEach(matches) { match in
                             Button { onPick(match.id) } label: {
                                 LabeledContent(match.startDate.formatted(date: .abbreviated, time: .shortened),
-                                               value: "\(Int(match.duration / 60)) min")
+                                               value: String(localized: "\(Int(match.duration / 60)) min"))
                             }
                             .tint(.primary)
                         }

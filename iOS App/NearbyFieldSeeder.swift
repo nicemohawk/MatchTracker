@@ -107,7 +107,7 @@ final class NearbyFieldSeeder: NSObject {
 
         guard !fresh.isEmpty else { return }
         let seeds = fresh.map { rectangle in
-            FieldModel(id: UUID(), name: "Detected field", createdAt: Date(), outline: [],
+            FieldModel(id: UUID(), name: String(localized: "Detected field"), createdAt: Date(), outline: [],
                        rectangle: rectangle, source: .satellite, observationCount: 0)
         }
         // Only remember contributed seeds when the toggle is on, so a later pass can re-propose

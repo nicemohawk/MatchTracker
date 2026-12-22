@@ -117,9 +117,9 @@ private struct EndQuestionView: View {
 
     private var title: String {
         switch question.reason {
-        case .left: return "You've left the pitch"
-        case .noPlay: return "No play since \(question.end.formatted(date: .omitted, time: .shortened))"
-        case .longSession: return "Still playing?"
+        case .left: return String(localized: "You've left the pitch")
+        case .noPlay: return String(localized: "No play since \(question.end.formatted(date: .omitted, time: .shortened))")
+        case .longSession: return String(localized: "Still playing?")
         }
     }
 

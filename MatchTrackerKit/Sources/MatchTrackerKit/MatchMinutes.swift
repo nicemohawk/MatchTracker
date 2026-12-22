@@ -25,10 +25,10 @@ public struct MatchMinutes: Equatable, Sendable {
     }
 
     /// "23′", or "HT".
-    public func text(for date: Date) -> String { isHalftime(date) ? "HT" : "\(minute(of: date))′" }
+    public func text(for date: Date) -> String { isHalftime(date) ? String(localized: "HT", bundle: .module) : "\(minute(of: date))′" }
 
     /// "Minute 23", or "Half-time".
-    public func spoken(for date: Date) -> String { isHalftime(date) ? "Half-time" : "Minute \(minute(of: date))" }
+    public func spoken(for date: Date) -> String { isHalftime(date) ? String(localized: "Half-time", bundle: .module) : String(localized: "Minute \(minute(of: date))", bundle: .module) }
 
     /// The middle of a minute, in play.
     public func date(ofMinute minute: Int) -> Date {

@@ -419,7 +419,7 @@ private struct ShareActions<Link: View>: View {
 private enum PhotoLibrary {
     enum Failure: LocalizedError {
         case notAllowed
-        var errorDescription: String? { "MatchTracker isn't allowed to add to your photos. You can change that in Settings." }
+        var errorDescription: String? { String(localized: "MatchTracker isn't allowed to add to your photos. You can change that in Settings.") }
     }
 
     static func save(imageData: Data) async throws {

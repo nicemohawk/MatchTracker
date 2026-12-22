@@ -96,7 +96,7 @@ struct ShowLastMatchIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let snapshot = WidgetSnapshot.load(from: AppGroup.containerURL)
-        let spoken = snapshot?.spokenLastMatch ?? "You haven't recorded a match yet."
+        let spoken = snapshot?.spokenLastMatch ?? String(localized: "You haven't recorded a match yet.")
         return .result(dialog: "\(spoken)", view: SnippetFrame {
             LastMatchWidgetView(snapshot: snapshot, family: .systemMedium)
         })
@@ -109,7 +109,7 @@ struct SeasonSummaryIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let snapshot = WidgetSnapshot.load(from: AppGroup.containerURL)
-        let spoken = snapshot?.spokenSeason ?? "You haven't recorded a match yet."
+        let spoken = snapshot?.spokenSeason ?? String(localized: "You haven't recorded a match yet.")
         return .result(dialog: "\(spoken)", view: SnippetFrame {
             SeasonWidgetView(snapshot: snapshot, family: .systemMedium)
         })

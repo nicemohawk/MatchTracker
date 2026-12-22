@@ -172,9 +172,10 @@ struct MatchRow: View {
             Spacer(minLength: 0)
             if let digest = item.digest, let result = digest.result {
                 if let games = digest.games {
-                    ScoreMark(result: result, text: "\(games.won) of \(games.count)", spoken: games.title)
+                    ScoreMark(result: result, text: String(localized: "\(games.won) of \(games.count)"), spoken: games.title)
                 } else if let us = digest.goalsUs, let them = digest.goalsThem {
-                    ScoreMark(result: result, text: "\(us)–\(them)", spoken: "\(result == .won ? "Won" : result == .lost ? "Lost" : "Drew") \(us) to \(them)")
+                    ScoreMark(result: result, text: "\(us)–\(them)", spoken: result == .won ? String(localized: "Won \(us) to \(them)")
+                                : result == .lost ? String(localized: "Lost \(us) to \(them)") : String(localized: "Drew \(us) to \(them)"))
                 }
             }
         }
@@ -330,7 +331,7 @@ struct MatchListSection: Identifiable {
             var parts: [String] = []
             let meters = digest?.distanceMeters ?? summary.distanceMeters
             if meters > 100 { parts.append(UnitSystem.current.distance(meters).text) }
-            parts.append("\(Int(((digest?.secondsOnPitch ?? summary.duration) / 60).rounded())) min")
+            parts.append(String(localized: "\(Int(((digest?.secondsOnPitch ?? summary.duration) / 60).rounded())) min"))
             return parts.joined(separator: " · ")
         }
 

@@ -72,7 +72,7 @@ struct PitchThumbnail: View {
     /// it isn't claimed.
     static func sentence(for heat: HeatmapGrid?) -> String {
         guard let heat, heat.columns > 0, heat.rows > 0, heat.cells.contains(where: { $0 > 0 }) else {
-            return "No position data"
+            return String(localized: "No position data")
         }
         var total = 0.0, x = 0.0, y = 0.0
         for row in 0..<heat.rows {
@@ -85,8 +85,8 @@ struct PitchThumbnail: View {
         }
         x /= total
         y /= total
-        let along = x < 1 / 3.0 ? "one end" : x > 2 / 3.0 ? "the other end" : "the middle"
-        let across = y < 0.4 ? " near one touchline" : y > 0.6 ? " near the far touchline" : ""
-        return "Heatmap. Mostly in \(along) of the pitch\(across)."
+        let along = x < 1 / 3.0 ? String(localized: "one end") : x > 2 / 3.0 ? String(localized: "the other end") : String(localized: "the middle")
+        let across = y < 0.4 ? String(localized: " near one touchline") : y > 0.6 ? String(localized: " near the far touchline") : ""
+        return String(localized: "Heatmap. Mostly in \(along) of the pitch\(across).")
     }
 }

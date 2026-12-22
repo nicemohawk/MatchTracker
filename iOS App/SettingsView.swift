@@ -117,7 +117,7 @@ struct SettingsView: View {
                 Button("Manage Subscription") { managingSubscription = true }
                     .manageSubscriptionsSheet(isPresented: $managingSubscription)
             } else {
-                DisclosureRow(title: "MatchTracker Team", value: "Not subscribed") { showingPaywall = true }
+                DisclosureRow(title: String(localized: "MatchTracker Team"), value: String(localized: "Not subscribed")) { showingPaywall = true }
             }
         } header: {
             Text("Profile")
@@ -171,7 +171,7 @@ struct SettingsView: View {
 
     private var fieldsSection: some View {
         Section {
-            DisclosureRow(title: "Fields", value: fields.fields.isEmpty ? "None" : fields.fields.count.formatted()) {
+            DisclosureRow(title: String(localized: "Fields"), value: fields.fields.isEmpty ? String(localized: "None") : fields.fields.count.formatted()) {
                 showingFields = true
             }
             NavigationLink("Fixtures") { FixturesListView() }
@@ -192,9 +192,9 @@ struct SettingsView: View {
 
     private var watchStatus: String {
         switch environment.connectivity.isWatchAppInstalled {
-        case true?: return "Ready"
-        case false?: return "App not installed"
-        case nil: return "Not connected"
+        case true?: return String(localized: "Ready")
+        case false?: return String(localized: "App not installed")
+        case nil: return String(localized: "Not connected")
         }
     }
 
@@ -202,7 +202,7 @@ struct SettingsView: View {
 
     private var dataSection: some View {
         Section("Data") {
-            DisclosureRow(title: "Import history",
+            DisclosureRow(title: String(localized: "Import history"),
                           value: backlogImporter.pendingCount > 0 ? backlogImporter.pendingCount.formatted() : nil) {
                 showingImport = true
             }
@@ -282,7 +282,7 @@ struct SettingsView: View {
             settings.consentAcknowledgedAt = Date()
             privacyMessage = nil
         } catch {
-            privacyMessage = "Couldn’t record consent. Check your connection and try again."
+            privacyMessage = String(localized: "Couldn’t record consent. Check your connection and try again.")
         }
     }
 
@@ -293,9 +293,9 @@ struct SettingsView: View {
             uploads.discardAllUploads()
             settings.leftTeams = []
             for membership in settings.teamMemberships { environment.leaveTeam(membership.code) }
-            privacyMessage = "Deletion requested. You’re no longer on any team."
+            privacyMessage = String(localized: "Deletion requested. You’re no longer on any team.")
         } catch {
-            privacyMessage = "Couldn’t reach the server, so nothing was deleted. Check your connection and try again."
+            privacyMessage = String(localized: "Couldn’t reach the server, so nothing was deleted. Check your connection and try again.")
         }
     }
 
@@ -552,7 +552,7 @@ private struct LocationAccessRow: View {
             if status == .notDetermined {
                 LabeledContent("Location", value: "Asks when you use it")
             } else {
-                DisclosureRow(title: "Location", value: isOn ? "While using the app" : "Off") {
+                DisclosureRow(title: String(localized: "Location"), value: isOn ? String(localized: "While using the app") : String(localized: "Off")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .accessibilityHint("Opens Settings")

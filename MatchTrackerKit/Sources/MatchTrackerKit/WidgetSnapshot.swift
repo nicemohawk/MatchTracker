@@ -93,13 +93,13 @@ public struct WidgetSnapshot: Codable, Sendable {
 extension WidgetSnapshot {
     /// What Siri says about the last match.
     public var spokenLastMatch: String {
-        guard let match = lastMatch else { return "You haven't recorded a match yet." }
+        guard let match = lastMatch else { return String(localized: "You haven't recorded a match yet.", bundle: .module) }
         var sentences = [match.spokenSummary]
         let minutes = Int((match.secondsOnPitch / 60).rounded())
         if let distance = match.distanceMeters, distance > 0 {
-            sentences.append("You covered \(units.roughDistance(distance).spoken) in \(minutes) minutes.")
+            sentences.append(String(localized: "You covered \(units.roughDistance(distance).spoken) in \(minutes) minutes.", bundle: .module))
         } else {
-            sentences.append("You were on the pitch for \(minutes) minutes.")
+            sentences.append(String(localized: "You were on the pitch for \(minutes) minutes.", bundle: .module))
         }
         if let headline { sentences.append(headline) }
         return sentences.joined(separator: " ")
@@ -107,23 +107,23 @@ extension WidgetSnapshot {
 
     /// What Siri says about the season.
     public var spokenSeason: String {
-        guard let season else { return "You haven't recorded a match yet." }
-        let played = season.matchCount == 1 ? "1 match" : "\(season.matchCount) matches"
+        guard let season else { return String(localized: "You haven't recorded a match yet.", bundle: .module) }
+        let played = String(localized: "\(season.matchCount) matches", bundle: .module)
         var sentences: [String] = []
         if season.hasResults {
-            sentences.append("\(season.title): \(season.won) won, \(season.drawn) drawn, \(season.lost) lost.")
+            sentences.append(String(localized: "\(season.title): \(season.won) won, \(season.drawn) drawn, \(season.lost) lost.", bundle: .module))
             // A match nobody kept score in is played, but it isn't in the record.
             if season.won + season.drawn + season.lost < season.matchCount {
-                sentences.append("\(played) in all.")
+                sentences.append(String(localized: "\(played) in all.", bundle: .module))
             }
         } else {
-            sentences.append("\(season.title): \(played).")
+            sentences.append(String(localized: "\(season.title): \(played).", bundle: .module))
         }
         if season.distanceMeters > 0 {
-            sentences.append("You've covered \(units.totalDistance(season.distanceMeters).spoken).")
+            sentences.append(String(localized: "You've covered \(units.totalDistance(season.distanceMeters).spoken).", bundle: .module))
         }
         if season.goals > 0 {
-            sentences.append(season.goals == 1 ? "You've scored once." : "You've scored \(season.goals) goals.")
+            sentences.append(String(localized: "You've scored \(season.goals) goals.", bundle: .module))
         }
         return sentences.joined(separator: " ")
     }
@@ -132,9 +132,9 @@ extension WidgetSnapshot {
 extension MatchDigest.Result {
     public var title: String {
         switch self {
-        case .won: return "Won"
-        case .drawn: return "Drew"
-        case .lost: return "Lost"
+        case .won: return String(localized: "Won", bundle: .module)
+        case .drawn: return String(localized: "Drew", bundle: .module, comment: "Result of a match: a tie")
+        case .lost: return String(localized: "Lost", bundle: .module)
         }
     }
 
@@ -155,24 +155,24 @@ extension MatchDigest {
 
     /// What to call the match when there's only room for one line: who, else where, else what.
     public var title: String {
-        if let opponent { return "vs \(opponent)" }
+        if let opponent { return String(localized: "vs \(opponent)", bundle: .module) }
         if let fieldName { return fieldName }
         switch format {
-        case .match: return "Match"
-        case .smallSided: return "Pickup"
-        case .indoor: return "Indoor"
+        case .match: return String(localized: "Match", bundle: .module)
+        case .smallSided: return String(localized: "Pickup", bundle: .module, comment: "A casual match without formal sides, like a pickup game")
+        case .indoor: return String(localized: "Indoor", bundle: .module, comment: "A match played on an indoor court or dome")
         }
     }
 
     /// "You won 3 to 1 against Rovers on Saturday, October 3."
     public var spokenSummary: String {
-        let versus = opponent.map { " against \($0)" } ?? ""
+        let versus = opponent.map { String(localized: " against \($0)", bundle: .module) } ?? ""
         let day = startDate.formatted(.dateTime.weekday(.wide).month(.wide).day())
-        guard let goalsUs, let goalsThem, let result else { return "You played\(versus) on \(day)." }
+        guard let goalsUs, let goalsThem, let result else { return String(localized: "You played\(versus) on \(day).", bundle: .module) }
         switch result {
-        case .won: return "You won \(goalsUs) to \(goalsThem)\(versus) on \(day)."
-        case .lost: return "You lost \(goalsThem) to \(goalsUs)\(versus) on \(day)."
-        case .drawn: return "You drew \(goalsUs) all\(versus) on \(day)."
+        case .won: return String(localized: "You won \(goalsUs) to \(goalsThem)\(versus) on \(day).", bundle: .module)
+        case .lost: return String(localized: "You lost \(goalsThem) to \(goalsUs)\(versus) on \(day).", bundle: .module)
+        case .drawn: return String(localized: "You drew \(goalsUs) all\(versus) on \(day).", bundle: .module)
         }
     }
 }

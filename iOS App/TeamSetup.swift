@@ -26,7 +26,7 @@ struct TeamJoinSheet: View {
             Form {
                 Section {
                     if let invite {
-                        Text(invite.name ?? "Team \(invite.code)").font(.name(.title3))
+                        Text(invite.name ?? String(localized: "Team \(invite.code)")).font(.name(.title3))
                         LabeledContent("Team code", value: invite.code)
                         if let captain = invite.captain { LabeledContent("Captain", value: captain) }
                     } else {
@@ -157,7 +157,7 @@ struct TeamReadyView: View {
         ScrollView {
             VStack(spacing: 24) {
                 VStack(spacing: 8) {
-                    Text("\(invite.name ?? "Your team") is ready").font(.name(.title))
+                    Text("\(invite.name ?? String(localized: "Your team")) is ready").font(.name(.title))
                     Text("Send the invite to your team's group chat. Teammates tap the link, or paste the message in their Team tab.")
                         .foregroundStyle(.secondary)
                 }
@@ -426,13 +426,13 @@ struct TeamManageSheet: View {
 
     private func title(_ membership: TeamMembership) -> String {
         if let name = membership.name, !name.isEmpty { return name }
-        return (membership.code == code ? sharedName : nil) ?? "Team \(membership.code)"
+        return (membership.code == code ? sharedName : nil) ?? String(localized: "Team \(membership.code)")
     }
 
     private func leavingMessage(_ membership: TeamMembership) -> String {
         let next = membership.code == settings.teamCode ? settings.teamMemberships.first { $0.code != membership.code } : nil
-        let sharing = next.map { "Your new matches will go to \(title($0)) instead." } ?? "Your new matches won't be shared with them."
-        return "\(sharing) Matches you've already shared stay with the team, and it carries on without you. You can rejoin with the code."
+        let sharing = next.map { String(localized: "Your new matches will go to \(title($0)) instead.") } ?? String(localized: "Your new matches won't be shared with them.")
+        return String(localized: "\(sharing) Matches you've already shared stay with the team, and it carries on without you. You can rejoin with the code.")
     }
 
     // MARK: Actions

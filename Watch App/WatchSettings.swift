@@ -16,9 +16,9 @@ enum DoubleTapAction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .flag: return "Mark Moment"
-        case .subToggle: return "Sub In/Out"
-        case .goalUs: return "Goal Us"
+        case .flag: return String(localized: "Mark Moment")
+        case .subToggle: return String(localized: "Sub In/Out")
+        case .goalUs: return String(localized: "Goal Us")
         }
     }
 }

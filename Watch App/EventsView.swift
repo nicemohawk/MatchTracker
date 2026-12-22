@@ -24,10 +24,10 @@ struct EventsView: View {
                     ScoreTiles(height: proxy.size.height * 0.62, confirmation: $confirmation)
                     if WatchSettings.refereeMode {
                         HStack(spacing: 8) {
-                            eventTile(.yellowCard, title: "Yellow")
-                            eventTile(.redCard, title: "Red")
+                            eventTile(.yellowCard, title: String(localized: "Yellow", comment: "Button: log a yellow card; keep it short"))
+                            eventTile(.redCard, title: String(localized: "Red", comment: "Button: log a red card; keep it short"))
                         }
-                        eventTile(.foul, title: "Foul")
+                        eventTile(.foul, title: String(localized: "Foul"))
                     } else {
                         ForEach(secondaryKinds, id: \.self) { kind in
                             eventTile(kind, title: kind.watchTitle)
@@ -61,7 +61,7 @@ struct EventsView: View {
                 .multilineTextAlignment(.center)
         }
         .buttonStyle(WatchTileButtonStyle(tint: WatchTheme.bench, minHeight: 52))
-        .confirmationDialog("Take back \(whose(goal)) last goal?",
+        .confirmationDialog(takeBackQuestion(goal),
                             isPresented: $confirmingTakeBack, titleVisibility: .visible) {
             Button("Take Back", role: .destructive) {
                 WatchHaptics.click()
@@ -71,8 +71,9 @@ struct EventsView: View {
         }
     }
 
-    private func whose(_ goal: MatchEvent) -> String {
-        goal.kind == .goalAgainstUs ? "their" : workoutManager.keepsScore ? "our" : "your"
+    private func takeBackQuestion(_ goal: MatchEvent) -> String {
+        goal.kind == .goalAgainstUs ? String(localized: "Take back their last goal?")
+            : workoutManager.keepsScore ? String(localized: "Take back our last goal?") : String(localized: "Take back your last goal?")
     }
 
     private func eventTile(_ kind: MatchEventKind, title: String) -> some View {
@@ -94,7 +95,7 @@ struct MomentTile: View {
 
     var body: some View {
         let button = Button {
-            confirmation = .logging(.flag, in: workoutManager, text: "Moment marked")
+            confirmation = .logging(.flag, in: workoutManager, text: String(localized: "Moment marked"))
         } label: {
             ViewThatFits(in: .horizontal) {
                 Label("Mark Moment", systemImage: MatchEventKind.flag.watchSymbol)
@@ -218,20 +219,20 @@ struct ScoreTiles: View {
 
     private var scoreTiles: some View {
         Group {
-            scoreTile("Us", value: workoutManager.score.us, kind: .goalForUs, tint: WatchTheme.turf)
-            scoreTile("Them", value: workoutManager.score.them, kind: .goalAgainstUs, tint: WatchTheme.loss)
+            scoreTile(String(localized: "Us", comment: "Our team, in a score"), value: workoutManager.score.us, kind: .goalForUs, tint: WatchTheme.turf)
+            scoreTile(String(localized: "Them", comment: "The opposing team, in a score"), value: workoutManager.score.them, kind: .goalAgainstUs, tint: WatchTheme.loss)
         }
     }
 
     @ViewBuilder
     private var ownTiles: some View {
-        let scored = ownTile("I scored", kind: .goalMine, systemImage: "soccerball")
+        let scored = ownTile(String(localized: "I scored"), kind: .goalMine, systemImage: "soccerball")
         if #available(watchOS 11.0, *), WatchSettings.doubleTapAction == .goalUs {
             scored.handGestureShortcut(.primaryAction)
         } else {
             scored
         }
-        ownTile("My assist", kind: .assist, systemImage: MatchEventKind.assist.watchSymbol)
+        ownTile(String(localized: "My assist"), kind: .assist, systemImage: MatchEventKind.assist.watchSymbol)
     }
 
     private func ownTile(_ title: String, kind: MatchEventKind, systemImage: String) -> some View {
@@ -304,10 +305,10 @@ private struct GoalSheet: View {
                 KitNumber(score, size: 68)
                     .foregroundStyle(WatchTheme.ivory)
                     .accessibilityAddTraits(.isHeader)
-                choice("I scored", systemImage: "soccerball", tint: WatchTheme.turf, .me)
-                choice("My assist", systemImage: "hand.thumbsup.fill", tint: WatchTheme.turf, .myAssist)
-                choice("Teammate", systemImage: "person.2.fill", tint: WatchTheme.bench, .teammate)
-                choice("Undo", systemImage: "arrow.uturn.backward", tint: WatchTheme.loss, .undo)
+                choice(String(localized: "I scored"), systemImage: "soccerball", tint: WatchTheme.turf, .me)
+                choice(String(localized: "My assist"), systemImage: "hand.thumbsup.fill", tint: WatchTheme.turf, .myAssist)
+                choice(String(localized: "Teammate"), systemImage: "person.2.fill", tint: WatchTheme.bench, .teammate)
+                choice(String(localized: "Undo"), systemImage: "arrow.uturn.backward", tint: WatchTheme.loss, .undo)
             }
             .scenePadding(.horizontal)
         }
@@ -335,15 +336,15 @@ private struct GoalSheet: View {
 extension MatchEventKind {
     var watchTitle: String {
         switch self {
-        case .goalForUs: return "Goal Us"
-        case .goalAgainstUs: return "Goal Them"
-        case .goalMine: return "My Goal"
-        case .assist: return "Assist"
-        case .yellowCard: return "Yellow"
-        case .redCard: return "Red"
-        case .foul: return "Foul"
-        case .turnover: return "Turnover"
-        case .timeout: return "Timeout"
+        case .goalForUs: return String(localized: "Goal Us")
+        case .goalAgainstUs: return String(localized: "Goal Them")
+        case .goalMine: return String(localized: "My Goal")
+        case .assist: return String(localized: "Assist")
+        case .yellowCard: return String(localized: "Yellow", comment: "Button: log a yellow card; keep it short")
+        case .redCard: return String(localized: "Red", comment: "Button: log a red card; keep it short")
+        case .foul: return String(localized: "Foul")
+        case .turnover: return String(localized: "Turnover")
+        case .timeout: return String(localized: "Timeout")
         default: return rawValue.capitalized
         }
     }

@@ -28,10 +28,10 @@ public enum UnitSystem: String, CaseIterable, Codable, Sendable {
         switch self {
         case .metric:
             return Measure(value: Self.number(meters / 1000, fractionDigits: 2, locale: locale),
-                           unit: "km", spokenUnit: "kilometers")
+                           unit: String(localized: "km", bundle: .module), spokenUnit: String(localized: "kilometers", bundle: .module))
         case .imperial:
             return Measure(value: Self.number(meters / 1609.344, fractionDigits: 2, locale: locale),
-                           unit: "mi", spokenUnit: "miles")
+                           unit: String(localized: "mi", bundle: .module), spokenUnit: String(localized: "miles", bundle: .module))
         }
     }
 
@@ -39,10 +39,10 @@ public enum UnitSystem: String, CaseIterable, Codable, Sendable {
         switch self {
         case .metric:
             return Measure(value: Self.number(metersPerSecond * 3.6, fractionDigits: 1, locale: locale),
-                           unit: "km/h", spokenUnit: "kilometers per hour")
+                           unit: String(localized: "km/h", bundle: .module), spokenUnit: String(localized: "kilometers per hour", bundle: .module))
         case .imperial:
             return Measure(value: Self.number(metersPerSecond * 2.236936, fractionDigits: 1, locale: locale),
-                           unit: "mph", spokenUnit: "miles per hour")
+                           unit: String(localized: "mph", bundle: .module), spokenUnit: String(localized: "miles per hour", bundle: .module))
         }
     }
 
@@ -51,10 +51,10 @@ public enum UnitSystem: String, CaseIterable, Codable, Sendable {
         switch self {
         case .metric:
             return Measure(value: Self.number(meters, fractionDigits: 0, locale: locale),
-                           unit: "m", spokenUnit: "meters")
+                           unit: "m", spokenUnit: String(localized: "meters", bundle: .module))
         case .imperial:
             return Measure(value: Self.number(meters * 1.0936133, fractionDigits: 0, locale: locale),
-                           unit: "yd", spokenUnit: "yards")
+                           unit: String(localized: "yd", bundle: .module), spokenUnit: String(localized: "yards", bundle: .module))
         }
     }
 

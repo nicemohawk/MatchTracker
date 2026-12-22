@@ -312,15 +312,15 @@ struct DigestNumbers: View {
         var numbers: [Number] = []
         if let meters = digest.distanceMeters, meters > 100 {
             let distance = units.distance(meters)
-            numbers.append(Number(label: "Distance", value: distance.value, unit: distance.unit, spoken: distance.spoken))
+            numbers.append(Number(label: String(localized: "Distance"), value: distance.value, unit: distance.unit, spoken: distance.spoken))
         }
         let minutes = Int((digest.secondsOnPitch / 60).rounded())
-        numbers.append(Number(label: "Played", value: "\(minutes)", unit: "min", spoken: "\(minutes) minutes"))
+        numbers.append(Number(label: String(localized: "Played"), value: "\(minutes)", unit: String(localized: "min"), spoken: String(localized: "\(minutes) minutes")))
         if let speed = digest.topSpeedMetersPerSecond {
             let measure = units.speed(speed)
-            numbers.append(Number(label: "Top speed", value: measure.value, unit: measure.unit, spoken: measure.spoken))
+            numbers.append(Number(label: String(localized: "Top speed"), value: measure.value, unit: measure.unit, spoken: measure.spoken))
         } else if let bpm = digest.averageHeartRate {
-            numbers.append(Number(label: "Heart rate", value: "\(Int(bpm))", unit: "bpm", spoken: "\(Int(bpm)) beats per minute"))
+            numbers.append(Number(label: String(localized: "Heart rate"), value: "\(Int(bpm))", unit: String(localized: "bpm"), spoken: String(localized: "\(Int(bpm)) beats per minute")))
         }
         return numbers
     }
@@ -423,7 +423,7 @@ private struct SeasonHeader: View {
             if recordLeads {
                 record
             } else {
-                piece(summary.matches.count, summary.matches.count == 1 ? "match" : "matches", .primary)
+                piece(summary.matches.count, summary.matches.count == 1 ? String(localized: "match") : String(localized: "matches"), .primary)
             }
             Text(sentence).font(.headline).foregroundStyle(.secondary)
         }
@@ -434,9 +434,9 @@ private struct SeasonHeader: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 24))
         return layout {
-            piece(summary.won, "won", Theme.turf)
-            piece(summary.drawn, "drawn", Theme.draw)
-            piece(summary.lost, "lost", Theme.loss)
+            piece(summary.won, String(localized: "won"), Theme.turf)
+            piece(summary.drawn, String(localized: "drawn"), Theme.draw)
+            piece(summary.lost, String(localized: "lost"), Theme.loss)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Won \(summary.won), drawn \(summary.drawn), lost \(summary.lost)")
@@ -451,17 +451,17 @@ private struct SeasonHeader: View {
     }
 
     private var sentence: String {
-        func counted(_ count: Int, _ noun: String) -> String? { count > 0 ? "\(count) \(noun)\(count == 1 ? "" : "s")" : nil }
         var parts: [String?] = []
         if recordLeads {
-            if results != summary.matches.count { parts.append("\(summary.matches.count) matches") }
+            if results != summary.matches.count { parts.append(String(localized: "\(summary.matches.count) matches")) }
         } else if results > 0 {
-            let record = [summary.won > 0 ? "won \(summary.won)" : nil, summary.drawn > 0 ? "drew \(summary.drawn)" : nil,
-                          summary.lost > 0 ? "lost \(summary.lost)" : nil].compactMap { $0 }.joined(separator: ", ")
+            let record = [summary.won > 0 ? String(localized: "won \(summary.won)") : nil, summary.drawn > 0 ? String(localized: "drew \(summary.drawn)") : nil,
+                          summary.lost > 0 ? String(localized: "lost \(summary.lost)") : nil].compactMap { $0 }.joined(separator: ", ")
             parts.append(record.prefix(1).uppercased() + record.dropFirst())
         }
         if summary.distanceMeters > 500 { parts.append(UnitSystem.current.totalDistance(summary.distanceMeters).text) }
-        parts += [counted(summary.goals, "goal"), counted(summary.assists, "assist")]
+        parts += [summary.goals > 0 ? String(localized: "\(summary.goals) goals") : nil,
+                  summary.assists > 0 ? String(localized: "\(summary.assists) assists") : nil]
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -550,7 +550,7 @@ private struct BestRow: View {
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(best.title).font(.body)
-                Text(isRecent ? "Your last match" : date.formatted(date: .abbreviated, time: .omitted))
+                Text(isRecent ? String(localized: "Your last match") : date.formatted(date: .abbreviated, time: .omitted))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -571,12 +571,12 @@ private struct BestRow: View {
 extension PersonalBest {
     var title: String {
         switch self {
-        case .topSpeed: return "Top speed"
-        case .distance: return "Farthest"
-        case .sprints: return "Most sprints"
-        case .goals: return "Most goals"
-        case .longestMatch: return "Most minutes"
-        case .recovery: return "Quickest recovery"
+        case .topSpeed: return String(localized: "Top speed")
+        case .distance: return String(localized: "Farthest")
+        case .sprints: return String(localized: "Most sprints")
+        case .goals: return String(localized: "Most goals")
+        case .longestMatch: return String(localized: "Most minutes")
+        case .recovery: return String(localized: "Quickest recovery")
         }
     }
 
@@ -596,8 +596,8 @@ extension PersonalBest {
         case .topSpeed: return UnitSystem.current.speed(value).text
         case .distance: return UnitSystem.current.distance(value).text
         case .sprints, .goals: return "\(Int(value))"
-        case .longestMatch: return "\(Int((value / 60).rounded())) min"
-        case .recovery: return "\(Int(value)) bpm"
+        case .longestMatch: return String(localized: "\(Int((value / 60).rounded())) min")
+        case .recovery: return String(localized: "\(Int(value)) bpm")
         }
     }
 }
@@ -605,9 +605,9 @@ extension PersonalBest {
 extension MatchTrackerKit.MatchFormat {
     var title: String {
         switch self {
-        case .match: return "Match"
-        case .smallSided: return "Pickup"
-        case .indoor: return "Indoor"
+        case .match: return String(localized: "Match")
+        case .smallSided: return String(localized: "Pickup", comment: "A casual match without formal sides, like a pickup game")
+        case .indoor: return String(localized: "Indoor", comment: "A match played on an indoor court or dome")
         }
     }
 }
@@ -619,23 +619,23 @@ extension MatchDigest {
         guard let result, let goalsUs, let goalsThem else { return nil }
         let word: String
         switch result {
-        case .won: word = "Won"
-        case .drawn: word = "Drew"
-        case .lost: word = "Lost"
+        case .won: word = String(localized: "Won")
+        case .drawn: word = String(localized: "Drew", comment: "Result of a match: a tie")
+        case .lost: word = String(localized: "Lost")
         }
         return "\(word) \(goalsUs)–\(goalsThem)"
     }
 
     /// What a match is called before anyone says who won: who it was against, or where.
-    var place: String { opponent.map { "vs \($0)" } ?? fieldName ?? format.title }
+    var place: String { opponent.map { String(localized: "vs \($0)") } ?? fieldName ?? format.title }
 
     /// "Sunday · Demo Park", "Nov 7 · vs Rovers · Field 2": whatever `title` doesn't already say.
     func subtitle(beside title: String) -> String {
         let day: String
         if Calendar.current.isDateInToday(startDate) {
-            day = "Today"
+            day = String(localized: "Today")
         } else if Calendar.current.isDateInYesterday(startDate) {
-            day = "Yesterday"
+            day = String(localized: "Yesterday")
         } else if startDate > Date().addingTimeInterval(-6 * 86_400) {
             day = startDate.formatted(.dateTime.weekday(.wide))
         } else {
@@ -643,7 +643,7 @@ extension MatchDigest {
             day = startDate.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
         }
         let kind = format == .match ? nil : format.title
-        return ([day] + [opponent.map { "vs \($0)" }, fieldName, kind].compactMap { $0 }.filter { $0 != title })
+        return ([day] + [opponent.map { String(localized: "vs \($0)") }, fieldName, kind].compactMap { $0 }.filter { $0 != title })
             .joined(separator: " · ")
     }
 }

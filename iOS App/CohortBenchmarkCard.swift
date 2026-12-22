@@ -71,7 +71,9 @@ struct CohortBenchmarkView: View {
                             .accessibilityValue("Ahead of \(metric.standing) in every 100 players")
                         }
                     } footer: {
-                        Text("Compared with \(benchmark.sampleSize.formatted()) players\(cohort == .everyone ? "" : " in \(benchmark.cohort)"), over recent months.")
+                        Text(cohort == .everyone
+                             ? "Compared with \(benchmark.sampleSize.formatted()) players, over recent months."
+                             : "Compared with \(benchmark.sampleSize.formatted()) players in \(benchmark.cohort), over recent months.")
                     }
                 }
                 .listRowBackground(Theme.surface)
@@ -90,11 +92,11 @@ struct CohortBenchmarkView: View {
     /// Strongest first.
     private static func metrics(_ percentiles: CohortBenchmark.Percentiles) -> [Metric] {
         [
-            ("Distance per match", "Your strength is covering ground", percentiles.distancePerMatchMeters),
-            ("Top speed", "Your strength is top speed", percentiles.topSpeedMetersPerSecond),
-            ("Sprinting", "Your strength is sprinting", percentiles.sprintDistanceMeters),
-            ("Fast running", "Your strength is fast running", percentiles.highSpeedRunningMeters),
-            ("Effort", "Your strength is effort", percentiles.workrate)
+            (String(localized: "Distance per match"), String(localized: "Your strength is covering ground"), percentiles.distancePerMatchMeters),
+            (String(localized: "Top speed"), String(localized: "Your strength is top speed"), percentiles.topSpeedMetersPerSecond),
+            (String(localized: "Sprinting"), String(localized: "Your strength is sprinting"), percentiles.sprintDistanceMeters),
+            (String(localized: "Fast running"), String(localized: "Your strength is fast running"), percentiles.highSpeedRunningMeters),
+            (String(localized: "Effort"), String(localized: "Your strength is effort"), percentiles.workrate)
         ]
         .map { Metric(title: $0.0, strength: $0.1, standing: min(99, max(0, Int($0.2.rounded())))) }
         .sorted { $0.standing > $1.standing }

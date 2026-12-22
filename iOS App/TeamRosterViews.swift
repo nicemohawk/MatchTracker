@@ -13,11 +13,11 @@ enum TeamMetric: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .distance: return "Distance"
-        case .minutes: return "Minutes"
-        case .goals: return "Goals"
-        case .assists: return "Assists"
-        case .sprints: return "Sprints"
+        case .distance: return String(localized: "Distance")
+        case .minutes: return String(localized: "Minutes")
+        case .goals: return String(localized: "Goals")
+        case .assists: return String(localized: "Assists")
+        case .sprints: return String(localized: "Sprints")
         }
     }
 
@@ -35,7 +35,7 @@ enum TeamMetric: String, CaseIterable, Identifiable {
     func text(_ value: Double) -> String {
         switch self {
         case .distance: return UnitSystem.current.distance(value).text
-        case .minutes: return "\(Int(value.rounded())) min"
+        case .minutes: return String(localized: "\(Int(value.rounded())) min")
         case .goals, .assists, .sprints: return "\(Int(value.rounded()))"
         }
     }
@@ -43,7 +43,7 @@ enum TeamMetric: String, CaseIterable, Identifiable {
     func spoken(_ value: Double) -> String {
         switch self {
         case .distance: return UnitSystem.current.distance(value).spoken
-        case .minutes: return "\(Int(value.rounded())) minutes"
+        case .minutes: return String(localized: "\(Int(value.rounded())) minutes")
         case .goals, .assists, .sprints:
             let count = Int(value.rounded())
             return count == 1 ? "1 \(rawValue.dropLast())" : "\(count) \(rawValue)"
@@ -157,8 +157,8 @@ struct TeamLeaderboardSections: View {
         let players = (isThisWeek ? team.week : team.season)?.players ?? []
         let standings = metric.standings(players)
         Section {
-            header(isThisWeek ? "This week" : TeamModel.seasonTitle,
-                   note: !isThisWeek && team.week != nil ? "Nobody has played yet this week." : nil)
+            header(isThisWeek ? String(localized: "This week") : TeamModel.seasonTitle,
+                   note: !isThisWeek && team.week != nil ? String(localized: "Nobody has played yet this week.") : nil)
                 .listRowSeparator(.hidden, edges: .bottom)
             ForEach(visible(standings)) { standing in
                 LeaderboardRow(standing: standing, best: standings.first?.value ?? 0, metric: metric,
@@ -264,7 +264,7 @@ struct LeaderboardRow: View {
         .environment(\.colorScheme, isLeader ? .dark : colorScheme)
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(standing.rank). \(standing.name)\(isMe ? ", you" : "")")
+        .accessibilityLabel(isMe ? String(localized: "\(standing.rank). \(standing.name), you") : String(localized: "\(standing.rank). \(standing.name)"))
         .accessibilityValue(metric.spoken(standing.value))
         .listRowBackground(Group { if isLeader { Cloth(cornerRadius: 0) } else { Theme.surface } })
     }
@@ -316,7 +316,7 @@ struct TeamLastMatchSection: View {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Last match").font(.name(.title3))
-                    Text("\(match.kickoff.formatted(.dateTime.weekday(.wide).month().day())), \(rows.count == 1 ? "1 player" : "\(rows.count) players")")
+                    Text("\(match.kickoff.formatted(.dateTime.weekday(.wide).month().day())), \(String(localized: "\(rows.count) players"))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -388,10 +388,10 @@ struct TeamSquadView: View {
     }
 
     private func summary(_ player: TeamStats.Player) -> String {
-        let played = player.matchesPlayed == 1 ? "1 match" : "\(player.matchesPlayed) matches"
-        let matches = settings.isCaptain(player.name, of: code) ? "Captain, \(played)" : played
+        let played = String(localized: "\(player.matchesPlayed) matches")
+        let matches = settings.isCaptain(player.name, of: code) ? String(localized: "Captain, \(played)") : played
         guard let minutes = player.minutesPlayed else { return matches }
-        return "\(matches), \(Int(minutes.rounded())) minutes"
+        return String(localized: "\(matches), \(Int(minutes.rounded())) minutes")
     }
 }
 
@@ -419,7 +419,7 @@ struct TeamPlayerView: View {
         }
         .readableFormWidth()
         .canvasBackground()
-        .navigationTitle(settings.isMe(name) ? "\(name) (You)" : name)
+        .navigationTitle(settings.isMe(name) ? String(localized: "\(name) (You)") : name)
     }
 
     @ViewBuilder
@@ -429,7 +429,7 @@ struct TeamPlayerView: View {
             LabeledContent(metric.title) {
                 Text(metric.value(player).map(metric.text) ?? "—")
                     .monospacedDigit()
-                    .accessibilityLabel(metric.value(player).map(metric.spoken) ?? "Not recorded")
+                    .accessibilityLabel(metric.value(player).map(metric.spoken) ?? String(localized: "Not recorded"))
             }
         }
     }
