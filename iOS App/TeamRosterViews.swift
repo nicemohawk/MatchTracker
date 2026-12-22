@@ -54,21 +54,23 @@ enum TeamMetric: String, CaseIterable, Identifiable {
         let name: String
         let rank: Int
         let value: Double
-        var id: String { name }
+        /// What the server calls this player, so blocking and reporting reach them and nobody who shares their name.
+        var memberID: String?
+        var id: String { memberID ?? "name|\(name)" }
     }
 
     /// Best first, ties sharing a rank. Players with nothing to rank are left out.
     func standings(_ players: [TeamStats.Player]) -> [Standing] {
-        let entries: [(name: String, value: Double)] = players.compactMap { player in
+        let entries: [(name: String, memberID: String?, value: Double)] = players.compactMap { player in
             guard let value = value(player), value > 0 else { return nil }
-            return (player.name, value)
+            return (player.name, player.memberID, value)
         }
         let ranked = entries.sorted { lhs, rhs in
             if lhs.value != rhs.value { return lhs.value > rhs.value }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
-        return ranked.map { name, value in
-            Standing(name: name, rank: 1 + ranked.filter { $0.value > value }.count, value: value)
+        return ranked.map { name, memberID, value in
+            Standing(name: name, rank: 1 + ranked.filter { $0.value > value }.count, value: value, memberID: memberID)
         }
     }
 }
@@ -163,6 +165,7 @@ struct TeamLeaderboardSections: View {
             ForEach(visible(standings)) { standing in
                 LeaderboardRow(standing: standing, best: standings.first?.value ?? 0, metric: metric,
                                isMe: settings.isMe(standing.name))
+                    .teamSafety(teamCode: code, name: standing.name, memberID: standing.memberID)
             }
             if standings.isEmpty {
                 Text("No \(metric.title.lowercased()) recorded yet.")
@@ -301,6 +304,8 @@ struct TeamPlayerName: View {
 struct TeamLastMatchSection: View {
     let match: TeamMatchMinutes?
     let isLeastFirst: Bool
+    let team: TeamModel
+    let code: String
 
     @State private var isShowingAll = false
 
@@ -332,6 +337,7 @@ struct TeamLastMatchSection: View {
                             Text(scored == 1 ? "1 goal" : "\(scored) goals")
                         }
                     }
+                    .teamSafety(teamCode: code, name: name, memberID: team.memberID(forName: name))
                 }
                 if rows.count > Self.limit, !isShowingAll {
                     Button("Show All \(rows.count)") { withAnimation { isShowingAll = true } }
@@ -364,8 +370,10 @@ struct TeamSquadView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+                        .teamSafety(teamCode: code, name: player.name, memberID: player.memberID)
                     }
-                    if let captain = settings.team(code)?.captainName, !players.contains(where: { settings.isCaptain($0.name, of: code) }) {
+                    if let captain = settings.team(code)?.captainName, !players.contains(where: { settings.isCaptain($0.name, of: code) }),
+                       !TeamSafetyStore.shared.isBlocked(name: captain, memberID: nil, teamCode: code) {
                         VStack(alignment: .leading, spacing: 2) {
                             TeamPlayerName(name: captain)
                             Text("Captain, no matches yet").font(.subheadline).foregroundStyle(.secondary)
@@ -376,6 +384,7 @@ struct TeamSquadView: View {
                 } footer: {
                     Text("Players appear after sharing a match this season. Teammates without a watch can see the team but aren't listed yet.")
                 }
+                TeamBlockedSection(teamCode: code)
             }
             .listRowBackground(Theme.surface)
         }
@@ -405,6 +414,12 @@ struct TeamPlayerView: View {
     var body: some View {
         List {
             Group {
+                if let blocked = TeamSafetyStore.shared.blockList.entry(name: name, memberID: team.memberID(forName: name), teamCode: code) {
+                    Section {
+                        Text("You've blocked \(name).")
+                        Button("Unblock") { TeamSafetyStore.shared.unblock(blocked) }
+                    }
+                }
                 if settings.isCaptain(name, of: code) {
                     Section { Text("Captain") }
                 }
