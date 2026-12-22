@@ -95,14 +95,20 @@ public struct PendingUpload: Codable, Identifiable, Sendable {
     public var attempts: Int
     public var nextAttempt: Date
     public var lastError: String?
-    /// Why the server definitively turned this payload away, once it has. A refused upload stays on
-    /// disk but is never sent again.
+    /// Why the server turned this payload away, once it has. A refused upload stays on disk and
+    /// isn't sent again by the build that saw it refused; a later build tries it once more.
     public var refusal: String?
+    /// How often the server has refused it for a reason that might not last (see `UploadRefusal`).
+    public var refusalCount: Int
+    /// When, and in which app build, it was last refused.
+    public var refusedAt: Date?
+    public var refusedInBuild: String?
 
     public enum Kind: String, Codable, Sendable { case match, fields }
 
     public init(id: UUID, kind: Kind, payloadJSON: Data, attempts: Int = 0,
-                nextAttempt: Date = Date(), lastError: String? = nil, refusal: String? = nil) {
+                nextAttempt: Date = Date(), lastError: String? = nil, refusal: String? = nil,
+                refusalCount: Int = 0, refusedAt: Date? = nil, refusedInBuild: String? = nil) {
         self.id = id
         self.kind = kind
         self.payloadJSON = payloadJSON
@@ -110,34 +116,90 @@ public struct PendingUpload: Codable, Identifiable, Sendable {
         self.nextAttempt = nextAttempt
         self.lastError = lastError
         self.refusal = refusal
+        self.refusalCount = refusalCount
+        self.refusedAt = refusedAt
+        self.refusedInBuild = refusedInBuild
+    }
+
+    /// Uploads saved by earlier builds have no refusal fields.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try values.decode(UUID.self, forKey: .id),
+                  kind: try values.decode(Kind.self, forKey: .kind),
+                  payloadJSON: try values.decode(Data.self, forKey: .payloadJSON),
+                  attempts: try values.decode(Int.self, forKey: .attempts),
+                  nextAttempt: try values.decode(Date.self, forKey: .nextAttempt),
+                  lastError: try values.decodeIfPresent(String.self, forKey: .lastError),
+                  refusal: try values.decodeIfPresent(String.self, forKey: .refusal),
+                  refusalCount: try values.decodeIfPresent(Int.self, forKey: .refusalCount) ?? 0,
+                  refusedAt: try values.decodeIfPresent(Date.self, forKey: .refusedAt),
+                  refusedInBuild: try values.decodeIfPresent(String.self, forKey: .refusedInBuild))
+    }
+
+    /// Whether a build that is `build` should try it: not if that build already saw it refused.
+    func isDue(inBuild build: String) -> Bool {
+        refusal == nil || refusedInBuild != build
     }
 }
 
-/// Which failures are worth another try. A server that says a payload is malformed or too large will
-/// say so again; one that is busy, unreachable, or doesn't yet accept this device's secret won't.
+/// How the server turned an upload away.
+public enum UploadRefusal: Equatable, Sendable {
+    /// The server says why this device may not send this (such as a team it was removed from). That
+    /// holds until the app is next updated.
+    case permanent(String)
+    /// The server says the payload is wrong. A server that has just been deployed can say that for
+    /// a while, so it counts only once it has said it again, from another build or a day later.
+    case needsRepeating(String)
+
+    public var reason: String {
+        switch self {
+        case .permanent(let reason), .needsRepeating(let reason): reason
+        }
+    }
+}
+
+/// Which failures are worth another try. A server that says a payload is malformed or too large
+/// will probably say so again; one that is busy, unreachable, or doesn't yet accept this device's
+/// secret won't.
 public enum UploadFailurePolicy {
-    /// What to say when the server refuses for good, or nil when trying again later may work.
-    public static func refusal(for error: Error) -> String? {
-        if error is DecodingError { return "payload can't be read" }
+    /// How the server refused, or nil when trying again later may work.
+    public static func refusal(for error: Error) -> UploadRefusal? {
+        if error is DecodingError { return .permanent("payload can't be read") }
         switch error as? APIError {
-        case .httpStatus(let status), .rejected(let status, _):
-            guard permanentStatuses.contains(status) else { return nil }
-            if case .rejected(_, let reason?) = error as? APIError { return "HTTP \(status) (\(reason))" }
-            return "HTTP \(status)"
+        case .rejected(let status, let reason):
+            return refusal(status: status, reason: reason)
+        case .httpStatus(let status):
+            return refusal(status: status, reason: nil)
         default:
             return nil
         }
     }
 
+    private static func refusal(status: Int, reason: String?) -> UploadRefusal? {
+        let description = reason.map { "HTTP \(status) (\($0))" } ?? "HTTP \(status)"
+        // A 403 is the server saying this device may not send this, but only when it says why: a
+        // proxy, firewall or captive portal answers 403 too, and passes.
+        if status == 403 {
+            guard let reason, recognisedForbiddenReasons.contains(reason) else { return nil }
+            return .permanent(description)
+        }
+        return repeatableStatuses.contains(status) ? .needsRepeating(description) : nil
+    }
+
     /// 401 and 408/429/5xx are left out on purpose: a secret can be mended, and a busy server recovers.
-    /// A 403 that isn't about the device secret (that one arrives as `APIError.deviceSecret`) is the
-    /// server saying this device may not send this, such as to a team it has left.
-    private static let permanentStatuses: Set<Int> = [400, 403, 413, 415, 422]
+    private static let repeatableStatuses: Set<Int> = [400, 413, 415, 422]
+
+    /// The `reason` of a 403 that is about this device and team, not about the secret (that one arrives
+    /// as `APIError.deviceSecret`): a player who was taken off the team.
+    private static let recognisedForbiddenReasons: Set<String> = ["removed"]
 }
 
 /// A durable, retrying upload queue. Every post is written to disk first (one JSON file per
 /// `PendingUpload` under `{directory}/uploads/`) so nothing is lost if the app is killed offline;
 /// `flush()` drains everything due through `APIClient` with exponential backoff on failure.
+///
+/// A refused upload is kept but not sent again by the build that saw it refused; the next build tries
+/// it once more. `refusedCount` says how many are waiting like that.
 ///
 /// Thread-safe: the in-memory `pending` snapshot is guarded by an `NSLock`, and a file is written
 /// or removed only while that lock is held, so a slow write can never bring back an item that was
@@ -146,6 +208,8 @@ public final class UploadQueue {
     private let directory: URL
     private let client: APIPerforming
     private let breaker: CircuitBreaker
+    private let appBuild: String
+    private let isAllowed: @Sendable (PendingUpload.Kind) -> Bool
     private let lock = NSLock()
     private var storage: [PendingUpload] = []
     private var isFlushing = false
@@ -156,12 +220,27 @@ public final class UploadQueue {
     /// Backoff is capped at six hours.
     private static let maximumBackoff: TimeInterval = 21600
 
-    /// - Parameter breaker: the transport circuit breaker to consult before dispatching. Pass a
-    ///   shared instance so other paths on the same host (e.g. the live relay) trip together.
-    public init(directory: URL, client: APIPerforming, breaker: CircuitBreaker = CircuitBreaker()) {
+    /// The id every field batch is queued under, so uploading fields again while offline adds to the
+    /// batch waiting instead of queueing the list once more.
+    static let fieldsBatchID = UUID(uuidString: "00000000-0000-0000-0000-00000000F1E1")!
+
+    /// A second refusal counts only from another build, or at least this long after the first.
+    private static let refusalConfirmationDelay: TimeInterval = 86400
+
+    /// - Parameters:
+    ///   - breaker: the transport circuit breaker to consult before dispatching. Pass a
+    ///     shared instance so other paths on the same host (e.g. the live relay) trip together.
+    ///   - appBuild: which build this is, so a refused upload is tried once more by each new one.
+    ///   - isAllowed: asked again just before each upload goes out. What the player has since said no
+    ///     to is dropped, not sent.
+    public init(directory: URL, client: APIPerforming, breaker: CircuitBreaker = CircuitBreaker(),
+                appBuild: String = AppVersion.current,
+                isAllowed: @escaping @Sendable (PendingUpload.Kind) -> Bool = { _ in true }) {
         self.directory = directory.appendingPathComponent("uploads", isDirectory: true)
         self.client = client
         self.breaker = breaker
+        self.appBuild = appBuild
+        self.isAllowed = isAllowed
         loadPersisted()
     }
 
@@ -172,11 +251,18 @@ public final class UploadQueue {
         return storage
     }
 
-    /// How many uploads will still be tried: everything queued except what the server refused.
+    /// How many uploads will still be tried: everything queued except what the server refused to this build.
     public var retryableCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        return storage.filter { $0.refusal == nil }.count
+        return storage.filter { $0.isDue(inBuild: appBuild) }.count
+    }
+
+    /// How many uploads the server has refused and this build won't send again.
+    public var refusedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage.filter { !$0.isDue(inBuild: appBuild) }.count
     }
 
     // MARK: Enqueue
@@ -188,10 +274,15 @@ public final class UploadQueue {
         try persist(PendingUpload(id: match.uuid, kind: .match, payloadJSON: data))
     }
 
-    /// Queue a batch of field uploads under a fresh id.
+    /// Queue fields to upload. They join the batch already waiting (a field uploaded again replaces
+    /// its earlier copy), so a phone that is offline for a while queues one batch, not one per try.
     public func enqueue(fields: [FieldModel]) throws {
-        let data = try Self.payloadEncoder.encode(fields)
-        try persist(PendingUpload(id: UUID(), kind: .fields, payloadJSON: data))
+        let existing = pending.first { $0.id == Self.fieldsBatchID }
+        let waiting = existing.flatMap { try? Self.payloadDecoder.decode([FieldModel].self, from: $0.payloadJSON) } ?? []
+        let incomingIDs = Set(fields.map(\.id))
+        let data = try Self.payloadEncoder.encode(waiting.filter { !incomingIDs.contains($0.id) } + fields)
+        if existing?.payloadJSON == data { return }
+        try persist(PendingUpload(id: Self.fieldsBatchID, kind: .fields, payloadJSON: data))
     }
 
     /// Matches waiting under `oldCode` go to `newCode` instead, after the server renamed the team, so
@@ -214,6 +305,14 @@ public final class UploadQueue {
         defer { lock.unlock() }
         for item in storage { try? FileManager.default.removeItem(at: fileURL(for: item.id)) }
         storage.removeAll()
+    }
+
+    /// Drops everything of one kind waiting, such as fields for somebody who has stopped sharing them.
+    public func discard(kind: PendingUpload.Kind) {
+        lock.lock()
+        defer { lock.unlock() }
+        for item in storage where item.kind == kind { try? FileManager.default.removeItem(at: fileURL(for: item.id)) }
+        storage.removeAll { $0.kind == kind }
     }
 
     /// Drops matches waiting to go to a team, for somebody who has left it.
@@ -280,6 +379,11 @@ public final class UploadQueue {
             guard breaker.allowsRequest(), !suspended, !Task.isCancelled else { break }
             // Dropped since the flush began: its player left the team.
             guard isQueued(item.id) else { continue }
+            // Said no to since it was queued.
+            guard isAllowed(item.kind) else {
+                remove(id: item.id)
+                continue
+            }
             do {
                 switch item.kind {
                 case .match:
@@ -334,14 +438,24 @@ public final class UploadQueue {
         return isSuspended
     }
 
-    /// Due items (`nextAttempt <= now`, not refused), oldest first. Synchronous so the lock never
+    /// Due items (`nextAttempt <= now`, not refused by this build), oldest first. Synchronous so the lock never
     /// straddles an `await`.
     private func dueItems(asOf now: Date) -> [PendingUpload] {
         lock.lock()
         defer { lock.unlock() }
         return storage
-            .filter { $0.refusal == nil && $0.nextAttempt <= now }
+            .filter { $0.isDue(inBuild: appBuild) && $0.nextAttempt <= now }
             .sorted { $0.nextAttempt < $1.nextAttempt }
+    }
+
+    /// Lets every waiting upload be tried at the next flush, whatever its backoff says.
+    func makeDue() {
+        lock.lock()
+        defer { lock.unlock() }
+        for index in storage.indices {
+            storage[index].nextAttempt = Date(timeIntervalSince1970: 0)
+            try? writeFile(storage[index])
+        }
     }
 
     private func isQueued(_ id: UUID) -> Bool {
@@ -409,15 +523,37 @@ public final class UploadQueue {
         var item = storage[index]
         item.attempts += 1
         item.lastError = String(describing: error)
-        if let refusal = UploadFailurePolicy.refusal(for: error) {
-            item.refusal = refusal
-            MatchLog.error("upload \(id.uuidString) refused for good (\(refusal)); kept on this device, not sent again", category: "upload")
+        let now = Date()
+        if let refusal = UploadFailurePolicy.refusal(for: error), isSettled(&item, by: refusal, now: now) {
+            MatchLog.error("upload \(id.uuidString) refused (\(refusal.reason)); kept on this device, not sent again until the next update", category: "upload")
         } else {
             let backoff = min(60 * pow(2, Double(item.attempts)), Self.maximumBackoff)
-            item.nextAttempt = Date().addingTimeInterval(backoff)
+            item.nextAttempt = now.addingTimeInterval(backoff)
         }
         storage[index] = item
         try? writeFile(item)
+    }
+
+    /// Marks `item` refused if this refusal settles it; otherwise only notes it, and the item is retried.
+    private func isSettled(_ item: inout PendingUpload, by refusal: UploadRefusal, now: Date) -> Bool {
+        if case .needsRepeating = refusal, item.refusal == nil {
+            // Refused before, from another build or a day ago: this is the second time.
+            let isRepeat = item.refusalCount >= 1 && (item.refusedInBuild != appBuild
+                || item.refusedAt.map { now.timeIntervalSince($0) >= Self.refusalConfirmationDelay } ?? true)
+            guard isRepeat else {
+                if item.refusalCount == 0 {
+                    item.refusalCount = 1
+                    item.refusedAt = now
+                    item.refusedInBuild = appBuild
+                }
+                return false
+            }
+        }
+        item.refusal = refusal.reason
+        item.refusalCount += 1
+        item.refusedAt = now
+        item.refusedInBuild = appBuild
+        return true
     }
 
     private func loadPersisted() {

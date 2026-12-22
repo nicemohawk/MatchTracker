@@ -91,19 +91,145 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertEqual(ledger.decision(for: id, currentDigest: "after the final score"), .send)
     }
 
-    func testWhenThePhoneDecodesNothingTheWatchRetriesAFewTimesAndStillNeverDeletes() {
-        // A phone that can't read the record, or can't save it, never acknowledges.
+    func testTheWatchNeverGivesUpButSlowsToOnceADay() {
+        // A phone that can't read the record, or can't save it (a full disk), never acknowledges.
         let ledger = ledger()
         let id = UUID()
         var now = Date()
-        for _ in 0..<MatchHandoff.maximumSends {
+        ledger.recordAcknowledgement(.init(recordID: UUID(), digest: "another record"), at: now)
+        for _ in 0..<MatchHandoff.hourlySends {
             XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now), .send)
             ledger.recordSend(of: id, at: now)
+            XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now.addingTimeInterval(60)), .wait)
             now.addTimeInterval(MatchHandoff.minimumResendInterval)
         }
-        XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now), .wait, "stops resending")
-        XCTAssertNotEqual(ledger.decision(for: id, currentDigest: "a", now: now.addingTimeInterval(86400 * 400)), .delete,
-                          "and keeps the copy however long it waits")
+        XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now), .wait, "after the hourly ones, once a day")
+        XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now.addingTimeInterval(MatchHandoff.dailyResendInterval)), .send)
+        XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now.addingTimeInterval(86400 * 400)), .send,
+                       "still trying a year on, and it never deletes")
+    }
+
+    func testAPhoneThatHasNeverAcknowledgedAnythingIsOnlyTriedDaily() {
+        let ledger = ledger()
+        let id = UUID()
+        let now = Date()
+        ledger.recordSend(of: id, at: now)
+        XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now.addingTimeInterval(7200)), .wait)
+        XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: now.addingTimeInterval(MatchHandoff.dailyResendInterval)), .send)
+    }
+
+    func testTheWaitStartsOverWhenThePhoneAcknowledgesIsUpdatedOrBecomesReachable() {
+        let id = UUID()
+        let start = Date()
+        let later = start.addingTimeInterval(7200)
+        func spentLedger(_ name: String) -> HandoffLedger {
+            let ledger = HandoffLedger(file: directory.appendingPathComponent(name))
+            for _ in 0..<(MatchHandoff.hourlySends + 2) { ledger.recordSend(of: id, at: start) }
+            XCTAssertEqual(ledger.decision(for: id, currentDigest: "a", now: later), .wait)
+            return ledger
+        }
+        let acknowledged = spentLedger("a.json")
+        acknowledged.recordAcknowledgement(.init(recordID: UUID(), digest: "x"), at: later)
+        XCTAssertEqual(acknowledged.decision(for: id, currentDigest: "a", now: later), .send, "any acknowledgement")
+
+        let updated = spentLedger("b.json")
+        updated.phoneReported(version: "1.0 (1)", at: later)
+        XCTAssertEqual(updated.decision(for: id, currentDigest: "a", now: later), .send, "first version heard")
+        updated.recordSend(of: id, at: later)
+        updated.phoneReported(version: "1.0 (1)", at: later.addingTimeInterval(86400 * 2))
+        XCTAssertEqual(updated.decision(for: id, currentDigest: "a", now: later.addingTimeInterval(7200)), .wait, "same version changes nothing")
+        updated.phoneReported(version: "1.0 (2)", at: later.addingTimeInterval(86400 * 2))
+        XCTAssertEqual(updated.decision(for: id, currentDigest: "a", now: later.addingTimeInterval(86400 * 2)), .send, "a new build")
+
+        let reachable = spentLedger("c.json")
+        reachable.phoneBecameReachable(at: later)
+        XCTAssertEqual(reachable.decision(for: id, currentDigest: "a", now: later), .send)
+
+        let justSent = HandoffLedger(file: directory.appendingPathComponent("d.json"))
+        justSent.recordSend(of: id, at: later)
+        justSent.recordSend(of: id, at: later)
+        justSent.phoneBecameReachable(at: later.addingTimeInterval(60))
+        XCTAssertEqual(justSent.decision(for: id, currentDigest: "a", now: later.addingTimeInterval(60)), .wait, "not sent again straight away")
+    }
+
+    func testTheDigestIsOnlyWorkedOutWhenThereIsAnAcknowledgementToCompareWith() {
+        let ledger = ledger()
+        let id = UUID()
+        ledger.recordSend(of: id)
+        var hashed = false
+        XCTAssertEqual(ledger.decision(for: id, currentDigest: { hashed = true; return "a" }()), .wait)
+        XCTAssertFalse(hashed)
+    }
+
+    func testRecordsNoLongerOnTheWatchAreForgotten() {
+        let kept = UUID(), gone = UUID()
+        let first = ledger()
+        first.recordSend(of: kept)
+        first.recordAcknowledgement(.init(recordID: gone, digest: "a"))
+        first.forgetAll(except: [kept])
+        XCTAssertEqual(ledger().decision(for: gone, currentDigest: "a"), .send, "no memory of it")
+        XCTAssertEqual(ledger().decision(for: kept, currentDigest: "a"), .wait)
+    }
+
+    // MARK: Deleted on the phone
+
+    func testAMatchDeletedOnThePhoneIsAcknowledgedWithoutBeingSavedAgain() throws {
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("records"), withIntermediateDirectories: true)
+        let deleted = DeletedMatchRecords(file: directory.appendingPathComponent("deleted.json"))
+        let (id, data) = try recordData()
+        deleted.insert(id)
+        let inbox = MatchRecordInbox(directory: directory.appendingPathComponent("inbox"), deletedRecords: deleted)
+
+        let outcome = inbox.receive(data, recordURL: recordURL)
+        XCTAssertEqual(outcome, .discarded(acknowledgement: .init(recordID: id, digest: MatchHandoff.digest(of: data))))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recordURL(id).path), "not brought back")
+        XCTAssertEqual(inbox.waitingCount, 0)
+
+        // The id is remembered across launches, and other matches are unaffected.
+        XCTAssertTrue(DeletedMatchRecords(file: directory.appendingPathComponent("deleted.json")).contains(id))
+        let (otherID, otherData) = try recordData()
+        XCTAssertEqual(inbox.receive(otherData, recordURL: recordURL), .saved(record: otherID, acknowledgement: .init(recordID: otherID, digest: MatchHandoff.digest(of: otherData))))
+    }
+
+    // MARK: Bytes as received
+
+    func testARecordWithNothingSavedYetIsWrittenExactlyAsItArrived() throws {
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("records"), withIntermediateDirectories: true)
+        let (id, original) = try recordData()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        object["fromANewerWatch"] = ["kept": true]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        _ = inbox.receive(data, recordURL: recordURL)
+        XCTAssertEqual(try Data(contentsOf: recordURL(id)), data)
+    }
+
+    // MARK: Removing what was acknowledged
+
+    func testAFileReplacedSinceTheAcknowledgementIsNotRemoved() throws {
+        let file = directory.appendingPathComponent("record.json")
+        let lock = NSLock()
+        try Data("before the score".utf8).write(to: file)
+        let acknowledged = MatchHandoff.digest(of: Data("before the score".utf8))
+        try Data("with the score".utf8).write(to: file)
+        XCTAssertFalse(MatchHandoff.removeIfUnchanged(file, digest: acknowledged, lock: lock))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertTrue(MatchHandoff.removeIfUnchanged(file, digest: MatchHandoff.digest(of: Data("with the score".utf8)), lock: lock))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testAFailedTransferKeepsItsCopyWhenItIsTheOnlyOne() throws {
+        let finished = directory.appendingPathComponent("finished")
+        let lock = NSLock()
+        let id = UUID()
+        let copy = directory.appendingPathComponent("match-copy.json")
+        try Data("only copy".utf8).write(to: copy)
+        XCTAssertTrue(MatchHandoff.keepUnlessRecordExists(transferCopy: copy, recordID: id, in: finished, lock: lock))
+        XCTAssertEqual(try Data(contentsOf: finished.appendingPathComponent("\(id.uuidString).json")), Data("only copy".utf8))
+
+        let second = directory.appendingPathComponent("second-copy.json")
+        try Data("older copy".utf8).write(to: second)
+        XCTAssertFalse(MatchHandoff.keepUnlessRecordExists(transferCopy: second, recordID: id, in: finished, lock: lock), "the record is there already")
+        XCTAssertEqual(try Data(contentsOf: finished.appendingPathComponent("\(id.uuidString).json")), Data("only copy".utf8))
     }
 
     func testTheLedgerSurvivesARelaunch() {

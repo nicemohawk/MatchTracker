@@ -700,7 +700,8 @@ public struct APIClient: Sendable {
         encoder.dateEncodingStrategy = .iso8601
         request.httpBody = try encoder.encode(body)
         let (data, response) = try await session.data(for: request)
-        try Self.validate(response, data: data)
+        // The reason is kept: the upload queue acts on it (see `UploadFailurePolicy`).
+        try Self.validate(response, data: data, keepsReason: true)
     }
 
     /// Builds a request URL, preserving any query string in `path` (which `appendingPathComponent`

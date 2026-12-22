@@ -13,7 +13,8 @@ final class ConnectivityManager: NSObject, ObservableObject {
     let fields: FieldsModel
     let settings: SettingsStore
     /// Where what the watch sends is kept until it has become a saved record.
-    private let matchRecordInbox = MatchRecordInbox(directory: AppGroup.containerURL.appendingPathComponent("received-from-watch", isDirectory: true))
+    private let matchRecordInbox = MatchRecordInbox(directory: AppGroup.containerURL.appendingPathComponent("received-from-watch", isDirectory: true),
+                                                     deletedRecords: AppGroup.deletedMatchRecords)
 
     /// Invoked (on the main actor) when a new match record arrives so the app can refresh + upload.
     var onMatchRecordReceived: ((MatchRecord) -> Void)?
@@ -69,6 +70,8 @@ final class ConnectivityManager: NSObject, ObservableObject {
                 // "unanswered", "over" or "under": the watch records only on "over".
                 "ageStatus": AgeStatus(isThirteenOrOver: settings.isThirteenOrOver).rawValue,
                 "kit": KitColors.current.id,
+                // So a watch that gave up on a record, for an older build, tries again.
+                "phoneVersion": AppVersion.current,
                 "formatsWithoutScore": MatchTrackerKit.MatchFormat.allCases.filter { settings.playHabits[$0].keepsScore == false }.map(\.rawValue)
             ]
             if let data = fields.encodedFields() {
@@ -210,6 +213,11 @@ extension ConnectivityManager: WCSessionDelegate {
 
     private func finish(matchRecordOutcomes: [MatchRecordInbox.Outcome]) {
         for outcome in matchRecordOutcomes {
+            // A match the player deleted is acknowledged too, so the watch lets go of its copy.
+            if case .discarded(let acknowledgement) = outcome {
+                WCSession.default.transferUserInfo(acknowledgement.userInfo)
+                continue
+            }
             guard case .saved(let id, let acknowledgement) = outcome else { continue }
             WCSession.default.transferUserInfo(acknowledgement.userInfo)
             guard let record = MatchStore.decodeRecord(from: AppGroup.matchRecordURL(for: id)) else { continue }

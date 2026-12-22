@@ -20,6 +20,11 @@ enum UnitsPreference: String, CaseIterable, Identifiable {
     }
 }
 
+extension Notification.Name {
+    /// The player stopped sharing field outlines.
+    static let fieldSharingTurnedOff = Notification.Name("fieldSharingTurnedOff")
+}
+
 /// User-facing settings persisted to the app-group `UserDefaults` so the watch can read them too.
 final class SettingsStore: ObservableObject {
     static let shared = SettingsStore()
@@ -126,12 +131,19 @@ final class SettingsStore: ObservableObject {
     /// question that comes with their first field (`askToShareFieldsIfUndecided`) or here in Settings.
     /// Detected pitches never touch the personal field list.
     var contributeDetectedFields: Bool {
-        get { defaults.bool(forKey: Key.contributeDetectedFields) }
+        get { Self.sharesFields(in: defaults) }
         set {
             defaults.set(newValue, forKey: Key.contributeDetectedFields)
             defaults.set(true, forKey: Key.askedToShareFields)
+            // Fields already waiting to be sent are not sent either.
+            if !newValue { NotificationCenter.default.post(name: .fieldSharingTurnedOff, object: nil) }
             bump()
         }
+    }
+
+    /// Readable from anywhere (the upload queue asks just before it sends).
+    static func sharesFields(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: Key.contributeDetectedFields)
     }
 
     /// Whether the question about sharing a field's outline is on screen.

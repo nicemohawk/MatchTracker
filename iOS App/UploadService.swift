@@ -14,9 +14,14 @@ final class UploadService: ObservableObject {
     @Published private(set) var isUploading = false
     /// Uploads waiting in the persistent retry queue (surfaced in Settings).
     @Published private(set) var pendingUploadCount = 0
+    /// Uploads the server refused. They stay on the phone and aren't sent again until the app is updated.
+    @Published private(set) var refusedUploadCount = 0
 
     /// Persistent retry queue; created once an API key exists (it needs a live client).
     private var queue: UploadQueue?
+
+    /// Deleting the player's server data. Its marker holds uploads and registration until the server has answered.
+    private var serverDeletion: ServerDataDeletion?
 
     /// Shared transport circuit breaker: a run of TLS/unreachable-host failures on any path (queue
     /// flush or live relay) suspends further attempts for a cooldown, so a misconfigured endpoint
@@ -49,6 +54,28 @@ final class UploadService: ObservableObject {
             guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
             MainActor.assumeIsolated { self?.replaceQueuedTeamCode(old, with: new) }
         }
+        fieldSharingObserver = NotificationCenter.default.addObserver(forName: .fieldSharingTurnedOff, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.discardQueuedFields() }
+        }
+    }
+
+    private var fieldSharingObserver: NSObjectProtocol?
+
+    /// The player stopped sharing: field outlines already queued don't go.
+    private func discardQueuedFields() {
+        makeQueueIfNeeded()
+        queue?.discard(kind: .fields)
+        updateCounts()
+    }
+
+    private func updateCounts() {
+        pendingUploadCount = queue?.retryableCount ?? 0
+        refusedUploadCount = queue?.refusedCount ?? 0
+    }
+
+    /// Whether a request to delete the server data has gone unanswered. Nothing is sent meanwhile.
+    private var isHoldingForServerDeletion: Bool {
+        ServerDataDeletion.isPending(in: defaults)
     }
 
     private static func isRevoked(_ error: Error) -> Bool {
@@ -69,6 +96,8 @@ final class UploadService: ObservableObject {
     /// Gets this device its secret at launch, so the first team call doesn't wait for it. Best-effort.
     func registerDevice() async {
         guard DeviceRegistration.isSendingPermitted else { return }
+        await finishPendingServerDeletion()
+        guard !isHoldingForServerDeletion else { return }
         #if DEBUG
         if TeamService.usesNoNetwork { return }
         #endif
@@ -120,18 +149,36 @@ final class UploadService: ObservableObject {
 
     private func makeQueueIfNeeded() {
         guard queue == nil, let client else { return }
-        queue = UploadQueue(directory: AppGroup.containerURL, client: client, breaker: breaker)
-        pendingUploadCount = queue?.retryableCount ?? 0
+        let queue = UploadQueue(directory: AppGroup.containerURL, client: client, breaker: breaker,
+                                isAllowed: { [defaults] kind in kind != .fields || SettingsStore.sharesFields(in: defaults) })
+        self.queue = queue
+        serverDeletion = ServerDataDeletion(defaults: defaults, queue: queue) {
+            try await client.perform { try await $0.requestDeletion() }
+        }
+        updateCounts()
+    }
+
+    /// If the app was closed while a deletion was waiting for the server, asks again before anything is sent.
+    private func finishPendingServerDeletion() async {
+        guard isHoldingForServerDeletion else { return }
+        makeQueueIfNeeded()
+        guard await serverDeletion?.finishIfPending() == true else { return }
+        pendingUploadCount = 0
+        refusedUploadCount = 0
+        SystemSurfaces.erase()
+        settings.leftTeams = []
+        for membership in settings.teamMemberships { AppEnvironment.current?.leaveTeam(membership.code) }
     }
 
     /// Attempt everything due in the retry queue; safe to call anytime.
     func flushQueue() async {
-        guard !isDeletingServerData else { return }
+        await finishPendingServerDeletion()
+        guard !isHoldingForServerDeletion else { return }
         makeQueueIfNeeded()
         guard let queue else { return }
         if breaker.allowsRequest() { await TeamService.tellServerAboutTeams() }
         let remaining = await queue.flush()
-        pendingUploadCount = remaining
+        updateCounts()
         if await DeviceRegistration.registrar.isRevoked {
             status = TeamService.explain(DeviceRegistrationError.revoked)
         } else if remaining > 0 {
@@ -191,7 +238,7 @@ final class UploadService: ObservableObject {
 
     /// Upload matches not yet sent. Called after new records arrive.
     func autoUpload(_ summaries: [MatchSummary]) {
-        guard DeviceRegistration.isSendingPermitted else { return }
+        guard DeviceRegistration.isSendingPermitted, !isHoldingForServerDeletion else { return }
         // Only a team can see matches, so without one they stay on the phone.
         let pending = summaries.filter { !uploadedIDs.contains($0.id) && teamCode(for: $0) != nil }
         guard !pending.isEmpty else { return }
@@ -211,6 +258,7 @@ final class UploadService: ObservableObject {
 
     private func upload(summaries: [MatchSummary], markUploaded: Bool, onlyToTeams: Bool = false) async {
         let discardCount = discardedAllUploadsCount
+        guard !isHoldingForServerDeletion else { return }
         guard let client else {
             status = String(localized: "Teams aren't available on this device")
             return
@@ -240,7 +288,7 @@ final class UploadService: ObservableObject {
         }
         guard !payloads.isEmpty else { status = String(localized: "Nothing to upload"); return }
         // Loading takes a while: if the player deleted their server data meanwhile, nothing is queued now.
-        guard discardCount == discardedAllUploadsCount else { return }
+        guard discardCount == discardedAllUploadsCount, !isHoldingForServerDeletion else { return }
 
         // Route through the persistent queue: an immediate flush sends them now when the network
         // cooperates, and anything that fails survives relaunches and retries with backoff.
@@ -252,12 +300,18 @@ final class UploadService: ObservableObject {
                 }
                 if markUploaded { markIDs(sentIDs) }
                 // A team only takes matches from its members.
-                if breaker.allowsRequest(), !isDeletingServerData { await TeamService.tellServerAboutTeams() }
+                if breaker.allowsRequest(), !isHoldingForServerDeletion { await TeamService.tellServerAboutTeams() }
                 let remaining = await queue.flush()
-                pendingUploadCount = remaining
-                status = remaining == 0
-                    ? String(localized: "Uploaded \(payloads.count) matches")
-                    : String(localized: "\(remaining) uploads queued for retry")
+                updateCounts()
+                // What the server turned away isn't uploaded, whatever the queue now holds.
+                let refused = queue.pending.filter { upload in upload.refusal != nil && sentIDs.contains(upload.id) }.count
+                status = if remaining > 0 {
+                    String(localized: "\(remaining) uploads queued for retry")
+                } else if refused > 0 {
+                    String(localized: "The server refused \(refused) of \(payloads.count) matches")
+                } else {
+                    String(localized: "Uploaded \(payloads.count) matches")
+                }
             } catch {
                 status = Self.isRevoked(error) ? TeamService.explain(error) : String(localized: "Upload failed: \(error.localizedDescription)")
             }
@@ -288,7 +342,7 @@ final class UploadService: ObservableObject {
     func discardUploads(teamCode: String) {
         makeQueueIfNeeded()
         queue?.discardMatches(teamCode: teamCode)
-        pendingUploadCount = queue?.retryableCount ?? 0
+        updateCounts()
     }
 
     /// Nothing waiting is sent.
@@ -296,10 +350,8 @@ final class UploadService: ObservableObject {
         discardedAllUploadsCount += 1
         makeQueueIfNeeded()
         queue?.discardAll()
-        pendingUploadCount = 0
+        updateCounts()
     }
-
-    private var isDeletingServerData = false
 
     /// Counts the times everything was discarded, so an upload that was being prepared can tell.
     private var discardedAllUploadsCount = 0
@@ -337,32 +389,31 @@ final class UploadService: ObservableObject {
         return try await client.perform { try await $0.exportData() }
     }
 
-    /// Nothing is sent while the server deletes: a queued upload landing after it would put the data
-    /// back. When it's done, whatever was waiting is discarded; when it fails, sending resumes.
+    /// Nothing is sent from the moment this is asked: a queued upload landing after the server has
+    /// deleted would put the data back, so a marker is written first and holds uploads and registration
+    /// even if the app is closed (see `ServerDataDeletion`). When it's done, whatever was waiting is
+    /// discarded; when the server refuses, sending resumes. When there is no answer, it is asked again
+    /// at the next launch.
     func requestServerDeletion() async throws {
-        guard let client else { throw PrivacyError.unavailableOnThisDevice }
+        guard client != nil else { throw PrivacyError.unavailableOnThisDevice }
         makeQueueIfNeeded()
-        isDeletingServerData = true
-        await queue?.suspend()
-        defer {
-            isDeletingServerData = false
-            queue?.resume()
-        }
-        try await client.perform { try await $0.requestDeletion() }
+        guard let serverDeletion else { throw PrivacyError.unavailableOnThisDevice }
+        try await serverDeletion.run()
         discardAllUploads()
     }
 
     // MARK: - Fields
 
     func uploadFields() async {
-        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields else { return }
+        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields, !isHoldingForServerDeletion else { return }
         guard let client else { status = String(localized: "Teams aren't available on this device"); return }
         let toUpload = fields.fields
         guard !toUpload.isEmpty else { return }
         makeQueueIfNeeded()
         if let queue {
             try? queue.enqueue(fields: toUpload)
-            pendingUploadCount = await queue.flush()
+            _ = await queue.flush()
+            updateCounts()
         } else {
             do {
                 try await client.perform { try await $0.post(fields: toUpload) }
@@ -377,13 +428,14 @@ final class UploadService: ObservableObject {
     /// field list, and only when the user has opted in. Best-effort — failures survive in the
     /// queue and retry later.
     func contributeSeeds(_ seeds: [FieldModel]) async {
-        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields else { return }
+        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields, !isHoldingForServerDeletion else { return }
         guard !seeds.isEmpty else { return }
         makeQueueIfNeeded()
         guard let queue else { return }
         do {
             try queue.enqueue(fields: seeds)
-            pendingUploadCount = await queue.flush()
+            _ = await queue.flush()
+            updateCounts()
         } catch {
             MatchLog.error("Seed contribution failed: \(error.localizedDescription)", category: "seed")
         }

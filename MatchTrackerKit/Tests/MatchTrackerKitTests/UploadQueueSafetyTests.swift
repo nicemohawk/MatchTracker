@@ -70,41 +70,105 @@ final class UploadQueueSafetyTests: XCTestCase {
 
     // MARK: Refusals
 
-    func testFailuresThatWillRepeatAreRefusedAndTheRestKeepRetrying() {
-        for status in [400, 403, 413, 415, 422] {
-            XCTAssertNotNil(UploadFailurePolicy.refusal(for: APIError.httpStatus(status)), "\(status)")
+    func testOnlyFailuresThatWillRepeatCountAsRefusals() {
+        for status in [400, 413, 415, 422] {
+            XCTAssertEqual(UploadFailurePolicy.refusal(for: APIError.httpStatus(status)), .needsRepeating("HTTP \(status)"), "\(status)")
         }
-        for status in [401, 402, 404, 408, 425, 429, 500, 502, 503] {
+        for status in [401, 402, 403, 404, 408, 425, 429, 500, 502, 503] {
             XCTAssertNil(UploadFailurePolicy.refusal(for: APIError.httpStatus(status)), "\(status)")
         }
-        XCTAssertEqual(UploadFailurePolicy.refusal(for: APIError.rejected(status: 422, reason: "too_many_points")), "HTTP 422 (too_many_points)")
+        XCTAssertEqual(UploadFailurePolicy.refusal(for: APIError.rejected(status: 422, reason: "too_many_points")), .needsRepeating("HTTP 422 (too_many_points)"))
         XCTAssertNil(UploadFailurePolicy.refusal(for: APIError.rejected(status: 429, reason: "slow_down")))
         XCTAssertNil(UploadFailurePolicy.refusal(for: APIError.deviceSecret(.invalid)), "a 403 about the secret gets mended, not given up on")
         XCTAssertNil(UploadFailurePolicy.refusal(for: APIError.teamSubscriptionRequired))
         XCTAssertNil(UploadFailurePolicy.refusal(for: URLError(.notConnectedToInternet)))
-        XCTAssertNotNil(UploadFailurePolicy.refusal(for: DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: ""))))
+        XCTAssertEqual(UploadFailurePolicy.refusal(for: DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: ""))), .permanent("payload can't be read"))
     }
 
-    func testARefusedUploadStaysOnDiskAndIsNotSentAgain() async throws {
+    func testA403IsPermanentOnlyWithAReasonTheAppRecognises() {
+        XCTAssertEqual(UploadFailurePolicy.refusal(for: APIError.rejected(status: 403, reason: "removed")), .permanent("HTTP 403 (removed)"))
+        XCTAssertNil(UploadFailurePolicy.refusal(for: APIError.rejected(status: 403, reason: "something_new")))
+        XCTAssertNil(UploadFailurePolicy.refusal(for: APIError.rejected(status: 403, reason: nil)))
+        XCTAssertNil(UploadFailurePolicy.refusal(for: APIError.httpStatus(403)), "a proxy or captive portal")
+    }
+
+    func testAProxysForbiddenIsRetriedNotRetired() async throws {
+        StubURLProtocol.reset(statusCode: 403, body: Data("<html>blocked</html>".utf8))
+        let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient(), appBuild: "1")
+        try queue.enqueue(match: payload())
+        let remaining = await queue.flush()
+        XCTAssertEqual(remaining, 1)
+        XCTAssertNil(queue.pending.first?.refusal)
+        XCTAssertEqual(queue.pending.first?.attempts, 1)
+    }
+
+    func testAMalformedAnswerIsRefusedOnlyWhenItRepeatsFromAnotherBuildOrADayLater() async throws {
         StubURLProtocol.reset(statusCode: 422)
         let directory = try makeDirectory()
-        let queue = UploadQueue(directory: directory, client: stubbedClient())
+        let queue = UploadQueue(directory: directory, client: stubbedClient(), appBuild: "1")
+        try queue.enqueue(match: payload())
+
+        _ = await queue.flush()
+        XCTAssertNil(queue.pending.first?.refusal, "once may be a server mid-deploy")
+        XCTAssertEqual(queue.pending.first?.refusalCount, 1)
+        XCTAssertEqual(queue.retryableCount, 1)
+
+        // The same build again, straight away, is not a second opinion.
+        queue.makeDue()
+        _ = await queue.flush()
+        XCTAssertNil(queue.pending.first?.refusal)
+
+        // The next build is asked again, and refused again.
+        let nextBuild = UploadQueue(directory: directory, client: stubbedClient(), appBuild: "2")
+        nextBuild.makeDue()
+        _ = await nextBuild.flush()
+        XCTAssertEqual(nextBuild.pending.first?.refusal, "HTTP 422")
+        XCTAssertEqual(nextBuild.refusedCount, 1)
+        XCTAssertEqual(nextBuild.retryableCount, 0, "nothing left to try")
+    }
+
+    func testARefusedUploadStaysOnDiskAndIsNotSentAgainByTheBuildThatSawItRefused() async throws {
+        StubURLProtocol.reset(statusCode: 403, body: Data(#"{"reason":"removed"}"#.utf8))
+        let directory = try makeDirectory()
+        let queue = UploadQueue(directory: directory, client: stubbedClient(), appBuild: "1")
         try queue.enqueue(match: payload())
 
         let remaining = await queue.flush()
         XCTAssertEqual(remaining, 0, "nothing left to try")
         XCTAssertEqual(queue.pending.count, 1, "kept")
-        XCTAssertEqual(queue.pending.first?.refusal, "HTTP 422")
+        XCTAssertEqual(queue.pending.first?.refusal, "HTTP 403 (removed)")
+        XCTAssertEqual(queue.refusedCount, 1)
         XCTAssertEqual(StubURLProtocol.recorder.requests.count, 1)
 
         _ = await queue.flush()
         XCTAssertEqual(StubURLProtocol.recorder.requests.count, 1, "not sent again")
 
-        let reloaded = UploadQueue(directory: directory, client: stubbedClient())
-        XCTAssertEqual(reloaded.pending.first?.refusal, "HTTP 422", "still marked after a relaunch")
+        let reloaded = UploadQueue(directory: directory, client: stubbedClient(), appBuild: "1")
+        XCTAssertEqual(reloaded.pending.first?.refusal, "HTTP 403 (removed)", "still marked after a relaunch")
         XCTAssertEqual(reloaded.retryableCount, 0)
-        reloaded.discardAll()
-        XCTAssertTrue(uploadFiles(in: directory).isEmpty, "deleting the player's data takes refused uploads too")
+
+        // A new build tries it once more.
+        StubURLProtocol.reset(statusCode: 204)
+        let updated = UploadQueue(directory: directory, client: stubbedClient(), appBuild: "2")
+        XCTAssertEqual(updated.retryableCount, 1)
+        _ = await updated.flush()
+        XCTAssertTrue(updated.pending.isEmpty, "it went through this time")
+        XCTAssertEqual(StubURLProtocol.recorder.requests.count, 1)
+    }
+
+    func testARefusedUploadRefusedAgainByTheNextBuildWaitsForTheOneAfter() async throws {
+        StubURLProtocol.reset(statusCode: 403, body: Data(#"{"reason":"removed"}"#.utf8))
+        let directory = try makeDirectory()
+        let first = UploadQueue(directory: directory, client: stubbedClient(), appBuild: "1")
+        try first.enqueue(match: payload())
+        _ = await first.flush()
+
+        let second = UploadQueue(directory: directory, client: stubbedClient(), appBuild: "2")
+        _ = await second.flush()
+        XCTAssertEqual(StubURLProtocol.recorder.requests.count, 2)
+        _ = await second.flush()
+        XCTAssertEqual(StubURLProtocol.recorder.requests.count, 2, "once per build")
+        XCTAssertEqual(second.refusedCount, 1)
     }
 
     func testBusyAndUnauthorisedServersAreRetried() async throws {
@@ -246,4 +310,138 @@ final class UploadQueueSafetyTests: XCTestCase {
         await queue.suspend()
         queue.resume()
     }
+
+    // MARK: Consent
+
+    private func field(_ name: String = "Home") -> FieldModel {
+        let corner = Coordinate2D(latitude: 40, longitude: -83)
+        return FieldModel(id: UUID(), name: name, createdAt: Date(timeIntervalSince1970: 0), outline: [corner],
+                          rectangle: OrientedRectangle(center: corner, lengthMeters: 100, widthMeters: 60, headingDegrees: 0, corners: []),
+                          source: .trained, observationCount: 1)
+    }
+
+    func testFieldsQueuedBeforeSharingWasTurnedOffAreNotSent() async throws {
+        StubURLProtocol.reset(statusCode: 204)
+        let sharing = LockedFlag(true)
+        let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient(),
+                                isAllowed: { kind in kind != .fields || sharing.value })
+        try queue.enqueue(fields: [field()])
+        try queue.enqueue(match: payload())
+        sharing.value = false
+
+        let remaining = await queue.flush()
+        XCTAssertEqual(remaining, 0)
+        XCTAssertEqual(StubURLProtocol.recorder.requests.count, 1, "the match only")
+        XCTAssertTrue(queue.pending.isEmpty, "the fields were dropped, not kept")
+    }
+
+    func testTurningSharingOffDiscardsQueuedFieldsAndLeavesMatches() throws {
+        let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
+        try queue.enqueue(fields: [field()])
+        try queue.enqueue(match: payload())
+        queue.discard(kind: .fields)
+        XCTAssertEqual(queue.pending.map(\.kind), [.match])
+    }
+
+    func testUploadingFieldsAgainWhileOfflineAddsToOneBatch() throws {
+        let directory = try makeDirectory()
+        let queue = UploadQueue(directory: directory, client: stubbedClient())
+        let first = field("First")
+        try queue.enqueue(fields: [first])
+        try queue.enqueue(fields: [first])
+        var renamed = first
+        renamed.name = "Renamed"
+        try queue.enqueue(fields: [renamed, field("Second")])
+
+        XCTAssertEqual(queue.pending.count, 1)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let batch = try decoder.decode([FieldModel].self, from: try XCTUnwrap(queue.pending.first).payloadJSON)
+        XCTAssertEqual(batch.map(\.name).sorted(), ["Renamed", "Second"])
+        XCTAssertEqual(uploadFiles(in: directory).count, 1)
+    }
+
+    // MARK: Deleting server data
+
+    private func defaultsSuite() -> UserDefaults {
+        let name = "deletion-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
+
+    func testTheDeletionMarkerHoldsUploadsAcrossAKillUntilTheServerAnswers() async throws {
+        StubURLProtocol.reset(statusCode: 204)
+        let directory = try makeDirectory()
+        let defaults = defaultsSuite()
+        let queue = UploadQueue(directory: directory, client: stubbedClient())
+        try queue.enqueue(match: payload())
+
+        // The request goes out, and no answer arrives before the app is killed.
+        let silent = ServerDataDeletion(defaults: defaults, queue: queue) { throw URLError(.timedOut) }
+        do { try await silent.run(); XCTFail("no answer") } catch {}
+        XCTAssertTrue(ServerDataDeletion.isPending(in: defaults))
+        _ = await queue.flush()
+        XCTAssertTrue(StubURLProtocol.recorder.requests.isEmpty, "held")
+
+        // The next launch asks again before sending anything, and then discards what was queued.
+        let relaunched = UploadQueue(directory: directory, client: stubbedClient())
+        let requests = RequestCounter()
+        let deletion = ServerDataDeletion(defaults: defaults, queue: relaunched) { requests.increment() }
+        let deleted = await deletion.finishIfPending()
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(requests.value, 1)
+        XCTAssertFalse(ServerDataDeletion.isPending(in: defaults))
+        XCTAssertTrue(relaunched.pending.isEmpty, "what was queued is not put back")
+        XCTAssertTrue(uploadFiles(in: directory).isEmpty)
+    }
+
+    func testAServerThatSaysNoLetsUploadsResume() async throws {
+        StubURLProtocol.reset(statusCode: 204)
+        let defaults = defaultsSuite()
+        let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
+        try queue.enqueue(match: payload())
+        let deletion = ServerDataDeletion(defaults: defaults, queue: queue) { throw APIError.httpStatus(403) }
+        do { try await deletion.run(); XCTFail("refused") } catch {}
+        XCTAssertFalse(ServerDataDeletion.isPending(in: defaults), "rolled back")
+        _ = await queue.flush()
+        XCTAssertEqual(StubURLProtocol.recorder.requests.count, 1, "uploads go on")
+    }
+
+    func testTwoDeletionRequestsAtOnceSendOne() async throws {
+        let defaults = defaultsSuite()
+        let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
+        let requests = RequestCounter()
+        let deletion = ServerDataDeletion(defaults: defaults, queue: queue) {
+            requests.increment()
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        async let first: Void = deletion.run()
+        try await Task.sleep(for: .milliseconds(50))
+        do {
+            try await deletion.run()
+            XCTFail("the second should have been turned away")
+        } catch {
+            XCTAssertEqual(error as? ServerDataDeletion.DeletionError, .alreadyInProgress)
+        }
+        try await first
+        XCTAssertEqual(requests.value, 1)
+        XCTAssertFalse(deletion.isPending)
+    }
+}
+
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Bool
+    init(_ value: Bool) { stored = value }
+    var value: Bool {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
+private final class RequestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func increment() { lock.withLock { count += 1 } }
+    var value: Int { lock.withLock { count } }
 }

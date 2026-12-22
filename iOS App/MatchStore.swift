@@ -868,6 +868,8 @@ final class MatchStore: ObservableObject {
     /// match is a harmless no-op pass over the same steps.
     func delete(_ summary: MatchSummary) async -> DeleteOutcome {
         MatchLog.info("deleting match \(summary.id)", category: "matchstore")
+        // First, and for good: the watch may still send this match, and it mustn't come back.
+        AppGroup.deletedMatchRecords.insert(summary.id)
         try? FileManager.default.removeItem(at: AppGroup.matchRecordURL(for: summary.id))
         changedDuringRefresh?[summary.id] = .some(nil)
         SidelineVideoStore.shared.removeAll(for: summary.id)
