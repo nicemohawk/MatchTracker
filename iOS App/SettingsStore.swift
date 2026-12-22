@@ -37,6 +37,7 @@ final class SettingsStore: ObservableObject {
         static let consentGuardianName = "consentGuardianName"
         static let consentAcknowledgedAt = "consentAcknowledgedAt"
         static let contributeDetectedFields = "contributeDetectedFields"
+        static let askedToShareFields = "askedToShareFields"
         static let asksAfterMatches = "asksAfterMatches"
         static let playHabits = "playHabits"
         static let units = "units"
@@ -120,15 +121,33 @@ final class SettingsStore: ObservableObject {
         set { defaults.set(newValue, forKey: Key.asksAfterMatches); bump() }
     }
 
-    /// Whether nearby pitches detected on-device from satellite imagery are contributed to the
-    /// community field database as low-confidence seeds. Default on; the seed uploads never touch
-    /// the personal field list.
+    /// Whether the outlines of this player's fields, and pitches detected nearby from satellite imagery,
+    /// are shared with the community field database. Off until the player says yes, once, in the
+    /// question that comes with their first field (`askToShareFieldsIfUndecided`) or here in Settings.
+    /// Detected pitches never touch the personal field list.
     var contributeDetectedFields: Bool {
-        get {
-            guard defaults.object(forKey: Key.contributeDetectedFields) != nil else { return true }
-            return defaults.bool(forKey: Key.contributeDetectedFields)
+        get { defaults.bool(forKey: Key.contributeDetectedFields) }
+        set {
+            defaults.set(newValue, forKey: Key.contributeDetectedFields)
+            defaults.set(true, forKey: Key.askedToShareFields)
+            bump()
         }
-        set { defaults.set(newValue, forKey: Key.contributeDetectedFields); bump() }
+    }
+
+    /// Whether the question about sharing a field's outline is on screen.
+    @Published private(set) var isAskingToShareFields = false
+
+    /// Asks, once, when a field has been created or found, unless the player has already chosen.
+    func askToShareFieldsIfUndecided() {
+        guard !defaults.bool(forKey: Key.askedToShareFields),
+              defaults.object(forKey: Key.contributeDetectedFields) == nil else { return }
+        isAskingToShareFields = true
+    }
+
+    /// The answer to that question. Not answering (dismissing it) counts as no, and it isn't asked again.
+    func answerShareFieldsQuestion(share: Bool) {
+        isAskingToShareFields = false
+        contributeDetectedFields = share
     }
 
     // MARK: - Team memberships (multi-team)
