@@ -78,10 +78,10 @@ for path in files:
 #
 # This is a tripwire, not proof. It works from what is allowed rather than what is known to be bad:
 # a message must be one plain string literal (or `String(format:)` with a literal format), and each
-# value put into it must look harmless. A bare variable, a location, a record, a field, an error
-# whose text may hold a URL, a message built with `+` or passed in as a variable, or a raw or
-# multi-line literal is refused until somebody has looked at it and either logged something safer or
-# listed it in `ALLOWED_LOG_EXPRESSIONS` below.
+# value put into it must be a count, an id, a file name, an error's description, an accuracy, a
+# number or something else on the allow-lists below. Anything else, including a variable whose name
+# was never seen before, is refused until somebody has looked at it and either logged something
+# safer or listed it in `ALLOWED_LOG_EXPRESSIONS`.
 
 # What is safe to say about anything: how many, what kind (an enum's raw value), an id, an error's
 # description, a file name, how accurate a fix was.
@@ -103,9 +103,91 @@ ALLOWED_LOG_PHRASES = [
     r"\blocationManager\.(?:authorizationStatus|accuracyAuthorization)\b", r"\bmanager\.(?:authorizationStatus|accuracyAuthorization)\b",
     r"\brecord\.reportedPositions\?",
 ]
-# (file, expression) pairs that were looked at and are fine where they are.
+# Words that may stand alone in what is left of an expression once the safe parts are taken out:
+# conversions and arithmetic on numbers, and literals.
+ALLOWED_LOG_WORDS = {"Int", "Double", "Float", "Int64", "UInt", "max", "min", "abs", "round", "rounded", "nil", "true", "false"}
+# (file, expression) pairs that were looked at and are fine where they are: durations, counts,
+# phases and states of the recording, and the reason something was refused.
 ALLOWED_LOG_EXPRESSIONS = {
     ("Watch App/ControlsView.swift", "name"),  # the label of the control that was tapped
+    ("MatchTrackerKit/Sources/MatchTrackerKit/UploadQueue.swift", 'refusal.reason'),
+    ("Watch App/AppGroupStorage.swift", 'identifier'),
+    ("Watch App/ControlsView.swift", 'workoutManager.phase'),
+    ("Watch App/FieldTrainer.swift", 'Int(distanceWalked)'),
+    ("Watch App/FieldTrainer.swift", 'Int(gap)'),
+    ("Watch App/FieldTrainer.swift", 'density'),
+    ("Watch App/FieldTrainer.swift", 'distanceWalked'),
+    ("Watch App/FieldTrainer.swift", 'duration'),
+    ("Watch App/FieldTrainer.swift", 'gap ?? 0'),
+    ("Watch App/FieldTrainer.swift", 'reason'),
+    ("Watch App/FieldTrainer.swift", 'self.sampleCount'),
+    ("Watch App/FieldTrainer.swift", 'walkLooksSparse'),
+    ("Watch App/FieldTrainer.swift", '''walkLooksSparse ? "true" : "false"'''),
+    ("Watch App/MainThreadWatchdog.swift", '''String(format: "%.1f", latency)'''),
+    ("Watch App/MatchHeat.swift", 'Int(Date().timeIntervalSince(started) * 1000)'),
+    ("Watch App/MatchTrackerWatchApp.swift", 'String(describing: phase)'),
+    ("Watch App/MatchTrackerWatchApp.swift", 'manager.phase'),
+    ("Watch App/MatchTrackerWatchApp.swift", 'phase'),
+    ("Watch App/RouteRecorder.swift", 'Int(duration)'),
+    ("Watch App/RouteRecorder.swift", 'Int(longestGap)'),
+    ("Watch App/RouteRecorder.swift", 'Int(monitor.silence(at: now))'),
+    ("Watch App/RouteRecorder.swift", 'current'),
+    ("Watch App/RouteRecorder.swift", 'manager.accuracyAuthorization == .fullAccuracy'),
+    ("Watch App/RouteRecorder.swift", '''offsets.first.map { "\(Int($0)) s" } ?? "never"'''),
+    ("Watch App/RouteRecorder.swift", 'reason'),
+    ("Watch App/RouteRecorder.swift", 'signal'),
+    ("Watch App/RouteRecorder.swift", 'signal == .good'),
+    ("Watch App/SessionView.swift", 'Int(away)'),
+    ("Watch App/WatchSettings.swift", 'loaded.formatHistory.predicted(on: Date()).rawValue'),
+    ("Watch App/WatchSettings.swift", 'loaded.refereeMode'),
+    ("Watch App/WatchSettings.swift", 'newValue'),
+    ("Watch App/WorkoutManager.swift", 'Int(Date().timeIntervalSince(matchStartDate))'),
+    ("Watch App/WorkoutManager.swift", 'Int(Date().timeIntervalSince(start))'),
+    ("Watch App/WorkoutManager.swift", 'Int(age)'),
+    ("Watch App/WorkoutManager.swift", 'Int(level * 100)'),
+    ("Watch App/WorkoutManager.swift", 'Int(now.timeIntervalSince(end) / 60)'),
+    ("Watch App/WorkoutManager.swift", 'Int(question.end.timeIntervalSince(matchStartDate) / 60)'),
+    ("Watch App/WorkoutManager.swift", 'Int(seconds)'),
+    ("Watch App/WorkoutManager.swift", 'Int(workout.endDate.timeIntervalSince(workout.startDate))'),
+    ("Watch App/WorkoutManager.swift", '''String(format: "%02d", elapsed % 60)'''),
+    ("Watch App/WorkoutManager.swift", 'WatchSettings.refereeMode'),
+    ("Watch App/WorkoutManager.swift", 'attempt'),
+    ("Watch App/WorkoutManager.swift", '''boundaries.joined(separator: ", ")'''),
+    ("Watch App/WorkoutManager.swift", 'collectionBegan'),
+    ("Watch App/WorkoutManager.swift", 'detector.motion.canTell'),
+    ("Watch App/WorkoutManager.swift", '''detector.motion.runningLevel.map { String(format: "%.2f", $0) } ?? "unknown"'''),
+    ("Watch App/WorkoutManager.swift", 'elapsed / 60'),
+    ("Watch App/WorkoutManager.swift", '''event.kind == .subOut ? "OUT" : "IN"'''),
+    ("Watch App/WorkoutManager.swift", 'hadLeft'),
+    ("Watch App/WorkoutManager.swift", '''haptic ? "user" : "system"'''),
+    ("Watch App/WorkoutManager.swift", 'minute'),
+    ("Watch App/WorkoutManager.swift", 'phase'),
+    ("Watch App/WorkoutManager.swift", '''recovered == nil ? "gone" : "recovered"'''),
+    ("Watch App/WorkoutManager.swift", '''session == nil ? "absent" : "live"'''),
+    ("Watch App/WorkoutManager.swift", 'sessionAttempts'),
+    ("Watch App/WorkoutManager.swift", 'trigger'),
+    ("Watch App/WorkoutManager.swift", 'why'),
+    ("Watch App/WorkoutManager.swift", 'workout != nil'),
+    ("iOS App/AppGroup.swift", 'identifier'),
+    ("iOS App/BacklogImporter.swift", '''isCancelled ? " (cancelled)" : ""'''),
+    ("iOS App/BacklogImporter.swift", 'recoveredFromRuns'),
+    ("iOS App/BacklogImporter.swift", 'routelessImported'),
+    ("iOS App/BacklogImporter.swift", 'soccerImported'),
+    ("iOS App/ConnectivityManager.swift", 'watchVersion'),
+    ("iOS App/DiagnosticArchive.swift", 'Int(fraction * 100)'),
+    ("iOS App/DiagnosticArchive.swift", 'size ?? -1'),
+    ("iOS App/DiagnosticArchiveImport.swift", 'Int(fraction * 100)'),
+    ("iOS App/DiagnosticArchiveImport.swift", 'summary.caption'),
+    ("iOS App/DiagnosticArchiveImport.swift", 'summary.fieldsImported'),
+    ("iOS App/DiagnosticArchiveImport.swift", 'summary.manifest'),
+    ("iOS App/FieldsModel.swift", 'id'),
+    ("iOS App/MatchDetailModel.swift", 'matchIdentifier'),
+    ("iOS App/MatchStore.swift", '''String(format: "%.0f", Date().timeIntervalSince(since) * 1000)'''),
+    ("iOS App/MatchStore.swift", 'phase'),
+    ("iOS App/SatelliteFieldDetector.swift", 'best.score'),
+    ("iOS App/SatelliteFieldDetector.swift", 'overlapFraction(between: snapped, and: rectangle) * 100'),
+    ("iOS App/SatelliteFieldDetector.swift", 'spanMeters'),
+    ("iOS App/UploadService.swift", 'AppGroup.identifier'),
 }
 
 
@@ -199,6 +281,9 @@ def expression_problem(expression):
         sensitive = [part for part in parts if part in SENSITIVE_WORDS]
         if sensitive:
             return f"`{word}` may say where someone was, who they are or what unlocks a team"
+    for word in re.findall(r"[A-Za-z_]\w*", reduced):
+        if word not in ALLOWED_LOG_WORDS:
+            return f"`{word}` isn't on the allow-list: log a count, an id or a number, or add the expression to ALLOWED_LOG_EXPRESSIONS"
     return None
 
 
@@ -221,7 +306,7 @@ def log_call_problems(path, text, call_start, call_end):
     if literal[end:].strip():
         problems.append("the message is built with more than one piece (`+` or similar); use one literal")
     for expression in found + format_arguments:
-        if (path, expression.strip()) in ALLOWED_LOG_EXPRESSIONS:
+        if (path, " ".join(expression.split())) in ALLOWED_LOG_EXPRESSIONS:
             continue
         reason = expression_problem(expression)
         if reason:
@@ -258,6 +343,11 @@ if "--self-test" in sys.argv:
         'MatchLog.info("\\(samples.map(\\.bpm))")': "heart rate samples",
         'MatchLog.info("\\(player.name)")': "a name",
         'MatchLog.info("\\(url)")': "a url",
+        'MatchLog.info("\\(update)")': "a variable never seen before",
+        'MatchLog.info("\\(summary)")': "a variable never seen before",
+        'MatchLog.info("\\(self)")': "self",
+        'MatchLog.info("\\(x)")': "a bare name",
+        'MatchLog.info("took \\(Int(elapsed)) s")': "a number of unknown origin",
     }
     accepted = {
         'MatchLog.info("saved \\(samples.count) samples")': "a count",
@@ -266,8 +356,8 @@ if "--self-test" in sys.argv:
         'MatchLog.info("deleting \\(workout.uuid.uuidString.prefix(8))")': "a short id",
         'MatchLog.error("failed: \\(error.localizedDescription)", category: "x")': "an error description",
         'MatchLog.info("state \\(state.rawValue)")': "an enum",
-        'MatchLog.info(String(format: "fit %.0f m", length), category: "x")': "a formatted number",
-        'MatchLog.info("took \\(Int(elapsed)) s")': "a number",
+        'MatchLog.info(String(format: "fit %.0f", samples.count), category: "x")': "a formatted count",
+        'MatchLog.info("took \\(Int(max(1, items.count))) s")': "arithmetic on a count",
         '// MatchLog.info("\\(location)")\nlet x = 1': "a comment",
     }
     failures = []

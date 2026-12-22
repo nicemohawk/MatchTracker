@@ -176,6 +176,9 @@ final class UploadService: ObservableObject {
         refusedUploadCount = 0
         settings.confirmedTeams = []
         defaults.removeObject(forKey: uploadedKey)
+        // Usage counts start over under a new random id the next time analytics starts.
+        AnalyticsInstallIdentifier.standard.reset()
+        AnalyticsCenter.shared = NoAnalytics()
     }
 
     /// Attempt everything due in the retry queue; safe to call anytime.
