@@ -1,140 +1,88 @@
-# Spends macOS minutes only when they can tell something. The Linux checks run on every push.
-# A Mac runs the Kit tests and builds the apps only for a ready pull request into master whose app
-# code changed. The UI tests (phone smoke and watch) run only when started by hand.
+# No GitHub-hosted macOS runners: they burn minutes. Linux checks run on every push. The Mac checks
+# run on the self-hosted runner on the mini, once per pull request, when it's labelled
+# ready-to-merge; anywhere else, run scripts/ci-local.sh by hand.
 name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, labeled]
   push:
-  workflow_dispatch:
-    inputs:
-      ui_tests:
-        description: Run the phone smoke and watch UI tests
-        type: boolean
-        default: false
-
-# A newer push makes an older run's result worthless.
-concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
-env:
-  # The UI tests need named simulators, so they pin the Xcode the app is tested with locally.
-  XCODE: "27.2"
-  IOS_DEVICE: iPhone 17 Pro
-  WATCH_DEVICE: Apple Watch Series 11 (46mm)
-
 jobs:
   checks:
     name: Checks (Linux)
+    # A newer push makes an older run's result worthless. The action is in the group so adding a
+    # label doesn't cancel the checks of the push it labels.
+    concurrency:
+      group: linux-${{ github.event_name }}-${{ github.event.action }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      app: ${{ steps.changes.outputs.app }}
+      builds: ${{ steps.changes.outputs.builds }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
       - name: Lint workflows
-        uses: docker://rhysd/actionlint:1.7.12
+        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
         with:
           args: -color
       - name: Repository checks
         run: python3 scripts/ci-checks.py
-      - name: What changed
+      - name: The Mac check script is there and runnable
+        run: test -x scripts/ci-local.sh && bash -n scripts/ci-local.sh
+      - name: Does this change affect the build?
         id: changes
         env:
-          EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Nothing for a Mac to build until the app's package is in the tree.
-          if [ ! -f MatchTrackerKit/Package.swift ]; then echo "app=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if [ "$EVENT" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            echo "app=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          changed=$(git diff --name-only "$BASE" HEAD)
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only --no-renames "$BASE" HEAD)
           printf '%s\n' "$changed"
-          # Words, CI scripts, store text and the website don't need a Mac.
-          app=$(printf '%s\n' "$changed" | grep -vE '^(docs/|\.github/|scripts/|fastlane/|.*\.md$|LICENSE)' | grep -c . || true)
-          echo "app=$([ "$app" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          # Words alone don't need a Mac; everything else, the CI itself included, does.
+          builds=$(printf '%s\n' "$changed" | grep -vE '^(docs/.*|.*\.md|LICENSE)$' | grep -c . || true)
+          echo "builds=$([ "$builds" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-  apple:
-    name: Kit tests and app builds (macOS)
-    needs: checks
-    # Only pull requests into master pay for a Mac, and drafts are still being written.
+  build-and-test:
+    name: Kit tests and app builds (mini)
+    # Job level, so an unrelated label event can't cancel a running build; the label is in the group
+    # name too, so an event that will be skipped never cancels one that will run.
+    concurrency:
+      group: mac-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}
+      cancel-in-progress: true
+    # Only pull requests from this repository: the runner executes their code as Ben's user.
     if: >-
-      needs.checks.outputs.app == 'true' && github.event_name == 'pull_request' &&
-      github.base_ref == 'master' && github.event.pull_request.draft != true
-    runs-on: macos-26
+      github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'ready-to-merge') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, mini]
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      # The newest release the runner has, never a beta. GitHub may lag the Xcode used locally.
-      - name: Select the newest Xcode
-        run: |
-          sudo xcode-select -s "$(find /Applications -maxdepth 1 -name 'Xcode_*.app' ! -iname '*beta*' | sort -V | tail -1)"
-          xcodebuild -version
-      # Cheapest first: the Kit's tests take about a minute and catch most mistakes.
-      - name: MatchTrackerKit tests
-        working-directory: MatchTrackerKit
-        run: swift test --parallel
-      # Plain builds, unsigned: nothing runs, so CloudKit never meets the missing signature.
-      - name: Build the phone app
-        run: |
-          mkdir -p build
-          status=0
-          xcodebuild build -scheme MatchTracker -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation ARCHS=arm64 \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO > build/phone.log || status=$?
-          grep -E "error:|warning: unable|BUILD (SUCCEEDED|FAILED)" build/phone.log | sort -u | head -60
-          exit $status
-      - name: Build the watch app
-        run: |
-          status=0
-          xcodebuild build -scheme "MatchTracker Watch App" -destination "generic/platform=watchOS Simulator" \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation ARCHS=arm64 \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO > build/watch.log || status=$?
-          grep -E "error:|warning: unable|BUILD (SUCCEEDED|FAILED)" build/watch.log | sort -u | head -60
-          exit $status
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # No secrets, signing or deploys here. UI tests stay out until they pass on the mini.
+      - name: Kit tests, iOS and watch builds
+        run: scripts/ci-local.sh
 
-  ui:
-    name: Phone smoke and watch UI tests (macOS)
-    needs: checks
-    # The better part of an hour on a Mac, so only when asked for.
-    if: github.event_name == 'workflow_dispatch' && inputs.ui_tests
-    runs-on: macos-26
-    timeout-minutes: 75
+  # The one check the branch rules require. A skipped Mac job counts as passing on GitHub, so this
+  # fails unless the Mac job really ran green, or the change touches nothing that's built.
+  ci-passed:
+    name: CI passed
+    needs: [checks, build-and-test]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode
-        run: sudo xcode-select -s "/Applications/Xcode_${XCODE}.app"
-      - name: Phone smoke tests
+      - name: Linux checks, and the Mac job when the change affects the build
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          MAC: ${{ needs.build-and-test.result }}
+          BUILDS: ${{ needs.checks.outputs.builds }}
         run: |
-          set -o pipefail
-          xcodebuild test -scheme MatchTracker -destination "platform=iOS Simulator,name=$IOS_DEVICE" \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO \
-            -only-testing:"MatchTracker UITests/SmokeTests" \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
-            -resultBundlePath build/smoke.xcresult | tail -60
-      - name: Watch saves and recovers matches
-        if: success() || failure()
-        run: |
-          set -o pipefail
-          xcodebuild test -scheme "MatchTracker Watch App" -destination "platform=watchOS Simulator,name=$WATCH_DEVICE" \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO \
-            -only-testing:"MatchTracker Watch UITests/WatchSmokeTests/testMatchSurvivesRelaunchAndEarlyDone" \
-            -only-testing:"MatchTracker Watch UITests/WatchSmokeTests/testEarlyPauseDoesNotDiscardTheMatch" \
-            -only-testing:"MatchTracker Watch UITests/WatchSmokeTests/testPauseResumeAndEndChangeTheUI" \
-            -only-testing:"MatchTracker Watch UITests/WatchSmokeTests/testAMatchWithoutScore" \
-            -resultBundlePath build/watch.xcresult | tail -60
-      - name: Keep the results of a failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-results
-          path: build/*.xcresult
-          retention-days: 7
+          echo "Linux checks: $CHECKS; Mac build and tests: $MAC; affects the build: $BUILDS"
+          [ "$CHECKS" = success ] || { echo "The Linux checks didn't pass."; exit 1; }
+          if [ "$BUILDS" = false ]; then exit 0; fi
+          [ "$MAC" = success ] || { echo "The Mac build and tests haven't run green. Add the ready-to-merge label once the review is answered."; exit 1; }
