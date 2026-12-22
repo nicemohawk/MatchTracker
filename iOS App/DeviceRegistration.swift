@@ -22,8 +22,6 @@ enum DeviceRegistration {
         isPermitted: { isServerDeletion in
             isSendingPermitted && ServerDataDeletion.allowsSending(in: AppGroup.defaults, isServerDeletion: isServerDeletion)
         },
-        // Dual-accept window only (see `BackendCredentials`): the CloudKit key `UploadService` fetches.
-        sharedKey: { KeychainHelper.string(forKey: UploadService.sharedKeyKeychainKey) },
         // A new device id has told the server nothing yet: every team has to be joined again.
         deviceIDChanged: forgetConfirmedTeams
     )
@@ -31,7 +29,10 @@ enum DeviceRegistration {
     /// Whether anything at all may be sent to the backend from this phone.
     static var isSendingPermitted: Bool { SettingsStore.shared.isThirteenOrOver == true }
 
-    private static let forgetConfirmedTeams: @Sendable () -> Void = { SettingsStore.shared.confirmedTeams = [] }
+    private static let forgetConfirmedTeams: @Sendable () -> Void = {
+        SettingsStore.shared.confirmedTeams = []
+        NotificationCenter.default.post(name: .serverIdentityForgotten, object: nil)
+    }
 
     private static var allowsUnattested: Bool {
         #if DEBUG
@@ -110,6 +111,14 @@ final class KeychainDeviceCredentialStore: DeviceCredentialStore, @unchecked Sen
     var secret: String? {
         get { KeychainHelper.string(forKey: key("deviceSecret")) }
         set { store(newValue, forKey: key("deviceSecret")) }
+    }
+
+    var secretState: DeviceSecretState {
+        switch KeychainHelper.lookup(forKey: key("deviceSecret")) {
+        case .found: .found
+        case .missing: .missing
+        case .unavailable: .unavailable
+        }
     }
 
     var attestKeyID: String? {

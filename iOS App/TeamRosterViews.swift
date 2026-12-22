@@ -117,7 +117,7 @@ struct TeamLeaderboardSections: View {
                 } description: {
                     Text("\(message) Ask for a new invite, or leave it in Manage Team. The code here is \(code).")
                 } actions: {
-                    Button("Try Again") { Task { await team.load(code: code) } }
+                    Button("Try Again") { Task { await TeamService.tryJoinAgain(code); await team.load(code: code) } }
                         .buttonStyle(.prominentAction)
                 }
             }
@@ -416,7 +416,7 @@ struct TeamPlayerView: View {
             Group {
                 if let blocked = TeamSafetyStore.shared.blockList.entry(name: name, memberID: team.memberID(forName: name), teamCode: code) {
                     Section {
-                        Text("You've blocked \(name).")
+                        Text("You've blocked \(name). Unblocking lifts the block on every team.")
                         Button("Unblock") { TeamSafetyStore.shared.unblock(blocked) }
                     }
                 }

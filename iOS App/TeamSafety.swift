@@ -138,6 +138,10 @@ final class TeamSafetyStore {
             return TeamService.explain(DeviceRegistrationError.revoked)
         case is DeviceRegistrationError, APIError.deviceSecret:
             return String(localized: "Reporting is still setting up on this device. Try again in a moment.")
+        case APIError.rejected(429, "report_limit_reached"):
+            return String(localized: "You've reached today's report limit. Try again later, or contact support.")
+        case APIError.rateLimited:
+            return TeamService.explain(error)
         default:
             return String(localized: "The report didn't go through. Try again in a moment.")
         }

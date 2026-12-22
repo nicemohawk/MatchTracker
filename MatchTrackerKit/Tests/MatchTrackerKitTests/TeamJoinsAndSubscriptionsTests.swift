@@ -33,17 +33,30 @@ final class TeamJoinsAndSubscriptionsTests: XCTestCase {
 
     func testJoinAnswers201AsJoinedAnd202AsPending() async throws {
         reply(201, #"{"joined": true, "team_code": "K7QM2P"}"#)
-        var outcome = try await makeClient().joinTeam(code: "K7QM2P")
+        var outcome = try await makeClient().joinTeam(code: "K7QM2P").outcome
         XCTAssertEqual(outcome, .joined)
         reply(200, #"{"joined": false, "team_code": "K7QM2P"}"#)
-        outcome = try await makeClient().joinTeam(code: "K7QM2P")
+        outcome = try await makeClient().joinTeam(code: "K7QM2P").outcome
         XCTAssertEqual(outcome, .joined)
         reply(202, #"{"pending": true, "team_code": "K7QM2P"}"#)
-        outcome = try await makeClient().joinTeam(code: "K7QM2P")
+        outcome = try await makeClient().joinTeam(code: "K7QM2P").outcome
         XCTAssertEqual(outcome, .pending)
         let request = try XCTUnwrap(RoutedURLProtocol.requests.last?.request)
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url?.path, "/devices/\(deviceID.uuidString)/teams")
+    }
+
+    func testTheTypedCodeIsTrimmedNotUpperCasedAndTheAnswersCodeIsTheOneToKeep() async throws {
+        reply(202, #"{"pending": true, "team_code": "K7QM2P", "join_code": "K7QM2P"}"#)
+        let result = try await makeClient().joinTeam(code: "  k7qm2p\n")
+        XCTAssertEqual(result, JoinResult(outcome: .pending, teamCode: "K7QM2P"))
+        let body = try XCTUnwrap(RoutedURLProtocol.requests.last?.body)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), #"{"team_code":"k7qm2p"}"#)
+
+        // A server that doesn't say keeps the code as typed.
+        reply(201, #"{"joined": true}"#)
+        let unsaid = try await makeClient().joinTeam(code: "k7qm2p")
+        XCTAssertEqual(unsaid.teamCode, "k7qm2p")
     }
 
     func testDeclinedRecentlyCarriesTheWait() async {
@@ -55,7 +68,7 @@ final class TeamJoinsAndSubscriptionsTests: XCTestCase {
 
     func testTheRateLimitIsNotADecline() async {
         reply(429, #"{"reason": "rate_limited"}"#)
-        await expectError({ if case APIError.httpStatus(429) = $0 { return true } else { return false } }) {
+        await expectError({ if case APIError.rateLimited = $0 { return true } else { return false } }) {
             try await makeClient().joinTeam(code: "K7QM2P")
         }
     }
@@ -78,6 +91,20 @@ final class TeamJoinsAndSubscriptionsTests: XCTestCase {
         XCTAssertEqual(teams.map(\.status), [.active, .pending])
         XCTAssertEqual(teams[0].teamName, "Red Dragons")
         XCTAssertNil(teams[1].teamName, "a waiting device is told nothing about the team")
+        XCTAssertNotNil(teams[1].requestedAt)
+    }
+
+    func testDeclinedAndExpiredRowsAreNotWaitingAndNeedNoJoinCode() async throws {
+        reply(200, """
+        {"teams": [
+          {"team_code": "K7QM2P", "status": "declined", "retry_after": 500000},
+          {"team_code": "R0VERS", "status": "expired", "requested_at": "2026-12-01T09:30:00Z"}
+        ]}
+        """)
+        let teams = try await makeClient().deviceTeams()
+        XCTAssertEqual(teams.map(\.status), [.declined, .expired])
+        XCTAssertEqual(teams[0].retryAfter, 500_000)
+        XCTAssertNil(teams[0].requestedAt, "a declined row has no requested_at")
         XCTAssertNotNil(teams[1].requestedAt)
     }
 
@@ -151,6 +178,34 @@ final class TeamJoinsAndSubscriptionsTests: XCTestCase {
         XCTAssertNil(info.joinPolicy)
     }
 
+    func testATeamThatExistedAtLaunchHasTeamWithNoSubscriptionListed() async throws {
+        // Complimentary until 2028-01-01: the paywall keys off `team_features`, not the subscriptions.
+        reply(200, #"{"name": "Old Boys", "team_features": true, "team_features_until": "2028-01-01T00:00:00Z", "members": []}"#)
+        let features = try await ServerTeamCoverage(performer: makeClient()).teamFeatures(teamCode: "K7QM2P")
+        XCTAssertTrue(features.isActive)
+        XCTAssertEqual(features.until, Date(timeIntervalSince1970: 1_830_297_600))
+        reply(200, #"{"plus": null, "team_subscriptions": [], "team": {"active": false, "expires_at": null}}"#)
+        let held = try await makeClient().entitlements()
+        XCTAssertEqual(held.tier, .free, "the person pays for nothing, and the team has Team all the same")
+    }
+
+    func testOnlyTheCaptainAndCoachesMayAddNotes() throws {
+        func info(_ role: String) throws -> TeamInfo {
+            try JSONDecoder().decode(TeamInfo.self, from: Data(#"{"my_member_id": "m-1", "members": [{"member_id": "m-1", "role": "\#(role)"}]}"#.utf8))
+        }
+        XCTAssertTrue(try info("captain").canAddNotes)
+        XCTAssertTrue(try info("coach").canAddNotes)
+        XCTAssertFalse(try info("player").canAddNotes)
+        XCTAssertFalse(try JSONDecoder().decode(TeamInfo.self, from: Data(#"{"members": []}"#.utf8)).canAddNotes)
+    }
+
+    func testAPlayersNoteIsRefusedWithItsReason() async {
+        reply(403, #"{"reason": "not_allowed"}"#)
+        await expectError({ if case APIError.rejected(403, "not_allowed") = $0 { return true } else { return false } }) {
+            try await makeClient().annotateEvent(id: UUID(), matchUUID: UUID(), label: "nice")
+        }
+    }
+
     func testServerCoverageReadsTeamFeaturesAndNeverLocksOutAnOldServer() async throws {
         reply(200, #"{"name": "Red Dragons", "team_features": false, "members": []}"#)
         var features = try await ServerTeamCoverage(performer: makeClient()).teamFeatures(teamCode: "K7QM2P")
@@ -206,6 +261,40 @@ final class TeamJoinsAndSubscriptionsTests: XCTestCase {
         let sent = try XCTUnwrap(RoutedURLProtocol.requests.last)
         XCTAssertEqual(sent.request.url?.path, "/devices/\(deviceID.uuidString)/receipt")
         XCTAssertEqual(String(decoding: sent.body ?? Data(), as: UTF8.self), #"{"jws":"a.b.c"}"#)
+    }
+
+    func testAnEnvironmentTheAppNeverHeardOfStillDecodes() throws {
+        let held = try JSONDecoder().decode(ServerEntitlements.self, from: Data("""
+        {"plus": {"product_id": "com.nicemohawk.MatchTracker.plus.yearly", "status": "active", "expires_at": null, "environment": "Xcode"},
+         "team_subscriptions": [{"original_transaction_id": "1", "product_id": "com.nicemohawk.MatchTracker.team.yearly", "status": "active",
+                                 "expires_at": null, "team_code": null, "environment": "SomethingNew"},
+                                {"original_transaction_id": "2", "product_id": "com.nicemohawk.MatchTracker.team.yearly", "status": "active"}]}
+        """.utf8))
+        XCTAssertEqual(held.plus?.environment, "Xcode")
+        XCTAssertEqual(held.teamSubscriptions.map(\.environment), ["SomethingNew", nil])
+    }
+
+    func testFamilySharedTransactionsAreNamed() async {
+        reply(403, #"{"reason": "family_shared_not_supported"}"#)
+        do {
+            _ = try await makeClient().postReceipt(jws: "a.b.c")
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(ReceiptProblem(error), .familySharedNotSupported)
+        }
+        XCTAssertNil(ReceiptProblem(APIError.rejected(status: 403, reason: "something_new")))
+    }
+
+    func testReceiptsThatAreLinkedToAnotherPhoneAreNamed() {
+        let answers: [(Int, String, ReceiptProblem)] = [
+            (403, "account_token_mismatch", .accountTokenMismatch), (403, "subscription_claimed", .subscriptionClaimed),
+            (409, "account_token_conflict", .accountTokenConflict), (400, "environment_not_allowed", .environmentNotAllowed)]
+        for (status, reason, expected) in answers {
+            let problem = ReceiptProblem(APIError.rejected(status: status, reason: reason))
+            XCTAssertEqual(problem, expected, reason)
+            XCTAssertEqual(problem?.isLinkedToAnotherPhone, reason != "environment_not_allowed", reason)
+        }
+        XCTAssertFalse(ReceiptProblem.familySharedNotSupported.isLinkedToAnotherPhone)
     }
 
     func testEntitlementsOfSomeoneWhoPaysForNothing() async throws {

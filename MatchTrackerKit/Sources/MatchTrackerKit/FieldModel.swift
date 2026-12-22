@@ -5,6 +5,10 @@ public enum FieldSource: String, Codable, Sendable {
     case inferred   // derived automatically from match GPS tracks
     case satellite  // detected in Apple Maps satellite imagery on-device
     case community  // received from backend, aggregated across users
+
+    /// Whether the app found the field (`inferred` from where play happened, `satellite` in imagery)
+    /// rather than the player walking or drawing it (`trained`). This is the "detected" the server is told.
+    public var isDetected: Bool { self == .inferred || self == .satellite }
 }
 
 public struct FieldModel: Codable, Identifiable, Hashable, Sendable {

@@ -15,6 +15,7 @@ struct SettingsView: View {
     @Environment(BacklogImporter.self) private var backlogImporter
     @Environment(EntitlementStore.self) private var entitlements
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isPresented) private var isPresented
 
@@ -31,7 +32,8 @@ struct SettingsView: View {
     @State private var showingDeletionConfirmation = false
     @State private var managingSubscription = false
     @State private var privacyMessage: String?
-    @State private var isDeletionWaiting = false
+    /// A request to delete the server data is waiting. Follows the upload service, so a screen left open updates.
+    private var isDeletionWaiting: Bool { uploads.deletionHold != .none }
     @State private var isExporting = false
     @State private var exportedFile: ExportedFile?
     /// Holds the exported file until the share sheet is done with it.
@@ -287,7 +289,7 @@ struct SettingsView: View {
             .disabled(isExporting)
             .sheet(item: $exportedFile, onDismiss: removeExport) { ExportShareSheet(items: [$0.url]).ignoresSafeArea() }
             Button("Delete My Server Data", role: .destructive) { showingDeletionConfirmation = true }
-                .onAppear { isDeletionWaiting = uploads.isServerDeletionPending }
+                .onAppear { uploads.refreshDeletionState() }
                 .confirmationDialog("Delete everything this iPhone has uploaded?",
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
                     Button("Delete Server Data", role: .destructive) { Task { await requestDeletion() } }
@@ -297,14 +299,29 @@ struct SettingsView: View {
             if let privacyMessage {
                 Text(privacyMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
             }
-            if isDeletionWaiting {
+            if uploads.deletionHold.isStuck {
+                ServerDeletionHoldNotice().font(.subheadline).foregroundStyle(Theme.secondaryLabel)
+            }
+            if uploads.deletionHold == .retrying {
                 Button("Try Again") { Task { await requestDeletion() } }
+            }
+            if uploads.isDeletionNotConfirmed {
+                Text("Your earlier request to delete server data was not confirmed. Contact us.")
+                    .font(.subheadline).foregroundStyle(Theme.secondaryLabel)
+                Button("Contact Us") { openURL(DeletionHelpEmail.url(teams: settings.teamMemberships)) }
             }
         } header: {
             Text("Privacy")
         } footer: {
             Text("Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them.")
         }
+    }
+
+    /// A hold that can't be answered won't end by itself, so nothing is promised for "after that".
+    private func pausedText(_ waiting: String) -> String {
+        uploads.deletionHold.isStuck
+            ? String(localized: "We couldn’t confirm that your data is deleted. Write to us and we’ll delete it.")
+            : waiting
     }
 
     private func recordConsent(guardianName: String) async {
@@ -314,7 +331,9 @@ struct SettingsView: View {
             settings.consentAcknowledgedAt = Date()
             privacyMessage = nil
         } catch {
-            privacyMessage = String(localized: "Couldn’t record consent. Check your connection and try again.")
+            privacyMessage = isDeletionWaiting
+                ? pausedText(String(localized: "Match Tracks is waiting for our server to confirm that your data is deleted. Consent can be recorded after that."))
+                : String(localized: "Couldn’t record consent. Check your connection and try again.")
         }
     }
 
@@ -337,7 +356,11 @@ struct SettingsView: View {
             exportedFile = ExportedFile(url: url)
         } catch {
             removeExport()
-            privacyMessage = String(localized: "Couldn’t export your data. Check your connection and try again.")
+            privacyMessage = error as? DeviceRegistrationError == .identityChanged
+                ? String(localized: "We couldn’t reach this iPhone’s earlier data. Contact us and we’ll help.")
+                : isDeletionWaiting
+                ? pausedText(String(localized: "Match Tracks is waiting for our server to confirm that your data is deleted. Export will be available again after that."))
+                : String(localized: "Couldn’t export your data. Check your connection and try again.")
         }
     }
 
@@ -350,7 +373,6 @@ struct SettingsView: View {
     private func requestDeletion() async {
         do {
             let outcome = try await uploads.requestServerDeletion()
-            isDeletionWaiting = false
             SystemSurfaces.erase()
             for membership in settings.teamMemberships { environment.leaveTeam(membership.code) }
             settings.leftTeams = []
@@ -360,8 +382,9 @@ struct SettingsView: View {
                 privacyMessage = String(localized: "The server has deleted what this iPhone uploaded. Your matches stay on this iPhone, and you’re no longer on any team.")
             }
         } catch {
-            isDeletionWaiting = uploads.isServerDeletionPending
-            privacyMessage = ServerDataDeletion.isRevoked(error)
+            privacyMessage = error as? DeviceRegistrationError == .identityChanged
+                ? String(localized: "The deletion isn’t confirmed. Your data may still be on our server. Contact us and we’ll delete it.")
+                : ServerDataDeletion.isRevoked(error)
                 ? String(localized: "This iPhone can no longer reach our server, so the deletion can’t be sent from here. Write to us and we’ll delete your data.")
                 : isDeletionWaiting && ServerDataDeletion.isLastingRefusal(error)
                 ? String(localized: "The server hasn’t confirmed the deletion, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away and nothing new will be sent. If this doesn’t change, write to us.")

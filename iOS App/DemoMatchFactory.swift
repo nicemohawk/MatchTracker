@@ -55,7 +55,7 @@ final class DemoMatchFactory {
     private let fields: FieldsModel
     private let teamCode: String
 
-    // MARK: Fixed demo field (matches scripts/seed-test-backend.sh: 105×68 m, ~39.325,-82.101)
+    // MARK: Fixed demo field (105×68 m, ~39.325,-82.101)
 
     static let demoFieldID = UUID(uuidString: "DE110000-0000-0000-0000-000000000001")!
     private let fieldCenter = Coordinate2D(latitude: 39.325, longitude: -82.101)

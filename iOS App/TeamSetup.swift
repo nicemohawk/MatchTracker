@@ -11,6 +11,8 @@ struct TeamJoinSheet: View {
     var invite: TeamInvite?
 
     @EnvironmentObject private var settings: SettingsStore
+    /// Followed so that this screen changes when a waiting deletion ends.
+    @EnvironmentObject private var uploads: UploadService
     @EnvironmentObject private var environment: AppEnvironment
     @Environment(\.dismiss) private var dismiss
 
@@ -42,7 +44,7 @@ struct TeamJoinSheet: View {
                     } else {
                         TextField("Team code or invite message", text: $pasted, axis: .vertical)
                             .lineLimit(1...4)
-                            .textInputAutocapitalization(.characters)
+                            .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         PasteButton(payloadType: String.self) { strings in
                             Task { @MainActor in pasted = strings.first ?? pasted }
@@ -104,8 +106,12 @@ struct TeamJoinSheet: View {
         Task {
             defer { isJoining = false }
             var status = MembershipStatus.active
+            var joining = joining
             do {
-                switch try await TeamService.join(code: joining.code) {
+                let result = try await TeamService.join(code: joining.code)
+                // Kept under the server's code for the team, whatever was typed.
+                joining = TeamInvite(code: result.teamCode, name: joining.name, captain: joining.captain, kit: joining.kit)
+                switch result.outcome {
                 case .joined: AnalyticsCenter.shared.record(.memberJoined)
                 // Counted when the captain says yes.
                 case .pending: status = .pending
@@ -116,8 +122,14 @@ struct TeamJoinSheet: View {
             } catch APIError.joinDeclinedRecently {
                 problem = TeamService.explain(APIError.joinDeclinedRecently(retryAfter: nil))
                 return
+            } catch where TeamJoinPlan.joinGotNoAnswer(error) {
+                // No answer (offline, or the server didn't say): the team waits as pending, never as joined,
+                // and the server hears later.
+                status = .pending
             } catch {
-                // Offline, or the server is busy: joining works anyway, and the server hears later.
+                // An answer that isn't a join: no team is added here.
+                problem = TeamService.explain(error)
+                return
             }
             finishJoining(joining, status: status)
         }
@@ -136,6 +148,8 @@ struct TeamJoinSheet: View {
 /// Starting a team: a name, then the invite to send.
 struct TeamCreateSheet: View {
     @EnvironmentObject private var settings: SettingsStore
+    /// Followed so that this screen changes when a waiting deletion ends.
+    @EnvironmentObject private var uploads: UploadService
     @EnvironmentObject private var environment: AppEnvironment
     @Environment(\.dismiss) private var dismiss
 
@@ -327,6 +341,8 @@ struct TeamsUnavailableView: View {
 }
 
 struct TeamsUnavailableContent: View {
+    /// Followed so that this screen changes when a waiting deletion ends.
+    @EnvironmentObject private var uploads: UploadService
     let onCancel: () -> Void
 
     var body: some View {
@@ -338,11 +354,12 @@ struct TeamsUnavailableContent: View {
             }
         } description: {
             if TeamService.isWaitingForServerDeletion {
-                Text("Match Tracks is waiting for our server to confirm that your data is deleted. Teams will be available again after that.")
+                ServerDeletionHoldNotice()
             } else {
                 Text("Teams need to check that this is a real iPhone running Match Tracks, and this device can't. Your matches and everything else still work.")
             }
         }
+        .onAppear { uploads.refreshDeletionState() }
         .canvasBackground()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

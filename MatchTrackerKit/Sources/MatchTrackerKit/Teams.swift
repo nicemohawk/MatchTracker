@@ -8,6 +8,10 @@ public enum MembershipStatus: String, Codable, Sendable {
     /// Asked to join a team that approves new players, and not decided yet. Nothing of the team is
     /// visible, and nothing is sent to it.
     case pending
+    /// Only in the server's list: the captain turned the request down, and the wait (`retryAfter`) isn't over.
+    case declined
+    /// Only in the server's list: the request went unanswered for 14 days. Asking again makes a fresh one.
+    case expired
 }
 
 /// A team the device belongs to. `SettingsStore` holds `[TeamMembership]`; a `MatchRecord`'s
@@ -72,7 +76,19 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
 
 // MARK: - Joining with a captain's approval
 
-/// What asking to join a team came to.
+/// What asking to join a team came to, and the code the server knows the team by.
+public struct JoinResult: Equatable, Sendable {
+    public var outcome: JoinOutcome
+    /// The team's canonical `team_code`: what to keep it under, whatever was typed to join it
+    /// (another case, or a join code the team has since moved on from).
+    public var teamCode: String
+
+    public init(outcome: JoinOutcome, teamCode: String) {
+        self.outcome = outcome
+        self.teamCode = teamCode
+    }
+}
+
 public enum JoinOutcome: Equatable, Sendable {
     /// On the team (or already was).
     case joined
@@ -95,12 +111,16 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
     public var teamName: String?
     public var status: MembershipStatus
     public var requestedAt: Date?
+    /// Seconds until a `declined` request may be made again.
+    public var retryAfter: TimeInterval?
 
-    public init(teamCode: String, teamName: String? = nil, status: MembershipStatus = .active, requestedAt: Date? = nil) {
+    public init(teamCode: String, teamName: String? = nil, status: MembershipStatus = .active, requestedAt: Date? = nil,
+                retryAfter: TimeInterval? = nil) {
         self.teamCode = teamCode
         self.teamName = teamName
         self.status = status
         self.requestedAt = requestedAt
+        self.retryAfter = retryAfter
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -108,6 +128,7 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
         case teamName = "team_name"
         case status
         case requestedAt = "requested_at"
+        case retryAfter = "retry_after"
     }
 
     public init(from decoder: Decoder) throws {
@@ -118,6 +139,7 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
         let rawStatus = try container.decodeIfPresent(String.self, forKey: .status)
         status = rawStatus.map { MembershipStatus(rawValue: $0) ?? .pending } ?? .active
         requestedAt = try container.decodeIfPresent(Date.self, forKey: .requestedAt)
+        retryAfter = try container.decodeIfPresent(TimeInterval.self, forKey: .retryAfter)
     }
 }
 
@@ -173,9 +195,15 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
     public var teamFeaturesUntil: Date?
 
     /// Whether this device is the captain, by the server's roster. False when the roster doesn't say.
-    public var isCaptain: Bool {
+    public var isCaptain: Bool { holds(roles: ["captain"]) }
+
+    /// Whether this device may add a note to a teammate's event (`coach_label`): the captain and the
+    /// team's coaches, by the server's roster. False when the roster doesn't say.
+    public var canAddNotes: Bool { holds(roles: ["captain", "coach"]) }
+
+    private func holds(roles: Set<String>) -> Bool {
         guard let myMemberID else { return false }
-        return members.contains { $0.memberID == myMemberID && $0.role == "captain" }
+        return members.contains { $0.memberID == myMemberID && roles.contains($0.role) }
     }
 
     public init(name: String? = nil, joinPolicy: JoinPolicy? = nil, myMemberID: String? = nil, members: [Member] = [],
@@ -434,28 +462,20 @@ public struct CohortBenchmark: Codable, Sendable {
     }
 }
 
-/// Last-known live status for one teammate, from `GET /teams/{code}/live` (V2 §1). `x` / `y` are
-/// normalized field coordinates when the relaying phone knows the field, else nil. `stale` is set
-/// by the server when `updatedAt` is older than 30 s.
+/// Last-known live status for one teammate, from `GET /teams/{code}/live` (V2 §1): distance and
+/// whether they are on the pitch, never where. `stale` is set by the server when `updatedAt` is older than 30 s.
 public struct LivePlayerStatus: Codable, Sendable {
     public var playerName: String
     public var updatedAt: Date
-    public var x: Double?
-    public var y: Double?
-    public var heartRate: Double?
     public var distanceMeters: Double
     public var onPitch: Bool
     public var stale: Bool
     /// The opaque id blocking uses. Nil from servers that don't send one.
     public var memberID: String?
 
-    public init(playerName: String, updatedAt: Date, x: Double? = nil, y: Double? = nil,
-                heartRate: Double? = nil, distanceMeters: Double, onPitch: Bool, stale: Bool, memberID: String? = nil) {
+    public init(playerName: String, updatedAt: Date, distanceMeters: Double, onPitch: Bool, stale: Bool, memberID: String? = nil) {
         self.playerName = playerName
         self.updatedAt = updatedAt
-        self.x = x
-        self.y = y
-        self.heartRate = heartRate
         self.distanceMeters = distanceMeters
         self.onPitch = onPitch
         self.stale = stale
@@ -465,12 +485,21 @@ public struct LivePlayerStatus: Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case playerName = "player_name"
         case updatedAt = "updated_at"
-        case x
-        case y
-        case heartRate = "heart_rate"
         case distanceMeters = "distance_m"
         case onPitch = "on_pitch"
         case stale
         case memberID = "member_id"
+    }
+
+    /// The live view has no positions or heart rates: the app never sends them, and an older server's
+    /// `x`, `y` and `heart_rate` are ignored. `distance_m` may be missing or null.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        playerName = try container.decode(String.self, forKey: .playerName)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        distanceMeters = try container.decodeIfPresent(Double.self, forKey: .distanceMeters) ?? 0
+        onPitch = try container.decode(Bool.self, forKey: .onPitch)
+        stale = try container.decode(Bool.self, forKey: .stale)
+        memberID = try container.decodeIfPresent(String.self, forKey: .memberID)
     }
 }

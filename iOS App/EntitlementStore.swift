@@ -78,6 +78,9 @@ final class EntitlementStore {
         #if DEBUG
         if let tier = Self.debugTier { storeKitTier = tier }
         #endif
+        NotificationCenter.default.addObserver(forName: .serverIdentityForgotten, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.forgetServerAnswers() }
+        }
         TeamService.onTeamLocked = { [weak self] code in self?.setTeamFeatures(TeamFeatures(isActive: false), for: code) }
         transactionListener = Task { [weak self] in
             for await update in Transaction.updates {
@@ -143,7 +146,8 @@ final class EntitlementStore {
         var receipts: [(originalTransactionID: String, jws: String)] = []
         for await entitlement in Transaction.currentEntitlements {
             guard case .verified(let transaction) = entitlement, transaction.revocationDate == nil else { continue }
-            held.append(transaction.productID)
+            // A subscription shared by family buys nothing here, but the server is shown it and says so.
+            if transaction.ownershipType == .purchased { held.append(transaction.productID) }
             receipts.append((String(transaction.originalID), entitlement.jwsRepresentation))
         }
         storeKitTier = SubscriptionProduct.tier(holding: held)
@@ -158,9 +162,19 @@ final class EntitlementStore {
         guard DeviceRegistration.registrar.canRegister else { return }
         var latest: ServerEntitlements?
         for receipt in receipts where sentReceipts[receipt.originalTransactionID] != receipt.jws {
-            if let answer = try? await TeamService.sendReceipt(receipt.jws) {
+            do {
+                latest = try await TeamService.sendReceipt(receipt.jws)
                 sentReceipts[receipt.originalTransactionID] = receipt.jws
-                latest = answer
+            } catch {
+                guard let problem = ReceiptProblem(error) else { continue }
+                // The server's answer is final for this receipt: said once a launch (and after Restore
+                // Purchases, which sends it again), not at every foreground.
+                sentReceipts[receipt.originalTransactionID] = receipt.jws
+                if let message = TeamService.explainReceipt(error) {
+                    attachMessage = message
+                } else {
+                    MatchLog.info("receipt not taken: \(problem.rawValue)", category: "purchase")
+                }
             }
         }
         if latest == nil { latest = try? await TeamService.entitlements() }
@@ -169,6 +183,15 @@ final class EntitlementStore {
             justBoughtTeam = false
             await offerTeamChoice()
         }
+    }
+
+    /// What the server said about this device no longer applies: it was deleted, or this phone became a new device.
+    private func forgetServerAnswers() {
+        serverEntitlements = nil
+        teamFeatures = [:]
+        sentReceipts = [:]
+        UserDefaults.standard.removeObject(forKey: Self.serverEntitlementsKey)
+        UserDefaults.standard.removeObject(forKey: Self.teamFeaturesKey)
     }
 
     private func setServerEntitlements(_ entitlements: ServerEntitlements) {
@@ -271,11 +294,9 @@ final class EntitlementStore {
 
     // MARK: Buying
 
-    // COMING SOON: the server gives (or derives from the device id) a UUID to put on every purchase, so
-    // a renewal it hears about from Apple can be tied to this device. Every purchase goes through
-    // `purchaseOptions`; once there is a token, return it here and nothing else changes.
-    /// The `appAccountToken` for this device's purchases. Nil until the backend provides one.
-    func appAccountToken() -> UUID? { nil }
+    /// The `appAccountToken` for this device's purchases: the device id, so the server links a receipt
+    /// only to the device that bought it. Every purchase goes through `purchaseOptions`.
+    func appAccountToken() -> UUID? { DeviceRegistration.credentials.deviceID }
 
     /// What to pass to StoreKit with every purchase.
     func purchaseOptions() -> Set<Product.PurchaseOption> {
@@ -301,6 +322,8 @@ final class EntitlementStore {
 
     /// Counts a purchase made in `SubscriptionStoreView` or by `purchase(_:)`.
     func record(_ transaction: Transaction) {
+        // A purchase is a reason to talk to the server again after a deletion.
+        ServerDataDeletion.endAwaitingTeamUse(in: AppGroup.defaults)
         switch SubscriptionProduct.tier(forProductID: transaction.productID) {
         case .team:
             AnalyticsCenter.shared.record(.teamPurchased)
@@ -319,6 +342,9 @@ final class EntitlementStore {
     }
 
     func restorePurchases() async {
+        ServerDataDeletion.endAwaitingTeamUse(in: AppGroup.defaults)
+        // The server is shown every receipt again, and what it says about one it won't take is said again.
+        sentReceipts = [:]
         do {
             try await AppStore.sync()
             await refreshEntitlements()
@@ -326,4 +352,9 @@ final class EntitlementStore {
             lastError = error.localizedDescription
         }
     }
+}
+
+extension Notification.Name {
+    /// The server's earlier answers about this device are void: its data was deleted, or it is a new device.
+    static let serverIdentityForgotten = Notification.Name("serverIdentityForgotten")
 }

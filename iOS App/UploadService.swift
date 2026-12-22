@@ -2,12 +2,10 @@
 // MatchTracker
 
 import Foundation
-import CloudKit
 import MatchTrackerKit
 
 /// Uploads matches and fields to the backend via the Kit `APIClient`.
-/// Calls go out through `DeviceRegistration.registrar`, which carries this device's secret. The
-/// CloudKit "apiKey" bootstrap below only feeds the shared-key fallback for the dual-accept window.
+/// Calls go out through `DeviceRegistration.registrar`, which carries this device's secret.
 @MainActor
 final class UploadService: ObservableObject {
     @Published private(set) var status: String?
@@ -16,6 +14,11 @@ final class UploadService: ObservableObject {
     @Published private(set) var pendingUploadCount = 0
     /// Uploads the server refused. They stay on the phone and aren't sent again until the app is updated.
     @Published private(set) var refusedUploadCount = 0
+
+    /// What a waiting deletion of the server data is doing, for the screens that say so.
+    @Published private(set) var deletionHold = ServerDataDeletion.Hold.none
+    /// An earlier request to delete server data was given up on without the server's answer.
+    @Published private(set) var isDeletionNotConfirmed = false
 
     /// Persistent retry queue; created once an API key exists (it needs a live client).
     private var queue: UploadQueue?
@@ -32,13 +35,8 @@ final class UploadService: ObservableObject {
     private let fields: FieldsModel
     private unowned let matches: MatchStore
 
-    /// The shared key, for the dual-accept window only (`BackendCredentials`). Delete with the bootstrap.
-    private var apiKey: String?
-
     private let defaults: UserDefaults
     private let uploadedKey = "uploadedMatchIDs"
-    private let keychainKey = UploadService.sharedKeyKeychainKey
-    static let sharedKeyKeychainKey = "apiKey"
 
     init(settings: SettingsStore, fields: FieldsModel, matches: MatchStore) {
         self.settings = settings
@@ -47,9 +45,9 @@ final class UploadService: ObservableObject {
         self.defaults = Self.appGroupDefaults()
         // The id exists from first launch, for the watch and widgets as well as the backend.
         _ = DeviceRegistration.credentials.deviceID
-        self.apiKey = KeychainHelper.string(forKey: keychainKey)
-        // Saved earlier without it, so background refresh while locked couldn't read it.
-        if let apiKey { KeychainHelper.set(apiKey, forKey: keychainKey, staysOnThisDevice: true) }
+        refreshDeletionState()
+        // The shared key older builds fetched from CloudKit: the server no longer takes it.
+        KeychainHelper.remove(forKey: "apiKey")
         teamCodeObserver = NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
             guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
             MainActor.assumeIsolated { self?.replaceQueuedTeamCode(old, with: new) }
@@ -115,36 +113,13 @@ final class UploadService: ObservableObject {
         }
     }
 
-    // MARK: - Shared API key (dual-accept window only)
-
-    /// Fetch the shared API key from CloudKit (legacy behavior), caching to Keychain; falls back to
-    /// the cached Keychain value on any failure. Best-effort — never throws to the caller. The key
-    /// is only used while a device has no secret yet: delete this once the server drops it.
-    func bootstrapAPIKey() async {
-        guard DeviceRegistration.isSendingPermitted else { return }
-        do {
-            // Explicit identifier instead of CKContainer.default(): .default() raises an
-            // uncatchable CKException (containerIdentifier nil) when entitlements are absent
-            // (e.g. unsigned CI/simctl builds); the explicit form fails with a recoverable
-            // error instead and we fall through to the Keychain-cached key.
-            let containerID = "iCloud.\(Bundle.main.bundleIdentifier ?? "com.nicemohawk.MatchTracker")"
-            let database = CKContainer(identifier: containerID).publicCloudDatabase
-            let record = try await database.record(for: CKRecord.ID(recordName: "default"))
-            if let key = record["apiKey"] as? String {
-                apiKey = key
-                KeychainHelper.set(key, forKey: keychainKey, staysOnThisDevice: true)
-            }
-        } catch {
-            if apiKey == nil {
-                apiKey = KeychainHelper.string(forKey: keychainKey)
-            }
-        }
-    }
-
     /// Nil where this device can't register, so nothing is queued that could never be sent.
     private var client: DeviceRegistrar? {
         DeviceRegistration.registrar.canRegister ? DeviceRegistration.registrar : nil
     }
+
+    /// Whether the deletion in progress was asked for by the player's tap just now.
+    private static let isPlayerAskingNow = LockedBoolean()
 
     /// For the request to delete the server data, which a waiting deletion doesn't stop: the device
     /// has to be able to attest and the player to have said they're 13 or over.
@@ -159,14 +134,30 @@ final class UploadService: ObservableObject {
         let queue = UploadQueue(directory: AppGroup.containerURL, client: client, breaker: breaker,
                                 isAllowed: { [defaults] kind in kind != .fields || SettingsStore.sharesFields(in: defaults) })
         self.queue = queue
-        serverDeletion = ServerDataDeletion(defaults: defaults, queue: queue) {
-            try await client.perform(isServerDeletion: true) { try await $0.requestDeletion() }
+        serverDeletion = ServerDataDeletion(defaults: defaults, queue: queue, deviceID: { DeviceRegistration.credentials.deviceID }) { [defaults] in
+            try await client.requestServerDeletion(askedBy: ServerDataDeletion.askingDeviceID(in: defaults),
+                                                   ignoringBackoff: Self.isPlayerAskingNow.value)
         }
         updateCounts()
     }
 
+    func refreshDeletionState() {
+        deletionHold = ServerDataDeletion.hold(in: defaults, currentDeviceID: DeviceRegistration.credentials.deviceID)
+        isDeletionNotConfirmed = ServerDataDeletion.isNotConfirmed(in: defaults)
+    }
+
+    /// The player gave up waiting for a deletion the server can't answer: the hold ends as after a
+    /// deletion, and nothing is sent until the player next uses a team. Never says it was deleted.
+    /// A phone whose own id the server refuses becomes a new device; a restored one already is.
+    func stopWaitingForServerDeletion() async {
+        makeQueueIfNeeded()
+        defer { refreshDeletionState() }
+        await serverDeletion?.stopWaiting { await DeviceRegistration.registrar.startAsNewDevice(insteadOf: $0) }
+    }
+
     /// If the app was closed while a deletion was waiting for the server, asks again before anything is sent.
     private func finishPendingServerDeletion() async {
+        defer { refreshDeletionState() }
         guard isHoldingForServerDeletion else { return }
         makeQueueIfNeeded()
         guard await serverDeletion?.finishIfPending() != nil else { return }
@@ -181,6 +172,7 @@ final class UploadService: ObservableObject {
         pendingUploadCount = 0
         refusedUploadCount = 0
         settings.confirmedTeams = []
+        NotificationCenter.default.post(name: .serverIdentityForgotten, object: nil)
         defaults.removeObject(forKey: uploadedKey)
         // Usage counts start over under a new random id the next launch (see `TelemetryDeckAnalytics.stop`).
         TelemetryDeckAnalytics.stop()
@@ -401,7 +393,7 @@ final class UploadService: ObservableObject {
 
     func exportServerData() async throws -> Data {
         guard let client else { throw PrivacyError.unavailableOnThisDevice }
-        return try await client.perform { try await $0.exportData() }
+        return try await client.perform(requiringSameDevice: true) { try await $0.exportData() }
     }
 
     /// Nothing is sent from the moment this is asked: a queued upload landing after the server has
@@ -414,8 +406,12 @@ final class UploadService: ObservableObject {
         guard deletionClient != nil else { throw PrivacyError.unavailableOnThisDevice }
         makeQueueIfNeeded()
         guard let serverDeletion else { throw PrivacyError.unavailableOnThisDevice }
+        // The player's own tap isn't held back by the wait an earlier failure left (once per tap).
+        Self.isPlayerAskingNow.value = true
+        defer { Self.isPlayerAskingNow.value = false }
         // Analytics stops as soon as the player asks, not when the server answers.
         TelemetryDeckAnalytics.stop()
+        defer { refreshDeletionState() }
         let outcome = try await serverDeletion.run()
         discardAllUploads()
         forgetServerView()
@@ -451,7 +447,9 @@ final class UploadService: ObservableObject {
     /// field list, and only when the user has opted in. Best-effort — failures survive in the
     /// queue and retry later.
     func contributeSeeds(_ seeds: [FieldModel]) async {
-        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields, !isHoldingForServerDeletion else { return }
+        // Nothing is queued while a deletion waits, or after one until the player uses a team.
+        guard DeviceRegistration.isSendingPermitted, settings.contributeDetectedFields,
+              ServerDataDeletion.allowsSending(in: defaults, isServerDeletion: false) else { return }
         guard !seeds.isEmpty else { return }
         makeQueueIfNeeded()
         guard let queue else { return }
@@ -487,5 +485,15 @@ final class UploadService: ObservableObject {
         MatchLog.error("UserDefaults(suiteName: \(AppGroup.identifier)) is nil — falling back to .standard; uploaded-set and deviceID will diverge from the shared container.", category: "appgroup")
         #endif
         return .standard
+    }
+}
+
+/// A flag read from the deletion's request while the tap that set it is still waiting.
+private final class LockedBoolean: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+    var value: Bool {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
     }
 }

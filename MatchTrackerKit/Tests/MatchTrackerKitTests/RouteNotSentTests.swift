@@ -10,7 +10,7 @@ final class RouteNotSentTests: XCTestCase {
     private func stubbedClient() -> APIClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubURLProtocol.self]
-        return APIClient(baseURL: URL(string: "https://example.test")!, apiKey: "SECRET", deviceID: deviceID,
+        return APIClient(baseURL: URL(string: "https://example.test")!, deviceID: deviceID, deviceSecret: "secret",
                          session: URLSession(configuration: config))
     }
 
@@ -84,7 +84,8 @@ final class RouteNotSentTests: XCTestCase {
                                               teamCode: "ABC123", stats: stats(withMean: true)))
         let corner = Coordinate2D(latitude: routeLatitude, longitude: routeLongitude)
         let field = FieldModel(id: UUID(), name: "Home", createdAt: Date(timeIntervalSince1970: 0), outline: [corner],
-                               rectangle: OrientedRectangle(center: corner, lengthMeters: 100, widthMeters: 60, headingDegrees: 0, corners: []),
+                               rectangle: OrientedRectangle(center: corner, lengthMeters: 100, widthMeters: 60, headingDegrees: 0,
+                                                  corners: [corner, corner, corner, corner]),
                                source: .trained, observationCount: 1)
         try queue.enqueue(fields: [field])
 
@@ -99,6 +100,7 @@ final class RouteNotSentTests: XCTestCase {
 
         // Sharing on: only the field outline carries a position.
         sharingFields = true
+        try queue.enqueue(fields: [field])
         _ = await queue.flush()
         let fieldBodies = try bodies().filter { $0.path.hasSuffix("/fields") }
         XCTAssertEqual(fieldBodies.count, 1)

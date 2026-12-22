@@ -51,6 +51,8 @@ public struct RemoteBlock: Codable, Equatable, Sendable {
 
 /// The reasons the block route gives when it won't take a member at all (`blocks.py`).
 private let refusedMemberReasons: Set<String> = ["member_not_found", "cannot_block_self"]
+/// The `429` reason for the 21st report in 24 hours.
+private let reportLimitReason = "report_limit_reached"
 /// The reasons the unblock route gives when there is nothing to remove.
 private let nothingToUnblockReasons: Set<String> = ["block_not_found", "member_not_found"]
 
@@ -163,6 +165,9 @@ extension APIClient {
             let reason = Self.reason(in: data)
             if http.statusCode == 401 || http.statusCode == 403, let problem = reason.flatMap(DeviceSecretProblem.init(rawValue:)) {
                 throw APIError.deviceSecret(problem)
+            }
+            if http.statusCode == 429, reason != reportLimitReason {
+                throw APIError.rateLimited(retryAfter: Self.retryAfter(in: http))
             }
             throw APIError.rejected(status: http.statusCode, reason: reason)
         }

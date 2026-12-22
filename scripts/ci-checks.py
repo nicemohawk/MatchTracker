@@ -339,7 +339,42 @@ def check_log_calls(path, text):
     return found
 
 
+# The app authenticates with the device's own id and secret only. No shared key, and no Authorization
+# header, is held or sent by app code; the one line allowed deletes the key an earlier build left in the Keychain.
+# Inside longer names too (`deviceAPIKey`, `X-API-Key`, `X-Authorization`); a property such as `authorizationStatus` is no header.
+OLD_HEADER_PATTERN = re.compile(r'api[-_]?key|shared[-_]?key|"[A-Za-z-]*Authorization[A-Za-z-]*"', re.IGNORECASE)
+# Property lists, build settings and entitlements hold no header or key of this kind at all.
+OLD_HEADER_DATA_PATTERN = re.compile(r'api[-_]?key|shared[-_]?key|\bauthorization\b', re.IGNORECASE)
+OLD_HEADER_ALLOWED = re.compile(r'^\s*KeychainHelper\.remove\(forKey: "apiKey"\)\s*$')
+
+
+def old_header_problems(path, text):
+    found = []
+    is_swift = path.endswith(".swift")
+    pattern = OLD_HEADER_PATTERN if is_swift else OLD_HEADER_DATA_PATTERN
+    for number, line in enumerate(text.splitlines(), 1):
+        code = re.sub(r'(?<!:)//.*', '', line) if is_swift else line
+        if pattern.search(code) and not OLD_HEADER_ALLOWED.match(code):
+            found.append(f"{path}:{number}: a shared key or an Authorization header: the app sends only the device's id and secret ({line.strip()[:80]})")
+    return found
+
+
 if "--self-test" in sys.argv:
+    header_refused = ['request.setValue(key, forHTTPHeaderField: "Authorization")', 'let apiKey = fetch()', 'var sharedKey: String?',
+                      'KeychainHelper.set(apiKey, forKey: "x")', 'let deviceAPIKey = "k"', 'request.setValue(k, forHTTPHeaderField: "X-API-Key")',
+                      'request.setValue(k, forHTTPHeaderField: "Proxy-Authorization")', 'let sharedAPIKeyValue = 1', 'static let API_KEY = "x"']
+    header_accepted = ['KeychainHelper.remove(forKey: "apiKey")', '// the old apiKey is gone', 'let x = 1',
+                       'if manager.authorizationStatus == .authorized {}', 'let status = locationManager.authorizationStatus']
+    header_failures = [f"should refuse: {line!r}" for line in header_refused if not old_header_problems("p.swift", line)]
+    header_failures += [f"should accept: {line!r}" for line in header_accepted if old_header_problems("p.swift", line)]
+    header_data_refused = ['<key>X-API-Key</key>', 'API_KEY = abc', '<string>Authorization</string>', 'SHARED_KEY = 1']
+    header_data_accepted = ['<key>NSHealthShareUsageDescription</key>', 'PRODUCT_NAME = Match Tracks']
+    for name in ("Info.plist", "Debug.xcconfig", "App.entitlements"):
+        header_failures += [f"should refuse in {name}: {line!r}" for line in header_data_refused if not old_header_problems(name, line)]
+        header_failures += [f"should accept in {name}: {line!r}" for line in header_data_accepted if old_header_problems(name, line)]
+    if header_failures:
+        print("\n".join(header_failures))
+        sys.exit(1)
     refused = {
         'MatchLog.info("at \\(team.code)")': "member access to a code",
         'MatchLog.info("\\(invite.code)")': "invite code",
@@ -405,6 +440,44 @@ for path in files:
         # Any mention of a hosted macOS image, whatever the case or form (label, list, matrix value).
         if re.search(r"\bmacos-(latest|\d)", open(os.path.join(ROOT, path)).read(), re.IGNORECASE):
             problems.append(f"{path}: uses a GitHub-hosted macOS runner; use [self-hosted, macOS, mini]")
+
+for path in files:
+    if path.endswith((".swift", ".plist", ".xcconfig", ".entitlements")) and "Tests/" not in path:
+        try:
+            problems.extend(old_header_problems(path, open(os.path.join(ROOT, path), encoding="utf-8").read()))
+        except (UnicodeDecodeError, FileNotFoundError):
+            continue
+
+# Until the player has said they are 13 or over, the app makes no request that carries personal data.
+# The app layer has no unit tests, so this is a tripwire: a file under `iOS App/` that reaches Apple
+# Maps, the network or analytics has to be listed here, saying what stops it, and a new one fails
+# until it is gated on `DeviceRegistration.isSendingPermitted` (or is a screen that is only reachable
+# after the question) and listed.
+NETWORK_APIS = re.compile(r"\b(CLGeocoder|MKLocalSearch|MKMapSnapshotter|URLSession|CloudKit|TelemetryDeck)\b")
+GATED_NETWORK_FILES = {
+    "iOS App/FieldNamer.swift": "checks isSendingPermitted itself; its caller FieldsModel.swift does too",
+    "iOS App/SatelliteFieldDetector.swift": "detectFields and snap check isSendingPermitted",
+    "iOS App/NearbyFieldSeeder.swift": "seedAroundCurrentLocation checks isSendingPermitted",
+    "iOS App/FieldsMapChrome.swift": "a map screen of the Fields tab, snapshot of a field the player already has",
+    "iOS App/TelemetryDeckAnalytics.swift": "only configured once isThirteenOrOver == true (MatchTrackerApp, SettingsStore)",
+    "iOS App/UploadService.swift": "every request goes through DeviceRegistration.registrar, which asks isPermitted",
+}
+# Callers of the gated helpers must mention the gate too, so removing the one inside doesn't open a hole unseen.
+GATED_CALLERS = {
+    "iOS App/FieldsModel.swift": "FieldNamer",
+    "iOS App/ConnectivityManager.swift": "SatelliteFieldDetector",
+}
+for path in files:
+    if not (path.startswith("iOS App/") and path.endswith(".swift")):
+        continue
+    try:
+        text = open(os.path.join(ROOT, path), encoding="utf-8").read()
+    except (UnicodeDecodeError, FileNotFoundError):
+        continue
+    if NETWORK_APIS.search(blank_comments(text)) and path not in GATED_NETWORK_FILES:
+        problems.append(f"{path}: uses Apple Maps, the network or analytics; gate it on DeviceRegistration.isSendingPermitted and list it in GATED_NETWORK_FILES in scripts/ci-checks.py")
+    if path in GATED_CALLERS and "isSendingPermitted" not in text:
+        problems.append(f"{path}: calls {GATED_CALLERS[path]}, which asks Apple Maps; check DeviceRegistration.isSendingPermitted first")
 
 if problems:
     print("\n".join(problems))

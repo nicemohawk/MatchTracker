@@ -88,6 +88,8 @@ struct SatelliteFieldDetector {
 
     /// Detect candidate pitches in a map region (e.g. the visible viewport).
     func detectFields(in region: MKCoordinateRegion) async -> [OrientedRectangle] {
+        // Asking Apple Maps about a place says where the player is: nothing is asked until they are known to be 13 or over.
+        guard DeviceRegistration.isSendingPermitted else { return [] }
         let spanMeters = Int(region.span.latitudeDelta * 111_320)
         MatchLog.info("scan: starting over ~\(spanMeters) m span", category: "scan")
         let proposals = await analyzeMultiScale(region: region)
@@ -107,6 +109,8 @@ struct SatelliteFieldDetector {
     /// Scan around an existing (GPS-inferred) rectangle and return a crisp satellite rectangle
     /// overlapping it by >= 70%, used to sharpen noisy GPS geometry.
     func snap(rectangle: OrientedRectangle) async -> OrientedRectangle? {
+        // Asking Apple Maps about a place says where the player is: nothing is asked until they are known to be 13 or over.
+        guard DeviceRegistration.isSendingPermitted else { return nil }
         let region = scanRegion(around: rectangle)
         let candidates = await analyzeMultiScale(region: region).map(\.rectangle)
         let snapped = candidates

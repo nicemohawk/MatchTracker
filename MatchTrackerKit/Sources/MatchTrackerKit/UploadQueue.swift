@@ -166,6 +166,9 @@ public enum UploadFailurePolicy {
     public static func refusal(for error: Error) -> UploadRefusal? {
         if error is DecodingError { return .permanent("payload can't be read") }
         switch error as? APIError {
+        case .payloadTooLarge:
+            // One item alone, already halved as far as it goes. Kept, like any other refusal.
+            return .needsRepeating("HTTP 413")
         case .rejected(let status, let reason):
             return refusal(status: status, reason: reason)
         case .httpStatus(let status):
@@ -528,18 +531,39 @@ public final class UploadQueue {
         defer { lock.unlock() }
         guard let index = storage.firstIndex(where: { $0.id == id }) else { return }
         var item = storage[index]
+        let now = Date()
+        if Self.isNotTheUploadsFault(error) {
+            // The server is busy erasing: the upload waits a while, and the wait isn't held against it.
+            item.nextAttempt = now.addingTimeInterval(Self.waitWhenNotTheUploadsFault)
+            storage[index] = item
+            try? writeFile(item)
+            return
+        }
         item.attempts += 1
         item.lastError = String(describing: error)
-        let now = Date()
         if let refusal = UploadFailurePolicy.refusal(for: error), isSettled(&item, by: refusal, now: now) {
             MatchLog.error("upload \(id.uuidString) refused (\(refusal.reason)); kept on this device, not sent again until the next update", category: "upload")
         } else {
+            // A server that says how long to leave it alone is believed, if that is longer than our own backoff.
             let backoff = min(60 * pow(2, Double(item.attempts)), Self.maximumBackoff)
-            item.nextAttempt = now.addingTimeInterval(backoff)
+            item.nextAttempt = now.addingTimeInterval(max(backoff, (error as? APIError)?.retryAfter ?? 0))
         }
         storage[index] = item
         try? writeFile(item)
     }
+
+    /// Failures that say nothing about the upload itself, so no attempt is counted for it.
+    static func isNotTheUploadsFault(_ error: Error) -> Bool {
+        if case APIError.erasureInProgress = error { return true }
+        // Nothing reached the server: it was held back here, or there was no network at all.
+        switch error as? DeviceRegistrationError {
+        case .backingOff?, .notPermitted?, .unsupported?, .keychainLocked?: return true
+        default: break
+        }
+        return DeviceRegistrationBackoffPolicy.isNoNetwork(error)
+    }
+
+    private static let waitWhenNotTheUploadsFault: TimeInterval = 60
 
     /// Marks `item` refused if this refusal settles it; otherwise only notes it, and the item is retried.
     private func isSettled(_ item: inout PendingUpload, by refusal: UploadRefusal, now: Date) -> Bool {
