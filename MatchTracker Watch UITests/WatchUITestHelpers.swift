@@ -23,6 +23,18 @@ extension XCTestCase {
     }
 }
 
+// MARK: - Launching
+
+extension XCTestCase {
+
+    /// The app of a player who has finished setting up on the phone: without that answer the watch doesn't record.
+    func watchAppAfterSetup() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-ageStatus", "over"]
+        return app
+    }
+}
+
 // MARK: - watchOS HealthKit permission sheet
 
 extension XCTestCase {
@@ -47,7 +59,8 @@ extension XCTestCase {
     ///      It's at the top of the page (hittable only while scrolled to top). Below the fold sits
     ///      the advance control **"Next"**, which surfaces as a *staticText*, not a button.
     ///   3. **"Read Access"** — same shape; advance is "Next" then the final confirm.
-    ///   4. **Final** — confirmed with "Done" / "Allow" / "Turn On".
+    ///   4. **Final** — confirmed with "Done" / "Allow" / "Turn On". On watchOS 27 this page first asks how
+    ///      much data to share, and "Done" does nothing until one of the two answers is picked.
     /// * The confirm/advance controls ("Next"/"Done"/"Allow") are NOT in `carousel.buttons`; they
     ///   only appear via `carousel.staticTexts`, and need scrolling into view. So we search both the
     ///   button and staticText collections, and swipe up to reveal them.
@@ -66,6 +79,7 @@ extension XCTestCase {
     @discardableResult
     func handleWatchHealthKitPrompt(timeout: TimeInterval = 60) -> Bool {
         let carousel = watchCarousel
+        let allData = carousel.staticTexts["All Recorded Data and Future Data"]
 
         // Advance/confirm control labels, highest priority first. These may be a button OR a
         // staticText, so we look in both collections. "Review" advances the intro page.
@@ -90,6 +104,7 @@ extension XCTestCase {
             where carousel.staticTexts[title].exists { return true }
             if carousel.switches["UIA.Health.WatchAuthSheet.SwitchOutlet"].exists { return true }
             if carousel.buttons["UIA.Health.WatchAuthSheet.ReviewButton"].exists { return true }
+            if allData.exists { return true }
             return false
         }
 
@@ -102,6 +117,7 @@ extension XCTestCase {
 
         let deadline = Date().addingTimeInterval(timeout)
         var idlePasses = 0
+        var hasPickedAllData = false
 
         while Date() < deadline {
             var didSomething = false
@@ -117,7 +133,16 @@ extension XCTestCase {
             }
 
             // 2. Tap the highest-priority advance/confirm control that's currently reachable.
-            if let control = advanceControl() {
+            if !hasPickedAllData, allData.exists {
+                if allData.isHittable {
+                    allData.tap()
+                    hasPickedAllData = true
+                } else {
+                    carousel.swipeUp()
+                }
+                didSomething = true
+                usleep(300_000)
+            } else if let control = advanceControl() {
                 control.tap()
                 didSomething = true
                 usleep(700_000)
