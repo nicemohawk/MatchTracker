@@ -21,13 +21,16 @@ struct StintsHero: View {
 
     /// One point every twenty seconds: enough to see a shift change.
     private var points: [Point] {
-        Dictionary(grouping: series.filter { interval.contains($0.date) }) {
-            Int($0.date.timeIntervalSince(interval.start) / 20)
+        // Spelled out step by step: older Swift compilers time out type-checking it as one chain.
+        let inMatch = series.filter { interval.contains($0.date) }
+        let buckets: [Int: [(date: Date, bpm: Double)]] = Dictionary(grouping: inMatch) { sample in
+            Int(sample.date.timeIntervalSince(interval.start) / 20)
         }
-        .map { key, samples in
-            Point(id: key, minute: (Double(key) + 0.5) / 3, bpm: samples.reduce(0) { $0 + $1.bpm } / Double(samples.count))
+        let averaged: [Point] = buckets.map { key, samples in
+            let total: Double = samples.reduce(0) { $0 + $1.bpm }
+            return Point(id: key, minute: (Double(key) + 0.5) / 3, bpm: total / Double(samples.count))
         }
-        .sorted { $0.id < $1.id }
+        return averaged.sorted { $0.id < $1.id }
     }
 
     private func minute(_ date: Date) -> Double { date.timeIntervalSince(interval.start) / 60 }

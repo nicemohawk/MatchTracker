@@ -150,7 +150,8 @@ private struct SharePictureView: View {
                 ShareActions(isReady: rendered != nil, format: "\(style.rawValue)-\(format.rawValue)") {
                     if let rendered, let preview = UIImage(data: rendered.data) {
                         // The link rides along as the message, where the receiving app takes one.
-                        ShareLink(item: rendered, message: Text(ShareCardLink.url.absoluteString),
+                        // A sticker is copied and pasted over a photo: text alongside would be pasted instead of it.
+                        ShareLink(item: rendered, message: style == .sticker ? nil : Text(ShareCardLink.url.absoluteString),
                                   preview: SharePreview(match.title, image: Image(uiImage: preview))) {
                             Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                         }
