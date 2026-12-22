@@ -1,0 +1,389 @@
+import CryptoKit
+import Foundation
+
+/// The watch hands each finished match record to the phone, and keeps its own copy until the phone
+/// says it has the record saved. These types hold the decisions on both sides, so they can be tested
+/// without a watch.
+///
+/// The phone's word is an acknowledgement sent by record id, with a digest of the exact bytes it
+/// saved, so a record that changed on the watch since (the final score, say) isn't mistaken for the
+/// one the phone has. A watch never gives up on a record: it sends again every hour for the first
+/// `hourlySends` sends and then once a day, and starts over when something changes on the phone's
+/// side. A phone that has never acknowledged anything (an older build) is only tried once a day.
+/// The watch never deletes what wasn't acknowledged.
+public enum MatchHandoff {
+    /// The `transferUserInfo` key the phone's acknowledgement travels under.
+    public static let acknowledgementKey = "matchRecordAck"
+    /// Sends of one unacknowledged record that are spaced `minimumResendInterval` apart.
+    public static let hourlySends = 4
+    /// Time between the first few sends of the same record.
+    public static let minimumResendInterval: TimeInterval = 3600
+    /// Time between later sends, and between all sends to a phone that has never acknowledged.
+    public static let dailyResendInterval: TimeInterval = 86400
+    /// A reset (the phone became reachable, was updated or acknowledged something) doesn't send
+    /// again a record that went out more recently than this.
+    public static let restartGracePeriod: TimeInterval = 600
+
+    public struct Acknowledgement: Equatable, Sendable {
+        public let recordID: UUID
+        public let digest: String
+
+        public init(recordID: UUID, digest: String) {
+            self.recordID = recordID
+            self.digest = digest
+        }
+
+        /// A property-list dictionary for `transferUserInfo`.
+        public var userInfo: [String: Any] {
+            [MatchHandoff.acknowledgementKey: ["id": recordID.uuidString, "digest": digest]]
+        }
+
+        public init?(userInfo: [String: Any]) {
+            guard let body = userInfo[MatchHandoff.acknowledgementKey] as? [String: String],
+                  let id = body["id"].flatMap(UUID.init(uuidString:)), let digest = body["digest"] else { return nil }
+            self.init(recordID: id, digest: digest)
+        }
+    }
+
+    public static func digest(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Removes the acknowledged record, unless it was replaced since the watch last looked at it.
+    ///
+    /// The digest is checked again here, with `lock` held (the lock the writer of this file holds
+    /// while it replaces it), so a newer copy can't be deleted by the acknowledgement of an older one.
+    /// - Returns: whether the file was removed.
+    @discardableResult
+    public static func removeIfUnchanged(_ file: URL, digest: String, lock: NSLocking) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let current = try? Data(contentsOf: file), Self.digest(of: current) == digest else { return false }
+        return (try? FileManager.default.removeItem(at: file)) != nil
+    }
+
+    /// A transfer that failed may have carried the only copy of a record (the file in the watch's
+    /// record directory wasn't written, or has been removed). Moves the transfer's copy there
+    /// instead of deleting it. Takes `lock` like any other writer of that directory.
+    /// - Returns: whether the copy was kept.
+    @discardableResult
+    public static func keepUnlessRecordExists(transferCopy: URL, recordID: UUID, in directory: URL, lock: NSLocking) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let destination = directory.appendingPathComponent("\(recordID.uuidString).json")
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return false }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: transferCopy, to: destination)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
+// MARK: - Deleted on the phone
+
+/// The ids of matches the player deleted on the phone, kept for good. A watch that still holds a
+/// deleted match (it sends it again before it has heard the first acknowledgement) must not bring
+/// it back, but must still be told it may delete its copy.
+public struct DeletedMatchRecords: Sendable {
+    private let file: URL
+    private static let lock = NSLock()
+
+    public init(file: URL) {
+        self.file = file
+    }
+
+    public func contains(_ id: UUID) -> Bool {
+        Self.lock.withLock { load()?.contains(id) ?? false }
+    }
+
+    /// Remembers the ids. A list that can't be read is kept beside the new one rather than overwritten.
+    /// Reinstalling the app loses the list: a watch that still holds a record the player deleted
+    /// before that brings it back.
+    /// - Returns: whether the ids are on disk.
+    @discardableResult
+    public func insert(_ ids: UUID...) -> Bool {
+        Self.lock.withLock {
+            var known = load() ?? []
+            if load() == nil, FileManager.default.fileExists(atPath: file.path) {
+                let kept = file.appendingPathExtension("unreadable")
+                try? FileManager.default.removeItem(at: kept)
+                try? FileManager.default.moveItem(at: file, to: kept)
+            }
+            known.formUnion(ids)
+            guard let data = try? JSONEncoder().encode(known), (try? data.write(to: file, options: .atomic)) != nil else {
+                MatchLog.error("deleted match ids not saved", category: "connectivity")
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Nil when the file is there but can't be read. Callers hold the lock.
+    private func load() -> Set<UUID>? {
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        // One damaged entry doesn't cost the others: they are ids as text, and only readable ones count.
+        guard let entries = try? JSONDecoder().decode([String].self, from: data) else { return nil }
+        return Set(entries.compactMap(UUID.init(uuidString:)))
+    }
+}
+
+// MARK: - Phone
+
+/// Where the phone keeps what the watch sent, until it has become a record.
+///
+/// The bytes are written down first, before anything reads them, and are removed only once the
+/// record they hold has been saved. So a file the phone can't read yet (a newer watch build) or
+/// can't save (a full disk) stays here and is tried again, and nothing is acknowledged until it is
+/// saved.
+public struct MatchRecordInbox: Sendable {
+    public enum Outcome: Equatable, Sendable {
+        /// Saved as a record: the watch may be told.
+        case saved(record: UUID, acknowledgement: MatchHandoff.Acknowledgement)
+        /// The player deleted this match on the phone: nothing was saved, and the watch is told it may
+        /// delete its copy.
+        case discarded(acknowledgement: MatchHandoff.Acknowledgement)
+        /// The bytes are kept but aren't a record this build can read. Not acknowledged.
+        case unreadable
+        /// The record couldn't be written. The bytes are kept if they could be. Not acknowledged.
+        case notSaved
+    }
+
+    private let directory: URL
+    private let deletedRecords: DeletedMatchRecords?
+
+    /// - Parameter deletedRecords: matches the player deleted. What the watch sends for one of those
+    ///   is acknowledged without being saved.
+    public init(directory: URL, deletedRecords: DeletedMatchRecords? = nil) {
+        self.directory = directory
+        self.deletedRecords = deletedRecords
+    }
+
+    /// Keeps `data` and turns it into a record at `recordURL(id)`, merged over any edits already there.
+    /// A record with nothing saved yet is written exactly as it arrived, so what this build doesn't
+    /// know about it survives. Merging over an existing record goes through this build's model, which
+    /// drops fields it doesn't know.
+    public func receive(_ data: Data, recordURL: (UUID) -> URL) -> Outcome {
+        let digest = MatchHandoff.digest(of: data)
+        let file = directory.appendingPathComponent("\(digest).json")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+        } catch {
+            MatchLog.error("watch record not kept (\(data.count) bytes): \(error.localizedDescription)", category: "connectivity")
+            return .notSaved
+        }
+        return process(file, recordURL: recordURL)
+    }
+
+    /// Tries again what an earlier attempt couldn't finish.
+    public func retryWaiting(recordURL: (UUID) -> URL) -> [Outcome] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }.map { process($0, recordURL: recordURL) }
+    }
+
+    /// How many received files still wait to become records.
+    public var waitingCount: Int {
+        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }.count
+    }
+
+    private func process(_ file: URL, recordURL: (UUID) -> URL) -> Outcome {
+        guard let data = try? Data(contentsOf: file),
+              let received = try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data) else {
+            removeIfSuperseded(file, recordURL: recordURL)
+            MatchLog.error("watch record can't be read by this build; kept for later", category: "connectivity")
+            return .unreadable
+        }
+        let acknowledgement = MatchHandoff.Acknowledgement(recordID: received.id, digest: MatchHandoff.digest(of: data))
+        func isDeleted() -> Bool {
+            deletedRecords?.contains(received.id) == true || received.originalID.map { deletedRecords?.contains($0) == true } == true
+        }
+        if isDeleted() {
+            try? FileManager.default.removeItem(at: file)
+            return .discarded(acknowledgement: acknowledgement)
+        }
+        let url = recordURL(received.id)
+        let existingData = try? Data(contentsOf: url)
+        let existing = existingData.flatMap { try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: $0) }
+        do {
+            // Identical bytes are written as they are: merging would drop what this build doesn't know.
+            let bytes = existingData == data ? data
+                : try existing.map { try MatchTrackerJSON.encoder().encode(received.keepingEdits(from: $0)) } ?? data
+            try bytes.write(to: url, options: .atomic)
+        } catch {
+            MatchLog.error("watch record \(received.id) not saved: \(error.localizedDescription)", category: "connectivity")
+            return .notSaved
+        }
+        // Deleted while this was being written: nothing stays behind.
+        if isDeleted() {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: file)
+            return .discarded(acknowledgement: acknowledgement)
+        }
+        try? FileManager.default.removeItem(at: file)
+        return .saved(record: received.id, acknowledgement: acknowledgement)
+    }
+
+    /// A file this build can't read is kept for a newer build, unless the record it holds has been
+    /// saved since from a copy the watch sent later (and so was acknowledged).
+    private func removeIfSuperseded(_ file: URL, recordURL: (UUID) -> URL) {
+        struct Header: Decodable { let id: UUID }
+        guard let header = (try? Data(contentsOf: file)).flatMap({ try? JSONDecoder().decode(Header.self, from: $0) }),
+              let received = modificationDate(of: file),
+              let saved = modificationDate(of: recordURL(header.id)), saved > received else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func modificationDate(of url: URL) -> Date? {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
+}
+
+// MARK: - Watch
+
+/// What the watch has sent and heard back about each finished record, kept in a file so it survives
+/// a relaunch. It decides, for each record still on the watch, whether to delete it, send it, or
+/// leave it be.
+public final class HandoffLedger: @unchecked Sendable {
+    public enum Decision: Equatable, Sendable {
+        /// The phone has exactly this record saved.
+        case delete
+        case send
+        case wait
+    }
+
+    private struct Entry: Codable {
+        var sends = 0
+        var lastSentAt: Date?
+        var acknowledgedDigest: String?
+    }
+
+    /// What is kept in the file. A file written by an earlier build is just the entries.
+    private struct Stored: Codable {
+        var entries: [UUID: Entry] = [:]
+        var everAcknowledged = false
+        var phoneVersion: String?
+        var reachabilityRestartedAt: Date?
+    }
+
+    private let file: URL
+    private let lock = NSLock()
+    private var entries: [UUID: Entry]
+    private var everAcknowledged: Bool
+    private var phoneVersion: String?
+    private var reachabilityRestartedAt: Date?
+
+    public init(file: URL) {
+        self.file = file
+        let data = try? Data(contentsOf: file)
+        let stored = data.flatMap { try? MatchTrackerJSON.decoder().decode(Stored.self, from: $0) }
+            ?? Stored(entries: data.flatMap { try? MatchTrackerJSON.decoder().decode([UUID: Entry].self, from: $0) } ?? [:])
+        entries = stored.entries
+        everAcknowledged = stored.everAcknowledged
+        phoneVersion = stored.phoneVersion
+        reachabilityRestartedAt = stored.reachabilityRestartedAt
+    }
+
+    public func recordSend(of id: UUID, at date: Date = Date()) {
+        update(id) { entry in
+            entry.sends += 1
+            entry.lastSentAt = date
+        }
+    }
+
+    /// The phone says it saved the record whose bytes have `digest`. Hearing again lets a changed
+    /// record be sent afresh. A phone that answers at all is working, so every record's wait starts over.
+    public func recordAcknowledgement(_ acknowledgement: MatchHandoff.Acknowledgement, at date: Date = Date()) {
+        lock.withLock {
+            everAcknowledged = true
+            startOver(asOf: date)
+            var entry = entries[acknowledgement.recordID] ?? Entry()
+            entry.acknowledgedDigest = acknowledgement.digest
+            entry.sends = 0
+            entries[acknowledgement.recordID] = entry
+            save()
+        }
+    }
+
+    /// The phone became reachable: whatever it didn't take before may go now. Only for a phone that
+    /// has acknowledged something before (one that never has is on its daily schedule), at most once
+    /// an hour, and never while a match is being recorded.
+    public func phoneBecameReachable(at date: Date = Date(), whileRecording: Bool = false) {
+        lock.withLock {
+            guard everAcknowledged, !whileRecording else { return }
+            if let last = reachabilityRestartedAt, date.timeIntervalSince(last) < MatchHandoff.minimumResendInterval { return }
+            reachabilityRestartedAt = date
+            startOver(asOf: date)
+            save()
+        }
+    }
+
+    /// The phone reports the build it runs. A different one may understand what the last couldn't.
+    public func phoneReported(version: String, at date: Date = Date()) {
+        lock.withLock {
+            guard phoneVersion != version else { return }
+            phoneVersion = version
+            startOver(asOf: date)
+            save()
+        }
+    }
+
+    /// Callers hold the lock. Records sent only moments ago keep waiting.
+    private func startOver(asOf date: Date) {
+        for (id, var entry) in entries where entry.sends > 0 {
+            guard let lastSentAt = entry.lastSentAt,
+                  date.timeIntervalSince(lastSentAt) >= MatchHandoff.restartGracePeriod else { continue }
+            entry.sends = 0
+            entries[id] = entry
+        }
+    }
+
+    public func forget(_ id: UUID) {
+        lock.withLock {
+            entries[id] = nil
+            save()
+        }
+    }
+
+    /// Forgets records that are no longer on the watch.
+    public func forgetAll(except ids: Set<UUID>) {
+        lock.withLock {
+            let stale = entries.keys.filter { !ids.contains($0) }
+            guard !stale.isEmpty else { return }
+            stale.forEach { entries[$0] = nil }
+            save()
+        }
+    }
+
+    /// What to do with the record still on the watch, whose bytes have `currentDigest`. Only an
+    /// acknowledgement of exactly these bytes deletes anything. The digest is worked out only when
+    /// an acknowledgement exists to compare it with.
+    public func decision(for id: UUID, currentDigest: @autoclosure () -> String, now: Date = Date()) -> Decision {
+        let (entry, everAcknowledged) = lock.withLock { (entries[id] ?? Entry(), self.everAcknowledged) }
+        if let acknowledged = entry.acknowledgedDigest, acknowledged == currentDigest() { return .delete }
+        guard entry.sends > 0, let lastSentAt = entry.lastSentAt else { return .send }
+        let interval = everAcknowledged && entry.sends < MatchHandoff.hourlySends
+            ? MatchHandoff.minimumResendInterval : MatchHandoff.dailyResendInterval
+        return now.timeIntervalSince(lastSentAt) >= interval ? .send : .wait
+    }
+
+    private func update(_ id: UUID, _ change: (inout Entry) -> Void) {
+        lock.withLock {
+            var entry = entries[id] ?? Entry()
+            change(&entry)
+            entries[id] = entry
+            save()
+        }
+    }
+
+    /// Callers hold the lock.
+    private func save() {
+        let stored = Stored(entries: entries, everAcknowledged: everAcknowledged, phoneVersion: phoneVersion,
+                            reachabilityRestartedAt: reachabilityRestartedAt)
+        guard let data = try? MatchTrackerJSON.encoder().encode(stored) else { return }
+        try? data.write(to: file, options: .atomic)
+    }
+}

@@ -94,6 +94,9 @@ enum TeamService {
         return DeviceRegistration.registrar.canRegister
     }
 
+    /// The server hasn't yet said it deleted this player's data, so nothing goes to it meanwhile.
+    static var isWaitingForServerDeletion: Bool { ServerDataDeletion.isPending(in: AppGroup.defaults) }
+
     #if DEBUG
     /// Screenshot and UI-test runs (`-TeamStub`, `-TeamScreen`) never reach the server.
     static var usesNoNetwork: Bool { TeamStub.current != nil || TeamDebugGallery.screen != nil }
@@ -223,7 +226,7 @@ enum TeamService {
 
     private static func tell() async {
         let settings = SettingsStore.shared
-        guard DeviceRegistration.registrar.canRegister else { return }
+        guard DeviceRegistration.registrar.canRegister, !ServerDataDeletion.awaitsTeamUse(in: AppGroup.defaults) else { return }
         for code in settings.leftTeams {
             guard settings.leftTeams.contains(code) else { continue }
             do {

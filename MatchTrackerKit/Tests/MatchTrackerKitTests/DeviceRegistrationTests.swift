@@ -106,13 +106,14 @@ final class DeviceRegistrationTests: XCTestCase {
     private let originalDeviceID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
 
     private func makeRegistrar(attestation: StubAttestation = StubAttestation(), store: MemoryCredentialStore = MemoryCredentialStore(),
-                               allowsUnattested: Bool = false, isPermitted: Bool = true, sharedKey: String? = nil,
+                               allowsUnattested: Bool = false, isPermitted: Bool = true, permitsOnlyServerDeletion: Bool = false,
+                               sharedKey: String? = nil,
                                deviceIDChanged: @escaping @Sendable () -> Void = {}) -> DeviceRegistrar {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RoutedURLProtocol.self]
         let now = clock
         return DeviceRegistrar(baseURL: { URL(string: "https://example.test")! }, attestation: attestation, store: store,
-                               allowsUnattested: allowsUnattested, isPermitted: { isPermitted },
+                               allowsUnattested: allowsUnattested, isPermitted: { isServerDeletion in isPermitted || (permitsOnlyServerDeletion && isServerDeletion) },
                                sharedKey: { sharedKey }, deviceIDChanged: deviceIDChanged,
                                session: URLSession(configuration: config), now: { now }, jitter: { 1 })
     }
@@ -423,6 +424,45 @@ final class DeviceRegistrationTests: XCTestCase {
             XCTAssertEqual(error as? DeviceRegistrationError, .unsupported)
         }
         XCTAssertTrue(RoutedURLProtocol.requests.isEmpty)
+    }
+
+    func testWhileADeletionWaitsOnlyTheDeletionIsSent() async throws {
+        healthyServer()
+        let store = MemoryCredentialStore()
+        store.secret = "already-registered"
+        let registrar = makeRegistrar(store: store, isPermitted: false, permitsOnlyServerDeletion: true)
+        do {
+            try await registrar.perform { try await $0.exportData() }
+            XCTFail("held")
+        } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .notPermitted)
+        }
+        XCTAssertTrue(RoutedURLProtocol.requests.isEmpty)
+        try await registrar.perform(isServerDeletion: true) { try await $0.requestDeletion() }
+        XCTAssertEqual(paths().filter { $0.hasPrefix("DELETE") }.count, 1)
+    }
+
+    func testADeletionThatTheServerTurnsAwayForItsSecretIsMendedAndSentAgain() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/secret/rotate") { return .init(status: 200, body: #"{"secret":"new"}"#) }
+            return request.value(forHTTPHeaderField: "X-Device-Secret") == "new"
+                ? .init(status: 202, body: "{}") : .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "stale"
+        try await makeRegistrar(store: store, isPermitted: false, permitsOnlyServerDeletion: true)
+            .perform(isServerDeletion: true) { try await $0.requestDeletion() }
+        XCTAssertEqual(paths().filter { $0.hasPrefix("DELETE") }.count, 2)
+        XCTAssertEqual(store.secret, "new")
+    }
+
+    func testTheDeletionAnswerSaysHowManyTeamEventsWereRemoved() async throws {
+        RoutedURLProtocol.reset { _, _ in .init(status: 202, body: #"{"deletion_id":"d","deleted_team_events":7}"#) }
+        let store = MemoryCredentialStore()
+        store.secret = "s"
+        let removed = try await makeRegistrar(store: store).perform(isServerDeletion: true) { try await $0.requestDeletion() }
+        XCTAssertEqual(removed, 7)
     }
 
     func testWhenNothingMayBeSentNoRequestIsMadeEvenWithASecretAndASharedKey() async throws {

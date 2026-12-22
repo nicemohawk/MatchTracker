@@ -18,7 +18,10 @@ enum DeviceRegistration {
         allowsUnattested: allowsUnattested,
         // The one gate for everything the phone sends: nothing leaves until the player has said
         // they're 13 or over, so under 13 and not yet asked both send nothing at all.
-        isPermitted: { isSendingPermitted },
+        // While a deletion of the player's server data waits, only that request goes.
+        isPermitted: { isServerDeletion in
+            isSendingPermitted && ServerDataDeletion.allowsSending(in: AppGroup.defaults, isServerDeletion: isServerDeletion)
+        },
         // Dual-accept window only (see `BackendCredentials`): the CloudKit key `UploadService` fetches.
         sharedKey: { KeychainHelper.string(forKey: UploadService.sharedKeyKeychainKey) },
         // A new device id has told the server nothing yet: every team has to be joined again.

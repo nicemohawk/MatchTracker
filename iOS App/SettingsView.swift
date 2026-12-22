@@ -31,6 +31,7 @@ struct SettingsView: View {
     @State private var showingDeletionConfirmation = false
     @State private var managingSubscription = false
     @State private var privacyMessage: String?
+    @State private var isDeletionWaiting = false
     @State private var isExporting = false
     @State private var exportedFile: ExportedFile?
     /// Holds the exported file until the share sheet is done with it.
@@ -225,6 +226,11 @@ struct SettingsView: View {
                         .labelStyle(.titleOnly)
                 }
             }
+            if uploads.refusedUploadCount > 0 {
+                Text(uploads.refusedUploadCount == 1 ? "The server refused 1 upload. It stays on this phone."
+                     : "The server refused \(uploads.refusedUploadCount) uploads. They stay on this phone.")
+                    .font(.footnote).foregroundStyle(Theme.secondaryLabel)
+            }
             if uploads.pendingUploadCount > 0 {
                 LabeledContent {
                     Button("Try Again") { Task { await uploads.flushQueue() } }
@@ -281,6 +287,7 @@ struct SettingsView: View {
             .disabled(isExporting)
             .sheet(item: $exportedFile, onDismiss: removeExport) { ExportShareSheet(items: [$0.url]).ignoresSafeArea() }
             Button("Delete My Server Data", role: .destructive) { showingDeletionConfirmation = true }
+                .onAppear { isDeletionWaiting = uploads.isServerDeletionPending }
                 .confirmationDialog("Delete everything this iPhone has uploaded?",
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
                     Button("Delete Server Data", role: .destructive) { Task { await requestDeletion() } }
@@ -289,6 +296,9 @@ struct SettingsView: View {
                 }
             if let privacyMessage {
                 Text(privacyMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
+            }
+            if isDeletionWaiting {
+                Button("Try Again") { Task { await requestDeletion() } }
             }
         } header: {
             Text("Privacy")
@@ -339,14 +349,25 @@ struct SettingsView: View {
 
     private func requestDeletion() async {
         do {
-            try await uploads.requestServerDeletion()
+            let outcome = try await uploads.requestServerDeletion()
+            isDeletionWaiting = false
             SystemSurfaces.erase()
-            uploads.discardAllUploads()
-            settings.leftTeams = []
             for membership in settings.teamMemberships { environment.leaveTeam(membership.code) }
-            privacyMessage = String(localized: "Deletion requested. You’re no longer on any team.")
+            settings.leftTeams = []
+            if case .deleted(let teamEventsRemoved?) = outcome {
+                privacyMessage = String(localized: "The server has deleted what this iPhone uploaded, including \(teamEventsRemoved) team events. Your matches stay on this iPhone, and you’re no longer on any team.")
+            } else {
+                privacyMessage = String(localized: "The server has deleted what this iPhone uploaded. Your matches stay on this iPhone, and you’re no longer on any team.")
+            }
         } catch {
-            privacyMessage = String(localized: "Couldn’t reach the server, so nothing was deleted. Check your connection and try again.")
+            isDeletionWaiting = uploads.isServerDeletionPending
+            privacyMessage = ServerDataDeletion.isRevoked(error)
+                ? String(localized: "This iPhone can no longer reach our server, so the deletion can’t be sent from here. Write to us and we’ll delete your data.")
+                : isDeletionWaiting && ServerDataDeletion.isLastingRefusal(error)
+                ? String(localized: "The server hasn’t confirmed the deletion, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away and nothing new will be sent. If this doesn’t change, write to us.")
+                : isDeletionWaiting
+                ? String(localized: "The server hasn’t confirmed the deletion yet, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away, nothing new will be sent, and Match Tracks will keep trying.")
+                : String(localized: "Couldn’t reach the server, so nothing was deleted. Check your connection and try again.")
         }
     }
 

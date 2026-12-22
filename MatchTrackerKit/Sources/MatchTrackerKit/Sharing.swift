@@ -45,7 +45,7 @@ public enum MatchTrackerJSON {
 public enum MatchTrackerFormat {
     /// Formats a duration as `H:MM:SS`, dropping the hours field (`M:SS`) when under an hour.
     public static func hoursMinutesSeconds(_ duration: TimeInterval) -> String {
-        let total = Int(duration.rounded())
+        let total = Int(exactly: duration.rounded()) ?? 0
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         let seconds = total % 60

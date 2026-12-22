@@ -99,6 +99,11 @@ enum AppGroupStorage {
         return try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data)
     }
 
+    /// Whether a match is being recorded (or was, and hasn't been settled yet).
+    static var isMatchInProgress: Bool {
+        FileManager.default.fileExists(atPath: inProgressMatchURL.path)
+    }
+
     /// When the in-progress match was last known to be recording.
     static var inProgressTouched: Date? {
         (try? FileManager.default.attributesOfItem(atPath: inProgressMatchURL.path))?[.modificationDate] as? Date
@@ -127,9 +132,15 @@ enum AppGroupStorage {
         try? FileManager.default.removeItem(at: inProgressMatchURL)
     }
 
+    /// Held while a finished record is written, replaced or removed, so a removal that was decided
+    /// on older bytes can check them again first (`MatchHandoff.removeIfUnchanged`).
+    static let finishedRecordsLock = NSLock()
+
     /// Writes the final record for a finished match, keyed by workout UUID. Nil if it didn't land.
     @discardableResult
     static func persistFinished(_ record: MatchRecord) -> URL? {
+        finishedRecordsLock.lock()
+        defer { finishedRecordsLock.unlock() }
         let directory = finishedMatchesDirectory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("\(record.id.uuidString).json")
@@ -142,6 +153,8 @@ enum AppGroupStorage {
     }
 
     static func removeFinished(id: UUID) {
+        finishedRecordsLock.lock()
+        defer { finishedRecordsLock.unlock() }
         try? FileManager.default.removeItem(
             at: finishedMatchesDirectory.appendingPathComponent("\(id.uuidString).json"))
     }

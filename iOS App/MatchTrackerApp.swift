@@ -64,9 +64,16 @@ struct MatchTrackerApp: App {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: backgroundRefreshIdentifier,
                                         using: nil) { task in
             scheduleBackgroundRefresh()
-            Task { @MainActor in
-                await AppEnvironment.current?.reconcile()
-                task.setTaskCompleted(success: true)
+            let completion = BackgroundTaskCompletion(task)
+            let work = Task { @MainActor in
+                guard let environment = AppEnvironment.current else { return completion.finish(success: false) }
+                await environment.reconcile()
+                completion.finish(success: !Task.isCancelled)
+            }
+            // Out of time: stop what's running (an upload cut short isn't counted as a failure) and say so.
+            task.expirationHandler = {
+                work.cancel()
+                completion.finish(success: false)
             }
         }
         scheduleBackgroundRefresh()
@@ -76,6 +83,23 @@ struct MatchTrackerApp: App {
         let request = BGAppRefreshTaskRequest(identifier: backgroundRefreshIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 4 * 60 * 60)
         try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+/// Completes a background task once, whichever of the work finishing and the system's expiry gets there first.
+private final class BackgroundTaskCompletion: @unchecked Sendable {
+    private let task: BGTask
+    private let lock = NSLock()
+    private var isFinished = false
+
+    init(_ task: BGTask) { self.task = task }
+
+    func finish(success: Bool) {
+        let isFirst = lock.withLock { () -> Bool in
+            defer { isFinished = true }
+            return !isFinished
+        }
+        if isFirst { task.setTaskCompleted(success: success) }
     }
 }
 
@@ -121,6 +145,7 @@ final class AppEnvironment: ObservableObject {
             // editor and a match's Adjust Field flow, since both save through `FieldsModel`.
             matches?.invalidateForFieldChange()
             Task { await uploads?.uploadFields() }
+            Task { @MainActor in SettingsStore.shared.askToShareFieldsIfUndecided() }
         }
         matches.onNewMatches = { [weak uploads] summaries in
             uploads?.autoUpload(summaries)
@@ -132,6 +157,7 @@ final class AppEnvironment: ObservableObject {
         }
         connectivity.onFieldReceived = { [weak fields] in
             fields?.reload()
+            Task { @MainActor in SettingsStore.shared.askToShareFieldsIfUndecided() }
         }
         connectivity.onLiveUpdate = { [weak self] update in
             guard let self else { return }
@@ -200,6 +226,7 @@ struct RootTabView: View {
     @Environment(JoinApprovals.self) private var joinApprovals
     @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var uploads: UploadService
     @State private var selectedTab = AppTab.summary
     @State private var showingLive = false
     @State private var openedMatch: UUID?
@@ -231,6 +258,15 @@ struct RootTabView: View {
                          openTeam: { selectedTab = .team })
             .sheet(isPresented: .init(get: { hasOnboarded && settings.isThirteenOrOver == nil }, set: { _ in })) {
                 AgeQuestionSheet()
+            }
+            .alert("Share this pitch’s outline so teammates and nearby players get it automatically?",
+                   isPresented: .init(get: { settings.isAskingToShareFields && settings.isThirteenOrOver == true },
+                                      set: { if !$0 && settings.isAskingToShareFields { settings.answerShareFieldsQuestion(share: false) } })) {
+                Button("Share") {
+                    settings.answerShareFieldsQuestion(share: true)
+                    Task { await uploads.uploadFields() }
+                }
+                Button("Not Now", role: .cancel) {}
             }
             .sheet(item: Bindable(entitlements).teamChoice) { TeamChoiceSheet(choice: $0) }
             .alert("Team", isPresented: .init(get: { entitlements.attachMessage != nil }, set: { if !$0 { entitlements.attachMessage = nil } })) {

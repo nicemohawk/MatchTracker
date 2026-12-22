@@ -50,6 +50,11 @@ enum AppGroup {
         return url
     }
 
+    /// Matches the player deleted. The watch may still send these; they are acknowledged, not saved.
+    static var deletedMatchRecords: DeletedMatchRecords {
+        DeletedMatchRecords(file: containerURL.appendingPathComponent("deleted-match-records.json"))
+    }
+
     static func matchRecordURL(for id: UUID) -> URL {
         matchesDirectory.appendingPathComponent("\(id.uuidString).json")
     }
