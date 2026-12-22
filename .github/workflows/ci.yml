@@ -1,12 +1,13 @@
-# No GitHub-hosted macOS runners: they burn minutes. Linux checks run on every push. The Mac checks
-# run on the self-hosted runner on the mini, once per pull request, when it's labelled
-# ready-to-merge; anywhere else, run scripts/ci-local.sh by hand.
+# No GitHub-hosted macOS runners: they burn minutes. Linux checks run on every pull request event.
+# The Mac checks run on the self-hosted runner on the mini, once per pull request, when it's
+# labelled ready-to-merge; anywhere else, run scripts/ci-local.sh by hand.
 name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
-  push:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # Not on push: a pull request's commits would get a second run without a Mac job to judge, and
+  # GitHub takes a skipped CI passed on the same commit as a pass.
 
 permissions:
   contents: read
@@ -17,7 +18,7 @@ jobs:
     # A newer push makes an older run's result worthless. The action is in the group so adding a
     # label doesn't cancel the checks of the push it labels.
     concurrency:
-      group: linux-${{ github.event_name }}-${{ github.event.action }}-${{ github.ref }}
+      group: linux-${{ github.event.action }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -38,8 +39,11 @@ jobs:
       - name: Does this change affect the build?
         id: changes
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          STACKED: ${{ github.event.pull_request.base.ref != github.event.repository.default_branch }}
         run: |
+          # Compared with another branch, words only says nothing about what would reach master.
+          if [ "$STACKED" = true ]; then echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           changed=$(git diff --name-only --no-renames "$BASE" HEAD)
           printf '%s\n' "$changed"
@@ -56,7 +60,6 @@ jobs:
       cancel-in-progress: true
     # Only pull requests from this repository: the runner executes their code as Ben's user.
     if: >-
-      github.event_name == 'pull_request' &&
       contains(github.event.pull_request.labels.*.name, 'ready-to-merge') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, mini]
@@ -72,7 +75,8 @@ jobs:
   ci-passed:
     name: CI passed
     needs: [checks, build-and-test]
-    if: always() && github.event_name == 'pull_request'
+    # Never any other condition: a skipped required check counts as passing.
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
