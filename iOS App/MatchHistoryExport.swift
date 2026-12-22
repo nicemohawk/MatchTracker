@@ -33,7 +33,7 @@ struct MatchHistoryExport: Transferable {
             let meters = digests[match.id]?.distanceMeters ?? match.distanceMeters
             let cells = [
                 match.startDate.ISO8601Format(),
-                match.record?.fieldID.flatMap { fieldNames[$0] } ?? "",
+                MatchExporter.csvText(match.record?.fieldID.flatMap { fieldNames[$0] } ?? ""),
                 match.duration > 0 ? String(Int((match.duration / 60).rounded())) : "",
                 meters > 0 ? String(format: "%.2f", units == .metric ? meters / 1000 : meters / 1609.344) : "",
                 score.map { String($0.us) } ?? "",
@@ -41,13 +41,8 @@ struct MatchHistoryExport: Transferable {
                 events.isEmpty ? "" : String(count(.goalMine)),
                 events.isEmpty ? "" : String(count(.assist))
             ]
-            lines.append(cells.map(Self.escaped).joined(separator: ","))
+            lines.append(cells.joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"
-    }
-
-    private static func escaped(_ cell: String) -> String {
-        guard cell.contains(where: { ",\"\n".contains($0) }) else { return cell }
-        return "\"" + cell.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }
