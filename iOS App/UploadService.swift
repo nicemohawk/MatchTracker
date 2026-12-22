@@ -14,6 +14,14 @@ final class UploadService: ObservableObject {
     @Published private(set) var pendingUploadCount = 0
     /// Uploads the server refused. They stay on the phone and aren't sent again until the app is updated.
     @Published private(set) var refusedUploadCount = 0
+    /// What to say about matches waiting for their team to take this device, by team code.
+    @Published private(set) var heldMatchesMessages: [String: HeldMatchesMessage] = [:]
+    private var heldMatches: [String: (state: UploadTeamState, count: Int)] = [:]
+
+    /// What is held for a team, whichever of its codes the matches carry.
+    func heldMessage(for membership: TeamMembership) -> HeldMatchesMessage? {
+        HeldMatchesMessage.message(forTeam: membership, held: heldMatches, aliases: settings.teamAliases)
+    }
 
     /// What a waiting deletion of the server data is doing, for the screens that say so.
     @Published private(set) var deletionHold = ServerDataDeletion.Hold.none
@@ -37,12 +45,17 @@ final class UploadService: ObservableObject {
 
     private let defaults: UserDefaults
     private let uploadedKey = "uploadedMatchIDs"
+    /// The one place the marks of matches sent are changed, from the main thread and the queue alike.
+    private let marks: UploadedMatchMarks
 
     init(settings: SettingsStore, fields: FieldsModel, matches: MatchStore) {
         self.settings = settings
         self.fields = fields
         self.matches = matches
         self.defaults = Self.appGroupDefaults()
+        let markedDefaults = defaults, markedKey = uploadedKey
+        marks = UploadedMatchMarks(read: { markedDefaults.stringArray(forKey: markedKey) ?? [] },
+                                   write: { markedDefaults.set($0, forKey: markedKey) })
         // The id exists from first launch, for the watch and widgets as well as the backend.
         _ = DeviceRegistration.credentials.deviceID
         refreshDeletionState()
@@ -69,6 +82,23 @@ final class UploadService: ObservableObject {
     private func updateCounts() {
         pendingUploadCount = queue?.retryableCount ?? 0
         refusedUploadCount = queue?.refusedCount ?? 0
+        heldMatches = queue?.heldMatches ?? [:]
+        heldMatchesMessages = heldMatches.compactMapValues { HeldMatchesMessage.message(for: $0.state, count: $0.count) }
+    }
+
+    /// Where this device stands with a team: a match tagged with it goes only while it is an active member.
+    nonisolated private static func uploadState(of code: String) -> UploadTeamState {
+        let settings = SettingsStore.shared
+        return UploadTeamState.standing(ofTeam: code, memberships: settings.teamMemberships, aliases: settings.teamAliases,
+                                        confirmed: settings.confirmedTeams, ended: settings.endedTeams)
+    }
+
+    /// Names this device's membership of a team, which changes when the team is joined again or the id changes.
+    nonisolated private static func membershipToken(of code: String) -> String? {
+        let settings = SettingsStore.shared
+        let key = settings.teamAliases[code] ?? code
+        let joined = (settings.teamMemberships.first { $0.code == key } ?? settings.teamMemberships.first { $0.code == code })?.joinedAt
+        return "\(DeviceRegistration.credentials.deviceID?.uuidString ?? "")|\(joined?.timeIntervalSince1970 ?? 0)"
     }
 
     /// Whether a request to delete the server data has gone unanswered. Nothing is sent meanwhile.
@@ -108,6 +138,9 @@ final class UploadService: ObservableObject {
             // Nothing more to try, ever: teams and uploads stay off and the rest keeps working.
         } catch DeviceRegistrationError.notPermitted {
             // The player hasn't said they're 13 or over: nothing is sent.
+        } catch let error as DeviceRegistrationError where error == .stopped || error == .updateNeeded {
+            // Remembered across launches; the player asks again (Try Again). Uploads stay queued.
+            status = TeamService.explain(error)
         } catch {
             MatchLog.error("Device registration failed: \(error.localizedDescription)", category: "register")
         }
@@ -132,8 +165,32 @@ final class UploadService: ObservableObject {
     private func makeQueueIfNeeded() {
         guard queue == nil, let client = deletionClient else { return }
         let queue = UploadQueue(directory: AppGroup.containerURL, client: client, breaker: breaker,
-                                isAllowed: { [defaults] kind in kind != .fields || SettingsStore.sharesFields(in: defaults) })
+                                isAllowed: { [defaults] kind in kind != .fields || SettingsStore.sharesFields(in: defaults) },
+                                teamState: { Self.uploadState(of: $0) },
+                                // Stored without its team: the membership isn't confirmed, so it is joined again first.
+                                didComeBackUntagged: { code in
+                                    let key = SettingsStore.shared.teamAliases[code] ?? code
+                                    SettingsStore.shared.changeConfirmedTeams { $0.removeAll { $0 == key } }
+                                },
+                                reissueField: { [weak self] id, newID in
+                                    await MainActor.run {
+                                        guard let self, let renewed = self.fields.reissueUUID(of: id, as: newID) else { return nil }
+                                        self.matches.replaceFieldID(id, with: renewed.id)
+                                        return renewed
+                                    }
+                                },
+                                didDropMatch: { [marks] id in
+                                    // No longer marked as sent: a later join sends it under the usual rules.
+                                    marks.unmark([id])
+                                },
+                                membershipToken: { Self.membershipToken(of: $0) })
         self.queue = queue
+        // A launch after a crash between saving a renamed field and deleting the old one keeps the new one.
+        let reissues = queue.fieldReissues
+        fields.dropReissuedOriginals(reissues)
+        for (old, new) in reissues { matches.replaceFieldID(old, with: new) }
+        Task { [fields] in await queue.finishInterruptedReissues(fieldIDs: Set(await fields.fields.map(\.id))) }
+        settings.recordEarlierBuildEndingsOnce(queuedTeamCodes: queue.queuedMatchTeamCodes)
         serverDeletion = ServerDataDeletion(defaults: defaults, queue: queue, deviceID: { DeviceRegistration.credentials.deviceID }) { [defaults] in
             try await client.requestServerDeletion(askedBy: ServerDataDeletion.askingDeviceID(in: defaults),
                                                    ignoringBackoff: Self.isPlayerAskingNow.value)
@@ -169,11 +226,13 @@ final class UploadService: ObservableObject {
 
     /// The server has deleted: what this phone remembers it telling the server is no longer so.
     private func forgetServerView() {
+        // The server has erased this id: nothing may bring it back, so the next ask makes a new one.
+        DeviceRegistration.credentials.forgetIdentity()
         pendingUploadCount = 0
         refusedUploadCount = 0
         settings.confirmedTeams = []
         NotificationCenter.default.post(name: .serverIdentityForgotten, object: nil)
-        defaults.removeObject(forKey: uploadedKey)
+        marks.removeAll()
         // Usage counts start over under a new random id the next launch (see `TelemetryDeckAnalytics.stop`).
         TelemetryDeckAnalytics.stop()
     }
@@ -184,7 +243,10 @@ final class UploadService: ObservableObject {
         guard !isHoldingForServerDeletion else { return }
         makeQueueIfNeeded()
         guard let queue else { return }
+        let held = Set(queue.heldMatches.keys)
         if breaker.allowsRequest() { await TeamService.tellServerAboutTeams() }
+        // A team that has taken this device since: what waited for it is due now.
+        for code in held where Self.uploadState(of: code) == .active { queue.release(teamCode: code) }
         let remaining = await queue.flush()
         updateCounts()
         if await DeviceRegistration.registrar.isRevoked {
@@ -251,6 +313,15 @@ final class UploadService: ObservableObject {
         let pending = summaries.filter { !uploadedIDs.contains($0.id) && teamCode(for: $0) != nil }
         guard !pending.isEmpty else { return }
         Task { await upload(summaries: pending, markUploaded: true, onlyToTeams: true) }
+    }
+
+    /// Matches recorded for a team the player has stayed on are sent again: they were marked sent to a team
+    /// the phone had left. The queue holds them until the team has this device.
+    func requeueMatches(team: DeviceTeam, leftAs: String) {
+        let ids = TeamMatchRequeue.matchesToSendAgain(matches.matches.map { ($0.id, $0.record?.teamCode) }, team: team,
+                                                      leftAs: leftAs, aliases: settings.teamAliases)
+        marks.unmark(ids)
+        autoUpload(matches.matches)
     }
 
     /// Manual re-upload of a single match (ignores the uploaded set).
@@ -342,8 +413,9 @@ final class UploadService: ObservableObject {
     private func teamCode(for summary: MatchSummary) -> String? {
         let code = TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode,
                                     chosenAt: settings.teamChosenAt, start: summary.startDate)
-        // Nothing goes to a team that hasn't let this player in.
-        guard let team = settings.teamMemberships.first(where: { $0.code == code && !$0.isPending }),
+        // A team that hasn't let this player in yet is held by the upload queue, not skipped. A code the team was once held under still finds it.
+        let key = code.map { settings.teamAliases[$0] ?? $0 }
+        guard let team = settings.teamMemberships.first(where: { $0.code == key }),
               summary.startDate >= team.joinedAt ?? .distantPast else { return nil }
         return team.code
     }
@@ -464,16 +536,9 @@ final class UploadService: ObservableObject {
 
     // MARK: - Uploaded set
 
-    private var uploadedIDs: Set<UUID> {
-        let strings = defaults.stringArray(forKey: uploadedKey) ?? []
-        return Set(strings.compactMap(UUID.init))
-    }
+    private var uploadedIDs: Set<UUID> { marks.ids }
 
-    private func markIDs(_ ids: [UUID]) {
-        var set = uploadedIDs
-        ids.forEach { set.insert($0) }
-        defaults.set(set.map(\.uuidString), forKey: uploadedKey)
-    }
+    private func markIDs(_ ids: [UUID]) { marks.mark(ids) }
 
     /// App-group `UserDefaults`, or `.standard` if the suite can't be opened (entitlement not
     /// granted). The fallback quietly diverges from the watch/widgets, so make it loud in DEBUG.

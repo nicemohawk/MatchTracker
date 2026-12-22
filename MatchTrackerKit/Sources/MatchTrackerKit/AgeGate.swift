@@ -16,6 +16,10 @@ public enum AgeStatus: String, Sendable {
         }
     }
 
+    /// Whether a map, or a map image, may be loaded: only for a player who has said 13 or over, like everything else
+    /// that goes to a server. Under 13 the whole app is the blocked screen, so this changes nothing a player sees.
+    public static func mayLoadMaps(isThirteenOrOver: Bool?) -> Bool { isThirteenOrOver == true }
+
     /// Whether the watch may record, and if not, which of two things it says.
     ///
     /// Recording needs the phone to have said "over". The one exception is a watch that has recorded

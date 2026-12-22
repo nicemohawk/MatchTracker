@@ -34,15 +34,15 @@ struct TeamCodeChangedView: View {
         ScrollView {
             VStack(spacing: 24) {
                 VStack(spacing: 8) {
-                    Text("Your team's code changed").font(.name(.title))
-                    Text("Your team's code changed to \(change.newCode). Send the new invite to your teammates.")
+                    Text("Your team's invite code changed").font(.name(.title))
+                    Text("Your team's invite code changed to \(change.newCode). Send the new invite to your teammates.")
                         .foregroundStyle(.secondary)
                 }
                 Text(change.newCode)
                     .font(.system(.largeTitle, weight: .heavy).width(.expanded))
                     .monospaced()
                     .textSelection(.enabled)
-                    .accessibilityLabel("Team code \(change.newCode.map(String.init).joined(separator: " "))")
+                    .accessibilityLabel("Invite code \(change.newCode.map(String.init).joined(separator: " "))")
                 Text("Teammates who joined with the old code need the new one.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

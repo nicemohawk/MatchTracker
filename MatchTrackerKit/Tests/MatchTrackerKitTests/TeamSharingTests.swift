@@ -41,4 +41,66 @@ final class TeamSharingTests: XCTestCase {
         XCTAssertTrue(invite.message.contains("TIGERS FC"))
         XCTAssertNotNil(TeamInvite(code: "K7QM2P", name: "Tigers").link)
     }
+
+    func testTheServerGivingTheChosenTeamAnotherKeyIsNotANewChoice() {
+        XCTAssertFalse(TeamSharing.isNewChoice(from: "OLD111", to: "NEW222", aliases: ["OLD111": "NEW222"]), "the choice date stays")
+        XCTAssertFalse(TeamSharing.isNewChoice(from: "A", to: "A", aliases: [:]))
+        XCTAssertTrue(TeamSharing.isNewChoice(from: "A", to: "B", aliases: [:]))
+        XCTAssertTrue(TeamSharing.isNewChoice(from: "A", to: "", aliases: ["A": "B"]), "to nobody is a choice")
+    }
+}
+
+/// The settings' two setters, as the app has them, driven by the order the Kit gives.
+final class ChosenTeamRekeyTests: XCTestCase {
+    private struct Settings {
+        var teamCode: String
+        var memberships: [TeamMembership]
+        var aliases: [String: String] = [:]
+        var choices = 0
+
+        mutating func share(_ code: String) {
+            guard code != teamCode else { return }
+            if TeamSharing.isNewChoice(from: teamCode, to: code, aliases: aliases) { choices += 1 }
+            teamCode = code
+        }
+        mutating func setMemberships(_ new: [TeamMembership]) {
+            memberships = new
+            if let code = TeamSharing.fallbackCode(chosen: teamCode, among: new.map(\.code)) { share(code) }
+        }
+        mutating func apply(_ steps: [TeamCodeMigration.Outcome.Step]) {
+            for step in steps {
+                switch step {
+                case .alias(let old, let new): aliases[old] = new
+                case .teamCode(let code): share(code)
+                case .memberships(let new): setMemberships(new)
+                case .viewedTeam: break
+                }
+            }
+        }
+    }
+
+    func testAKeyForTheChosenTeamIsNeverANewChoiceWhereverItStandsInTheList() {
+        for chosenIsSecond in [false, true] {
+            let others = TeamMembership(code: "BBB222"), chosen = TeamMembership(code: "XXX111")
+            let list = chosenIsSecond ? [others, chosen] : [chosen, others]
+            let outcome = TeamCodeMigration.apply(TeamCreated(code: "KKK333", name: nil, teamCode: "KKK333", joinCode: "KKK333"),
+                                                  replacing: "XXX111", memberships: list, teamCode: "XXX111", viewedTeam: "XXX111")
+            var settings = Settings(teamCode: "XXX111", memberships: list)
+            settings.apply(outcome.steps)
+            XCTAssertEqual(settings.teamCode, "KKK333")
+            XCTAssertEqual(settings.choices, 0, "chosen team \(chosenIsSecond ? "second" : "first"): the date of the choice stays")
+            XCTAssertEqual(settings.memberships.map(\.code).sorted(), ["BBB222", "KKK333"])
+        }
+    }
+
+    func testTheOldOrderCountedTwoChoicesWhenTheChosenTeamWasSecond() {
+        let list = [TeamMembership(code: "BBB222"), TeamMembership(code: "XXX111")]
+        let outcome = TeamCodeMigration.apply(TeamCreated(code: "KKK333", name: nil, teamCode: "KKK333", joinCode: "KKK333"),
+                                              replacing: "XXX111", memberships: list, teamCode: "XXX111", viewedTeam: "XXX111")
+        var settings = Settings(teamCode: "XXX111", memberships: list)
+        settings.aliases = outcome.aliases
+        settings.setMemberships(outcome.memberships)      // memberships first, as before
+        settings.share(outcome.teamCode)
+        XCTAssertEqual(settings.choices, 2)
+    }
 }

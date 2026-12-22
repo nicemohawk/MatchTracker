@@ -26,6 +26,7 @@ struct MatchMapView: View {
                 MapCompass()
                 MapScaleView()
             }
+            .afterAgeAnswer()
             .navigationTitle(detail.analytics?.fieldName ?? String(localized: "Map"))
             .navigationBarTitleDisplayMode(.inline)
             .closeToolbar()

@@ -82,6 +82,14 @@ final class EntitlementStore {
             MainActor.assumeIsolated { self?.forgetServerAnswers() }
         }
         TeamService.onTeamLocked = { [weak self] code in self?.setTeamFeatures(TeamFeatures(isActive: false), for: code) }
+        // A team held under a new code keeps what was cached for it.
+        NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
+            guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
+            MainActor.assumeIsolated {
+                guard let self, let features = self.teamFeatures.removeValue(forKey: old) else { return }
+                self.setTeamFeatures(features, for: new)
+            }
+        }
         transactionListener = Task { [weak self] in
             for await update in Transaction.updates {
                 if case .verified(let transaction) = update {

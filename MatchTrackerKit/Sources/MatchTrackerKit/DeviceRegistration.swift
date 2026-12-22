@@ -28,15 +28,28 @@ public enum DeviceAttestationError: Error, Equatable, Sendable {
 /// and key id in the Keychain (readable after first unlock, never restored from a backup) and the
 /// rest in the app group's defaults.
 public protocol DeviceCredentialStore: AnyObject, Sendable {
-    /// What the server knows this device as. The same UUID the watch and widgets use as their own.
-    var deviceID: UUID { get set }
+    /// What the server knows this device as. Nil while the Keychain can't be read and there is no id yet.
+    var deviceID: UUID? { get set }
     var secret: String? { get set }
     /// The App Attest key that earned the current secret.
     var attestKeyID: String? { get set }
     var backoff: DeviceRegistrationBackoff? { get set }
+    /// The request for a first secret, kept from before it is sent until an answer arrives and a secret
+    /// has been stored. Kept where the secret is kept, on this device only.
+    var pendingSecretRequest: PendingSecretRequest? { get set }
+    /// True while the Keychain can't be read (before the first unlock after a restart): nothing is
+    /// known about the secret then, so nothing is registered.
+    var isLocked: Bool { get }
     /// Whether there is a secret, which a store that can fail to read it has to say apart from
     /// there being none: a locked Keychain is not an empty one.
     var secretState: DeviceSecretState { get }
+    /// This install became a new device because its data came from another phone, or the server
+    /// won't register its id. Local data is kept.
+    var restoredFromAnotherPhone: Bool { get set }
+    /// Registration was stopped by an answer nothing can be done about; kept across launches.
+    var registrationStop: RegistrationStop? { get set }
+    /// Drops the id, the secret and the key, so that nothing brings this identity back.
+    func forgetIdentity()
 }
 
 public enum DeviceSecretState: Equatable, Sendable {
@@ -48,7 +61,28 @@ public enum DeviceSecretState: Equatable, Sendable {
 }
 
 extension DeviceCredentialStore {
-    public var secretState: DeviceSecretState { secret == nil ? .missing : .found }
+    public var isLocked: Bool { false }
+    public var secretState: DeviceSecretState { isLocked ? .unavailable : (secret == nil ? .missing : .found) }
+}
+
+/// The request for a device's first secret, kept until an answer arrives.
+public struct PendingSecretRequest: Codable, Equatable, Sendable {
+    public var deviceID: UUID
+    public var keyID: String
+    public var body: Data
+    public var savedAt: Date
+
+    public init(deviceID: UUID, keyID: String, body: Data, savedAt: Date) {
+        self.deviceID = deviceID
+        self.keyID = keyID
+        self.body = body
+        self.savedAt = savedAt
+    }
+
+    /// Whether `other` is the same request: what was saved is what was read back.
+    func isSameRequest(as other: PendingSecretRequest?) -> Bool {
+        other?.deviceID == deviceID && other?.keyID == keyID && other?.body == body
+    }
 }
 
 /// When registration may next be tried after failing, kept so a relaunch doesn't start over.
@@ -79,6 +113,12 @@ public enum DeviceRegistrationError: Error, Equatable, Sendable {
     /// The app has said nothing may be sent from this device (the player hasn't said they're 13 or
     /// over). No request was made.
     case notPermitted
+    /// Registration was stopped by an answer the app can't act on. Nothing is tried again until the
+    /// player asks (`DeviceRegistrar.tryAgain`), or an update arrives; uploads stay queued meanwhile.
+    case stopped
+    /// The server asked for a newer app. Remembered like `stopped`; tried again by the next build, and by
+    /// this one at most once a day.
+    case updateNeeded
 }
 
 enum DeviceRegistrationBackoffPolicy {
@@ -116,6 +156,7 @@ public actor DeviceRegistrar: APIPerforming {
     private let now: @Sendable () -> Date
     private let jitter: @Sendable () -> Double
     private let deviceIDChanged: @Sendable () -> Void
+    private let buildID: @Sendable () -> String
     private var registration: Task<String, Error>?
     private var mending: (rejected: String, task: Task<Void, Error>)?
     private var revoked = false
@@ -131,13 +172,14 @@ public actor DeviceRegistrar: APIPerforming {
     ///   - isPermitted: asked before every registration and every call, with whether the call is the
     ///     request to delete the player's server data. While it says no, nothing is sent at all: this
     ///     is the one place the app's "send nothing" rule is enforced.
+    ///   - buildID: names this build of the app, so that a stopped registration can be cleared once by an update.
     ///   - deviceIDChanged: called when the server has revoked this device and it starts over as a
     ///     new one, so the caller can forget what it told the server about the old one.
     public init(baseURL: @escaping @Sendable () -> URL, attestation: DeviceAttestation, store: DeviceCredentialStore,
                 allowsUnattested: Bool = false, isPermitted: @escaping @Sendable (_ isServerDeletion: Bool) -> Bool = { _ in true },
-                deviceIDChanged: @escaping @Sendable () -> Void = {}) {
+                deviceIDChanged: @escaping @Sendable () -> Void = {}, buildID: @escaping @Sendable () -> String = { "" }) {
         self.init(baseURL: baseURL, attestation: attestation, store: store, allowsUnattested: allowsUnattested,
-                  isPermitted: isPermitted, deviceIDChanged: deviceIDChanged,
+                  isPermitted: isPermitted, deviceIDChanged: deviceIDChanged, buildID: buildID,
                   session: APIClient.makeSession(),
                   now: { Date() }, jitter: { Double.random(in: 0..<1) })
     }
@@ -145,7 +187,7 @@ public actor DeviceRegistrar: APIPerforming {
     /// Testability seam: a stubbed session, a clock, and no randomness.
     init(baseURL: @escaping @Sendable () -> URL, attestation: DeviceAttestation, store: DeviceCredentialStore,
          allowsUnattested: Bool = false, isPermitted: @escaping @Sendable (_ isServerDeletion: Bool) -> Bool = { _ in true },
-         deviceIDChanged: @escaping @Sendable () -> Void = {}, session: URLSession,
+         deviceIDChanged: @escaping @Sendable () -> Void = {}, buildID: @escaping @Sendable () -> String = { "" }, session: URLSession,
          now: @escaping @Sendable () -> Date, jitter: @escaping @Sendable () -> Double) {
         self.baseURL = baseURL
         self.attestation = attestation
@@ -153,6 +195,7 @@ public actor DeviceRegistrar: APIPerforming {
         self.allowsUnattested = allowsUnattested
         self.isPermitted = isPermitted
         self.deviceIDChanged = deviceIDChanged
+        self.buildID = buildID
         self.session = session
         self.now = now
         self.jitter = jitter
@@ -168,10 +211,30 @@ public actor DeviceRegistrar: APIPerforming {
     /// player has said they're 13 or over. A deletion that is waiting doesn't stop this one.
     public nonisolated var canRequestServerDeletion: Bool { isPermitted(true) && canAttest }
 
-    public var deviceID: UUID { store.deviceID }
+    public var deviceID: UUID? { store.deviceID }
     public var hasSecret: Bool { store.secret != nil }
     /// The server has revoked this device for good (it learns this from a refusal, once per launch).
     public var isRevoked: Bool { revoked }
+    /// Registration was stopped and is waiting for the player to ask again.
+    public var isStopped: Bool {
+        guard let stop = store.registrationStop else { return false }
+        return stop.build == buildID() && (stop.deviceID == nil || stop.deviceID == store.deviceID)
+    }
+
+    /// Every change to the stop goes through here, and says so (`registrationStopChanged`), so a screen that shows it follows.
+    private func setStop(_ stop: RegistrationStop?) {
+        let isChange = (store.registrationStop == nil) != (stop == nil)
+        store.registrationStop = stop
+        if isChange { NotificationCenter.default.post(name: .registrationStopChanged, object: nil) }
+    }
+
+    /// One attempt at registering, when the player asked for it: clears a stop and the wait, and tries once.
+    @discardableResult
+    public func tryAgain() async throws -> String {
+        setStop(nil)
+        store.backoff = nil
+        return try await ensureRegistered()
+    }
 
     /// The device's secret, registering first if it has none. Throws `unsupported` without any
     /// request when this device can't attest, and `backingOff` while a recent failure is cooling.
@@ -185,7 +248,17 @@ public actor DeviceRegistrar: APIPerforming {
     public func ensureRegistered(isServerDeletion: Bool = false, sameDevice: Bool = false, ignoringBackoff: Bool = false) async throws -> String {
         guard isPermitted(isServerDeletion) else { throw DeviceRegistrationError.notPermitted }
         if revoked { throw DeviceRegistrationError.revoked }
+        guard !store.isLocked, store.deviceID != nil else { throw DeviceRegistrationError.keychainLocked }
         if let secret = store.secret { return secret }
+        if let stop = store.registrationStop {
+            let isForThisID = stop.deviceID == nil || stop.deviceID == store.deviceID
+            let isDueAgain = stop.needsAnUpdate && stop.date.map { now().timeIntervalSince($0) >= RegistrationStop.updateRetryInterval } == true
+            if isForThisID, stop.build == buildID(), !isDueAgain {
+                throw stop.needsAnUpdate ? DeviceRegistrationError.updateNeeded : DeviceRegistrationError.stopped
+            }
+            // A new build gets one more try, as does a new id; if it stops again, that is remembered.
+            setStop(nil)
+        }
         if store.secretState == .unavailable { throw DeviceRegistrationError.keychainLocked }
         let device = store.deviceID
         if let registration {
@@ -243,13 +316,16 @@ public actor DeviceRegistrar: APIPerforming {
         let device = requiringDevice ?? store.deviceID
         let mustStayTheSameDevice = isServerDeletion || requiringSameDevice || requiringDevice != nil
         func checkDevice() throws {
-            if mustStayTheSameDevice, store.deviceID != device { throw DeviceRegistrationError.identityChanged }
+            guard mustStayTheSameDevice else { return }
+            // An id that can't be read isn't another device: it is tried again when the Keychain opens.
+            guard let current = store.deviceID else { throw DeviceRegistrationError.keychainLocked }
+            if current != device { throw DeviceRegistrationError.identityChanged }
         }
         try checkDevice()
         let secret = try await ensureRegistered(isServerDeletion: isServerDeletion, sameDevice: mustStayTheSameDevice, ignoringBackoff: ignoringBackoff)
         try checkDevice()
         do {
-            return try await operation(makeClient(secret: secret))
+            return try await operation(try makeClient(secret: secret))
         } catch APIError.deviceSecret(let problem) {
             do {
                 try await mend(after: problem, rejecting: secret, isServerDeletion: isServerDeletion,
@@ -263,7 +339,7 @@ public actor DeviceRegistrar: APIPerforming {
             let mended = try await ensureRegistered(isServerDeletion: isServerDeletion, sameDevice: mustStayTheSameDevice)
             try checkDevice()
             do {
-                let result = try await operation(makeClient(secret: mended))
+                let result = try await operation(try makeClient(secret: mended))
                 store.backoff = nil
                 return result
             } catch APIError.deviceSecret(.revoked) {
@@ -291,8 +367,9 @@ public actor DeviceRegistrar: APIPerforming {
         }
     }
 
-    private func makeClient(secret: String?) -> APIClient {
-        APIClient(baseURL: baseURL(), deviceID: store.deviceID, deviceSecret: secret, session: session)
+    private func makeClient(secret: String?) throws -> APIClient {
+        guard let deviceID = store.deviceID else { throw DeviceRegistrationError.keychainLocked }
+        return APIClient(baseURL: baseURL(), deviceID: deviceID, deviceSecret: secret, session: session)
     }
 
     // MARK: Registering
@@ -302,16 +379,21 @@ public actor DeviceRegistrar: APIPerforming {
         // A secret that can't be read says nothing: no request, and nothing about the identity changes.
         guard store.secretState != .unavailable else { throw DeviceRegistrationError.keychainLocked }
         do {
-            // What the server issued is kept even if a deletion was asked for meanwhile: the server
-            // issues it once, and the deletion can only be sent with it.
+            // What the server issued is kept even if a deletion was asked for meanwhile: the deletion needs it.
             let secret = attestation.isSupported
                 ? try await attested(isServerDeletion: isServerDeletion, sameDevice: sameDevice)
                 : try await unattested(sameDevice: sameDevice)
             try save(secret)
+            // The secret is kept and read back: the request that earned it has done its work.
+            store.pendingSecretRequest = nil
             store.backoff = nil
             return secret
         } catch DeviceRegistrationError.revoked {
             throw DeviceRegistrationError.revoked
+        } catch DeviceRegistrationError.stopped {
+            throw DeviceRegistrationError.stopped
+        } catch DeviceRegistrationError.updateNeeded {
+            throw DeviceRegistrationError.updateNeeded
         } catch APIError.erasureInProgress {
             // The server is erasing this device: nothing about registering is wrong.
             throw APIError.erasureInProgress
@@ -331,72 +413,108 @@ public actor DeviceRegistrar: APIPerforming {
     /// Challenge, key, attestation, then the secret. Each remedy is tried once: a key the server
     /// refused is never used again, and a server that keeps refusing is left alone until the backoff ends.
     private func attested(isServerDeletion: Bool, sameDevice: UUID?) async throws -> String {
-        var spent: Set<Remedy> = []
+        var tried: Set<RegistrationStep> = []
         while true {
             // No secret header: the attestation is the proof.
-            let client = makeClient(secret: nil)
+            let client = try makeClient(secret: nil)
             let device = store.deviceID
             if let sameDevice, sameDevice != device { throw DeviceRegistrationError.identityChanged }
             do {
+                if let saved = store.pendingSecretRequest {
+                    if saved.deviceID == device {
+                        // No answer arrived to this request: it is still the one in flight.
+                        guard isPermitted(isServerDeletion) else { throw DeviceRegistrationError.notPermitted }
+                        let secret = try await client.issueDeviceSecret(body: saved.body)
+                        // Issued for an id this phone has given up since: not this device's.
+                        guard store.deviceID == device else { throw DeviceRegistrationError.identityChanged }
+                        store.attestKeyID = saved.keyID
+                        return secret
+                    }
+                    // Kept for another id: never sent.
+                    store.pendingSecretRequest = nil
+                }
                 let challenge = try await client.deviceChallenge()
                 let keyID = try await attestation.generateKey()
                 // Hashed from the challenge exactly as received.
                 let hash = Data(SHA256.hash(data: Data(challenge.utf8)))
                 let attestationObject = try await attestation.attestKey(keyID, clientDataHash: hash)
                 let proof = DeviceAttestationProof(keyID: keyID, attestation: attestationObject, challenge: challenge)
+                let body = try APIClient.secretRequestBody(for: proof)
                 // A deletion asked for by now goes first: the server hasn't issued anything yet.
                 guard isPermitted(isServerDeletion) else { throw DeviceRegistrationError.notPermitted }
                 guard store.deviceID == device else { throw DeviceRegistrationError.identityChanged }
-                let secret = try await client.issueDeviceSecret(proof: proof)
+                // Kept before it is sent. If it can't be kept, it isn't sent: a lost answer couldn't be asked for again.
+                guard let deviceID = device else { throw DeviceRegistrationError.keychainLocked }
+                let pending = PendingSecretRequest(deviceID: deviceID, keyID: keyID, body: body, savedAt: now())
+                store.pendingSecretRequest = pending
+                guard pending.isSameRequest(as: store.pendingSecretRequest) else { throw DeviceRegistrationError.keychainLocked }
+                let secret = try await client.issueDeviceSecret(body: body)
                 // Issued for an id this phone has given up since: not this device's.
                 guard store.deviceID == device else { throw DeviceRegistrationError.identityChanged }
                 store.attestKeyID = keyID
                 return secret
             } catch {
-                if case APIError.rejected(403, "device_secret_revoked") = error {
-                    revoked = true
-                    throw DeviceRegistrationError.revoked
-                }
-                guard let remedy = Self.remedy(for: error), spent.insert(remedy).inserted else { throw error }
-                switch remedy {
-                case .newKey, .newChallenge: store.attestKeyID = nil
-                case .newDevice: try startAsNewDeviceIfSafe(sameDevice: sameDevice)
-                }
+                try take(Self.step(for: error, tried: tried), after: error, tried: &tried, sameDevice: sameDevice)
             }
         }
     }
 
     /// DEBUG only, against a server that allows it.
     private func unattested(sameDevice: UUID?) async throws -> String {
-        var startedOver = false
+        var tried: Set<RegistrationStep> = []
         while true {
             if let sameDevice, sameDevice != store.deviceID { throw DeviceRegistrationError.identityChanged }
             do {
                 return try await makeClient(secret: nil).issueDeviceSecret(proof: nil)
-            } catch APIError.rejected(status: 409, reason: "secret_already_issued") where !startedOver {
-                // Nothing to prove ownership with, so this install becomes a new device.
-                startedOver = true
-                try startAsNewDeviceIfSafe(sameDevice: sameDevice)
+            } catch {
+                try take(Self.step(for: error, tried: tried), after: error, tried: &tried, sameDevice: sameDevice)
             }
         }
     }
 
-    private enum Remedy { case newKey, newChallenge, newDevice }
+    private static func step(for error: Error, tried: Set<RegistrationStep>) -> RegistrationStep {
+        if case APIError.erasureInProgress = error { return RegistrationAnswerPolicy.step(status: 409, reason: "erasure_in_progress", tried: tried) }
+        if let error = error as? DeviceAttestationError, error == .invalidKey { return RegistrationAnswerPolicy.step(status: 403, reason: "attestation_invalid", tried: tried) }
+        guard case APIError.rejected(let status, let reason) = error else { return .retryLater }
+        return RegistrationAnswerPolicy.step(status: status, reason: reason, tried: tried)
+    }
 
-    private static func remedy(for error: Error) -> Remedy? {
-        if let error = error as? DeviceAttestationError, error == .invalidKey { return .newKey }
-        guard case APIError.rejected(let status, let reason) = error else { return nil }
-        switch (status, reason) {
-        case (403, "attestation_invalid"), (409, "attest_key_already_registered"): return .newKey
-        case (409, "challenge_invalid_or_used"): return .newChallenge
-        // The server won't register this id, so this install becomes a new device.
-        case (409, "secret_already_issued"): return .newDevice
-        default: return nil
+    /// Carries out `step`, or throws to end this attempt: the error itself to wait out the backoff,
+    /// or `stopped`, which is remembered and isn't tried again by itself.
+    private func take(_ step: RegistrationStep, after error: Error, tried: inout Set<RegistrationStep>, sameDevice: UUID?) throws {
+        if case APIError.rejected(403, "device_secret_revoked") = error {
+            revoked = true
+            throw DeviceRegistrationError.revoked
+        }
+        switch step {
+        case .retryLater: throw error
+        case .newKey, .newChallenge:
+            tried.insert(step)
+            store.attestKeyID = nil
+            // A definite answer to the request: it is not sent again.
+            store.pendingSecretRequest = nil
+        case .newDevice:
+            tried.insert(step)
+            // A call about this device's own data never gets here with a new device: the saved request
+            // stays then, and is only dropped when the identity really changes (`startAsNewDevice`).
+            try startAsNewDeviceIfSafe(sameDevice: sameDevice)
+        case .stop:
+            var status: Int?
+            let answer = (error as? APIError).flatMap { error -> String? in
+                if case .rejected(let code, let reason) = error { status = code; return reason.map { "HTTP \(code) (\($0))" } ?? "HTTP \(code)" }
+                if case .httpStatus(let code) = error { status = code; return "HTTP \(code)" }
+                return nil
+            }
+            store.pendingSecretRequest = nil
+            let stop = RegistrationStop(build: buildID(), reason: answer ?? "refused", deviceID: store.deviceID, status: status, date: now())
+            setStop(stop)
+            store.backoff = nil
+            throw stop.needsAnUpdate ? DeviceRegistrationError.updateNeeded : DeviceRegistrationError.stopped
         }
     }
 
     /// Only the server's definite answer changes the identity, and only when this phone knows it holds
-    /// no secret: not when the Keychain can't be read, and not when the secret the server issued was lost here.
+    /// no secret: not when the Keychain can't be read, and not when this phone couldn't keep the secret it was given.
     private func startAsNewDeviceIfSafe(sameDevice: UUID?) throws {
         // A call about this device's own earlier data never starts a new device: nothing is wiped.
         if sameDevice != nil { throw DeviceRegistrationError.identityChanged }
@@ -416,9 +534,12 @@ public actor DeviceRegistrar: APIPerforming {
     }
 
     private func startAsNewDevice() {
+        setStop(nil)
         store.secret = nil
         store.attestKeyID = nil
+        store.pendingSecretRequest = nil
         store.deviceID = UUID()
+        store.restoredFromAnotherPhone = true
         deviceIDChanged()
     }
 
@@ -480,4 +601,9 @@ public actor DeviceRegistrar: APIPerforming {
         mending = (rejected, task)
         try await task.value
     }
+}
+
+extension Notification.Name {
+    /// Registration stopped, or started again.
+    public static let registrationStopChanged = Notification.Name("registrationStopChanged")
 }

@@ -247,7 +247,10 @@ public struct APIClient: Sendable {
     /// Testability seam: inject a `URLSession` (e.g. one backed by a `URLProtocol` stub). Not part
     /// of the public API surface.
     init(baseURL: URL, deviceID: UUID, deviceSecret: String? = nil, session: URLSession) {
-        self.baseURL = baseURL
+        // A base URL that ends in a slash joins its paths without a doubled one.
+        var base = baseURL.absoluteString
+        while base.hasSuffix("/") { base.removeLast() }
+        self.baseURL = URL(string: base) ?? baseURL
         self.deviceID = deviceID
         self.deviceSecret = deviceSecret
         self.session = session
@@ -308,7 +311,7 @@ public struct APIClient: Sendable {
     /// Per-player totals (`GET /teams/{code}/stats?since=`); everything ever recorded when `since` is nil.
     public func teamStats(code: String, since: Date? = nil) async throws -> TeamStats {
         let query = since.map { "?since=\(Self.wholeSecondsFormatter.string(from: $0))" } ?? ""
-        let data = try await get(path: "/teams/\(code)/stats\(query)")
+        let data = try await get(path: "/teams/\(try Self.pathSegment(code))/stats\(query)")
         return try Self.jsonDecoder().decode(TeamStats.self, from: data)
     }
 
@@ -327,8 +330,9 @@ public struct APIClient: Sendable {
         let (data, status) = try await sendJSON(method: "POST", path: "/devices/\(deviceID.uuidString)/teams",
                                                 body: TeamPost(teamCode: typed), mapsTeamNotFound: true, keepsReason: true)
         try Self.requireEmptyOrJSONObject(data)
-        let canonical = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["team_code"] as? String
-        return JoinResult(outcome: status == 202 ? .pending : .joined, teamCode: canonical ?? typed)
+        let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return JoinResult(outcome: status == 202 ? .pending : .joined, teamCode: answer?["team_code"] as? String ?? typed,
+                          joinCode: answer?["join_code"] as? String)
     }
 
     /// This device's teams, including the ones it is still waiting to join
@@ -341,25 +345,25 @@ public struct APIClient: Sendable {
     /// A team's name, join policy, members and whether it has Team features (`GET /teams/{code}`).
     /// Members only: someone still waiting to be let in gets `403`.
     public func team(code: String) async throws -> TeamInfo {
-        let data = try await get(path: "/teams/\(code)")
+        let data = try await get(path: "/teams/\(try Self.pathSegment(code))")
         return try Self.jsonDecoder().decode(TeamInfo.self, from: data)
     }
 
     /// Who is waiting to join, for the captain (`GET /teams/{code}/requests`).
     public func joinRequests(code: String) async throws -> [JoinRequest] {
-        let data = try await get(path: "/teams/\(code)/requests")
+        let data = try await get(path: "/teams/\(try Self.pathSegment(code))/requests")
         return try Self.jsonDecoder().decode(JoinRequestsEnvelope.self, from: data).requests
     }
 
     /// Let someone in, or turn them away (`POST /teams/{code}/requests/{memberID}`), captain only.
     /// A declined device can't ask again for a week.
     public func decide(joinRequest memberID: String, teamCode: String, accept: Bool) async throws {
-        _ = try await sendJSON(method: "POST", path: "/teams/\(teamCode)/requests/\(try Self.pathSegment(memberID))", body: DecisionPost(accept: accept))
+        _ = try await sendJSON(method: "POST", path: "/teams/\(try Self.pathSegment(teamCode))/requests/\(try Self.pathSegment(memberID))", body: DecisionPost(accept: accept))
     }
 
     /// Whether new players need the captain's say-so (`PUT /teams/{code}/join-policy`), captain only.
     public func setJoinPolicy(_ policy: JoinPolicy, teamCode: String) async throws {
-        _ = try await sendJSON(method: "PUT", path: "/teams/\(teamCode)/join-policy", body: JoinPolicyPost(joinPolicy: policy))
+        _ = try await sendJSON(method: "PUT", path: "/teams/\(try Self.pathSegment(teamCode))/join-policy", body: JoinPolicyPost(joinPolicy: policy))
     }
 
     /// Start a team (`POST /teams`). The server picks the code. `idempotencyKey` is made once per
@@ -386,14 +390,23 @@ public struct APIClient: Sendable {
     /// Ask for this device's secret, once (`POST /devices/{id}/secret`). `proof` is nil only for
     /// DEBUG builds on hardware that can't attest, against a server that allows it.
     public func issueDeviceSecret(proof: DeviceAttestationProof?) async throws -> String {
-        let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret",
-                                                 body: try proof.map { try Self.jsonEncoder().encode($0) } ?? Data("{}".utf8))
+        try await issueDeviceSecret(body: try proof.map { try Self.secretRequestBody(for: $0) } ?? Data("{}".utf8))
+    }
+
+    /// The same request with the body exactly as it was first sent, for when its answer never arrived.
+    public func issueDeviceSecret(body: Data) async throws -> String {
+        let data = try await registrationRequest(method: "POST", path: "/devices/\(deviceID.uuidString)/secret", body: body)
         return try Self.jsonDecoder().decode(DeviceSecretResponse.self, from: data).secret
+    }
+
+    /// The body of the request for a secret, as bytes.
+    public static func secretRequestBody(for proof: DeviceAttestationProof) throws -> Data {
+        try jsonEncoder().encode(proof)
     }
 
     /// Take this device off a team (`DELETE /devices/{id}/teams/{code}`, V2 §6).
     public func leaveTeam(code: String) async throws {
-        try await delete(path: "/devices/\(deviceID.uuidString)/teams/\(code)")
+        try await delete(path: "/devices/\(deviceID.uuidString)/teams/\(try Self.pathSegment(code))")
     }
 
     /// Show the server a StoreKit 2 signed transaction (`POST /devices/{id}/receipt`). The server reads
@@ -444,7 +457,7 @@ public struct APIClient: Sendable {
     /// Backend-computed formation over the team's recent matches
     /// (`GET /teams/{code}/formation?window_days=`).
     public func formation(code: String, windowDays: Int = 30) async throws -> TeamFormation {
-        let data = try await get(path: "/teams/\(code)/formation?window_days=\(windowDays)")
+        let data = try await get(path: "/teams/\(try Self.pathSegment(code))/formation?window_days=\(windowDays)")
         return try Self.jsonDecoder().decode(TeamFormation.self, from: data)
     }
 
@@ -460,14 +473,14 @@ public struct APIClient: Sendable {
 
     /// Last-known live status for every teammate (`GET /teams/{code}/live`).
     public func liveTeam(code: String) async throws -> [LivePlayerStatus] {
-        let data = try await get(path: "/teams/\(code)/live")
+        let data = try await get(path: "/teams/\(try Self.pathSegment(code))/live")
         return try Self.jsonDecoder().decode(LiveEnvelope.self, from: data).players
     }
 
     /// Unified team event timeline (`GET /teams/{code}/events?since_hours=`, V2 §11): every
     /// teammate's tagged events from recent matches, coalesced and ordered oldest-first.
     public func teamEvents(code: String, sinceHours: Int = 6) async throws -> [TeamEvent] {
-        let data = try await get(path: "/teams/\(code)/events?since_hours=\(sinceHours)")
+        let data = try await get(path: "/teams/\(try Self.pathSegment(code))/events?since_hours=\(sinceHours)")
         return try Self.jsonDecoder().decode(TeamEventsEnvelope.self, from: data).events
     }
 
@@ -1048,12 +1061,33 @@ public struct DeviceDeletion: Decodable, Equatable, Sendable {
 
 /// A team the server just made: its code is the server's, not ours.
 public struct TeamCreated: Decodable, Equatable, Sendable {
+    /// The code the server advertises (`code`, kept for compatibility).
     public let code: String
     public let name: String?
+    /// The team's permanent key.
+    public let teamCode: String
+    /// What to put in invites.
+    public let joinCode: String
 
-    public init(code: String, name: String?) {
+    public init(code: String, name: String?, teamCode: String? = nil, joinCode: String? = nil) {
         self.code = code
         self.name = name
+        self.teamCode = teamCode ?? code
+        self.joinCode = joinCode ?? code
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case code, name
+        case teamCode = "team_code"
+        case joinCode = "join_code"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let code = try container.decode(String.self, forKey: .code)
+        self.init(code: code, name: try container.decodeIfPresent(String.self, forKey: .name),
+                  teamCode: try container.decodeIfPresent(String.self, forKey: .teamCode),
+                  joinCode: try container.decodeIfPresent(String.self, forKey: .joinCode))
     }
 }
 

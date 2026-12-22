@@ -324,7 +324,7 @@ final class ServerDeletionRetryTests: XCTestCase {
         let store = MemoryCredentialStore()
         store.secret = "refused"
         let (registrar, _) = launch(store: store)
-        let device = store.deviceID
+        let device = store.deviceID!
         let running = Task { try await registrar.requestServerDeletion(askedBy: device) }
         while !RoutedURLProtocol.requests.contains(where: { $0.request.url?.path == "/devices/challenge" }) { try await Task.sleep(nanoseconds: 1_000_000) }
         await registrar.startAsNewDevice(insteadOf: device)

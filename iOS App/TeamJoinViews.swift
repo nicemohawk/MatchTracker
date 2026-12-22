@@ -89,7 +89,7 @@ struct JoinRequestsSection: View {
         if !requests.isEmpty || approvals.problem != nil {
             Section {
                 ForEach(requests) { request in
-                    JoinRequestRow(request: request) { accept in
+                    JoinRequestRow(request: request, teamCode: teamCode) { accept in
                         Task {
                             await approvals.decide(request, teamCode: teamCode, accept: accept)
                             if accept { onAccepted() }
@@ -111,6 +111,7 @@ struct JoinRequestsSection: View {
 
 private struct JoinRequestRow: View {
     let request: JoinRequest
+    let teamCode: String
     let decide: (Bool) -> Void
 
     var body: some View {
@@ -131,11 +132,19 @@ private struct JoinRequestRow: View {
         .swipeActions(edge: .trailing) {
             Button("Decline", role: .destructive) { decide(false) }
         }
+        .teamSafety(teamCode: teamCode, name: request.playerName, memberID: request.memberID, allowsSwipe: false)
     }
 
     private var who: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(request.playerName)
+            // A captain sees who they have blocked here, instead of the person being hidden.
+            if BlockedPresentation.of(request, in: TeamSafetyStore.shared.blockList, teamCode: teamCode) == .markedBlocked {
+                // Primary text colour, not red: small red text on the grouped background is under 4.5:1.
+                Label("Blocked by you", systemImage: "hand.raised.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
             if let requestedAt = request.requestedAt {
                 Text("Asked \(requestedAt.formatted(.relative(presentation: .named)))")
                     .font(.footnote)
@@ -166,9 +175,10 @@ struct PendingTeamView: View {
     let membership: TeamMembership
 
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var uploads: UploadService
     @State private var isChecking = false
 
-    private var title: String { membership.name ?? String(localized: "Team \(membership.code)") }
+    private var title: String { membership.name ?? String(localized: "Team \(membership.codeToShare)") }
 
     var body: some View {
         NavigationStack {
@@ -177,7 +187,8 @@ struct PendingTeamView: View {
             } description: {
                 VStack(spacing: 8) {
                     Text("\(membership.captainName ?? String(localized: "The captain")) needs to let you in. They'll see your request next time they open Match Tracks.")
-                    Text("Team code \(membership.code)").monospaced()
+                    Text("Invite code \(membership.codeToShare)").monospaced()
+                    if let held = uploads.heldMessage(for: membership) { HeldMatchesNote(message: held) }
                 }
             } actions: {
                 VStack(spacing: 12) {

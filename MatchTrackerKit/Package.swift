@@ -22,7 +22,8 @@ let package = Package(
         ),
         .testTarget(
             name: "MatchTrackerKitTests",
-            dependencies: ["MatchTrackerKit"]
+            dependencies: ["MatchTrackerKit"],
+            exclude: ["Fixtures"]
         )
     ]
 )

@@ -18,7 +18,10 @@ public enum MembershipStatus: String, Codable, Sendable {
 /// `teamCode` picks which of these a match is uploaded against.
 public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
     public var id: String { code }
+    /// The server's `team_code`: the team's permanent key. Never shown to players.
     public var code: String
+    /// The code the team currently advertises for joining and sharing (`join_code`). Nil until the server has said.
+    public var joinCode: String?
     public var name: String?
     /// Minors-privacy option: render this member as initials ("B. L.") everywhere their name would
     /// otherwise appear. The backend enforces it server-side; this flag mirrors that preference.
@@ -35,12 +38,17 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
     /// Whether this device made the team. Recorded when a team is made or joined; nil for teams
     /// from before that was noted, where only the captain's name says.
     public var startedHere: Bool?
+    /// Whether the server has ever answered as though it has this team. Nil counts as known.
+    public var isKnownToServer: Bool?
 
     public var isPending: Bool { status == .pending }
 
-    public init(code: String, name: String? = nil, displayInitialsOnly: Bool = false, captainName: String? = nil, isCoach: Bool = false, joinedAt: Date? = nil,
-                status: MembershipStatus = .active, startedHere: Bool? = nil) {
+    public init(code: String, joinCode: String? = nil, name: String? = nil, displayInitialsOnly: Bool = false, captainName: String? = nil,
+                isCoach: Bool = false, joinedAt: Date? = nil, status: MembershipStatus = .active, startedHere: Bool? = nil,
+                isKnownToServer: Bool? = nil) {
         self.code = code
+        self.joinCode = joinCode
+        self.isKnownToServer = isKnownToServer
         self.name = name
         self.displayInitialsOnly = displayInitialsOnly
         self.captainName = captainName
@@ -52,6 +60,8 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case code
+        case joinCode = "join_code"
+        case isKnownToServer = "is_known_to_server"
         case name
         case displayInitialsOnly = "initials_only"
         case captainName = "captain_name"
@@ -64,6 +74,8 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         code = try container.decode(String.self, forKey: .code)
+        joinCode = try container.decodeIfPresent(String.self, forKey: .joinCode)
+        isKnownToServer = try container.decodeIfPresent(Bool.self, forKey: .isKnownToServer)
         name = try container.decodeIfPresent(String.self, forKey: .name)
         displayInitialsOnly = try container.decodeIfPresent(Bool.self, forKey: .displayInitialsOnly) ?? false
         captainName = try container.decodeIfPresent(String.self, forKey: .captainName)
@@ -71,6 +83,39 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         joinedAt = try container.decodeIfPresent(Date.self, forKey: .joinedAt)
         status = try container.decodeIfPresent(MembershipStatus.self, forKey: .status) ?? .active
         startedHere = try container.decodeIfPresent(Bool.self, forKey: .startedHere)
+    }
+}
+
+
+extension TeamMembership {
+    /// What to send to join this team, and to put in an invite: the join code, and the key alone only
+    /// when nothing else is known.
+    public var codeToShare: String { joinCode ?? code }
+
+    /// Whether `typed` is this team's key or its join code, in either case.
+    public func answers(to typed: String) -> Bool {
+        let wanted = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [code, joinCode].contains { $0?.caseInsensitiveCompare(wanted) == .orderedSame }
+    }
+
+    /// The membership a typed code or link points at, whether it names the key or the join code.
+    public static func matching(_ typed: String, in memberships: [TeamMembership]) -> TeamMembership? {
+        memberships.first { $0.answers(to: typed) }
+    }
+
+    /// Two memberships of one team become one: nothing the player has is lost.
+    public func merging(_ other: TeamMembership) -> TeamMembership {
+        var merged = self
+        merged.joinCode = other.joinCode ?? joinCode
+        merged.name = [name, other.name].compactMap { $0 }.first { !$0.isEmpty } ?? name
+        merged.captainName = captainName ?? other.captainName
+        merged.displayInitialsOnly = displayInitialsOnly || other.displayInitialsOnly
+        merged.isCoach = isCoach || other.isCoach
+        merged.joinedAt = [joinedAt, other.joinedAt].compactMap { $0 }.min()
+        merged.status = status == .active || other.status == .active ? .active : status
+        merged.startedHere = (startedHere == true || other.startedHere == true) ? true : (startedHere ?? other.startedHere)
+        merged.isKnownToServer = (isKnownToServer == true || other.isKnownToServer == true) ? true : (isKnownToServer ?? other.isKnownToServer)
+        return merged
     }
 }
 
@@ -82,10 +127,13 @@ public struct JoinResult: Equatable, Sendable {
     /// The team's canonical `team_code`: what to keep it under, whatever was typed to join it
     /// (another case, or a join code the team has since moved on from).
     public var teamCode: String
+    /// The code the team advertises now, when the answer said.
+    public var joinCode: String?
 
-    public init(outcome: JoinOutcome, teamCode: String) {
+    public init(outcome: JoinOutcome, teamCode: String, joinCode: String? = nil) {
         self.outcome = outcome
         self.teamCode = teamCode
+        self.joinCode = joinCode
     }
 }
 
@@ -107,6 +155,8 @@ public enum JoinPolicy: String, Codable, Sendable {
 /// One row of `GET /devices/{id}/teams`: a team this device is on, or has asked to join.
 public struct DeviceTeam: Decodable, Equatable, Sendable {
     public var teamCode: String
+    /// Not on `declined` and `expired` rows: a refused device never learns a changed code.
+    public var joinCode: String?
     /// Nil while pending: the server tells a waiting device nothing about the team, not even its name.
     public var teamName: String?
     public var status: MembershipStatus
@@ -114,9 +164,10 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
     /// Seconds until a `declined` request may be made again.
     public var retryAfter: TimeInterval?
 
-    public init(teamCode: String, teamName: String? = nil, status: MembershipStatus = .active, requestedAt: Date? = nil,
-                retryAfter: TimeInterval? = nil) {
+    public init(teamCode: String, joinCode: String? = nil, teamName: String? = nil, status: MembershipStatus = .active,
+                requestedAt: Date? = nil, retryAfter: TimeInterval? = nil) {
         self.teamCode = teamCode
+        self.joinCode = joinCode
         self.teamName = teamName
         self.status = status
         self.requestedAt = requestedAt
@@ -125,6 +176,7 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case teamCode = "team_code"
+        case joinCode = "join_code"
         case teamName = "team_name"
         case status
         case requestedAt = "requested_at"
@@ -134,6 +186,7 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         teamCode = try container.decode(String.self, forKey: .teamCode)
+        joinCode = try container.decodeIfPresent(String.self, forKey: .joinCode)
         teamName = try container.decodeIfPresent(String.self, forKey: .teamName)
         // Servers from before approvals send no status; an unknown one is treated as waiting, the safe side.
         let rawStatus = try container.decodeIfPresent(String.self, forKey: .status)
@@ -150,21 +203,26 @@ public struct JoinRequest: Decodable, Equatable, Identifiable, Sendable {
     public var memberID: String
     public var playerName: String
     public var requestedAt: Date?
+    /// The server says the captain has blocked them (`"blocked": true`, present only then).
+    public var isBlocked: Bool
 
-    public init(memberID: String, playerName: String, requestedAt: Date? = nil) {
+    public init(memberID: String, playerName: String, requestedAt: Date? = nil, isBlocked: Bool = false) {
         self.memberID = memberID
         self.playerName = playerName
         self.requestedAt = requestedAt
+        self.isBlocked = isBlocked
     }
 
     private enum CodingKeys: String, CodingKey {
         case memberID = "member_id"
         case playerName = "player_name"
         case requestedAt = "requested_at"
+        case isBlocked = "blocked"
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        isBlocked = (try? container.decodeIfPresent(Bool.self, forKey: .isBlocked)) ?? false
         memberID = try container.decode(String.self, forKey: .memberID)
         playerName = try container.decodeIfPresent(String.self, forKey: .playerName) ?? "No name"
         requestedAt = try container.decodeIfPresent(Date.self, forKey: .requestedAt)
@@ -184,6 +242,8 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
     }
 
     public var name: String?
+    /// The code the team advertises for joining, as the server last said.
+    public var joinCode: String?
     /// Nil from servers that predate approvals, whose teams are all open.
     public var joinPolicy: JoinPolicy?
     public var myMemberID: String?
@@ -197,6 +257,12 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
     /// Whether this device is the captain, by the server's roster. False when the roster doesn't say.
     public var isCaptain: Bool { holds(roles: ["captain"]) }
 
+    /// Whether `memberID` is the captain, by the server's roster: the only thing a captain's badge goes by.
+    public func isCaptain(memberID: String?) -> Bool {
+        guard let memberID else { return false }
+        return members.contains { $0.memberID == memberID && $0.role == "captain" }
+    }
+
     /// Whether this device may add a note to a teammate's event (`coach_label`): the captain and the
     /// team's coaches, by the server's roster. False when the roster doesn't say.
     public var canAddNotes: Bool { holds(roles: ["captain", "coach"]) }
@@ -206,9 +272,10 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
         return members.contains { $0.memberID == myMemberID && roles.contains($0.role) }
     }
 
-    public init(name: String? = nil, joinPolicy: JoinPolicy? = nil, myMemberID: String? = nil, members: [Member] = [],
+    public init(name: String? = nil, joinCode: String? = nil, joinPolicy: JoinPolicy? = nil, myMemberID: String? = nil, members: [Member] = [],
                 teamFeatures: Bool? = nil, teamFeaturesUntil: Date? = nil) {
         self.name = name
+        self.joinCode = joinCode
         self.joinPolicy = joinPolicy
         self.myMemberID = myMemberID
         self.members = members
@@ -218,6 +285,7 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case name
+        case joinCode = "join_code"
         case joinPolicy = "join_policy"
         case myMemberID = "my_member_id"
         case members
@@ -228,6 +296,7 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decodeIfPresent(String.self, forKey: .name)
+        joinCode = try container.decodeIfPresent(String.self, forKey: .joinCode)
         joinPolicy = (try? container.decodeIfPresent(JoinPolicy.self, forKey: .joinPolicy)) ?? nil
         myMemberID = try container.decodeIfPresent(String.self, forKey: .myMemberID)
         members = try container.decodeIfPresent([Member].self, forKey: .members) ?? []

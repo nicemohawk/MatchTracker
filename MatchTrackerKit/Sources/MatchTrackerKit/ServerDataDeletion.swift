@@ -38,7 +38,7 @@ public final class ServerDataDeletion: @unchecked Sendable {
 
     private let defaults: UserDefaults
     private let queue: UploadQueue
-    private let deviceID: (@Sendable () -> UUID)?
+    private let deviceID: (@Sendable () -> UUID?)?
     private let request: @Sendable () async throws -> DeviceDeletion
     private let now: @Sendable () -> Date
     private let lock = NSLock()
@@ -48,7 +48,7 @@ public final class ServerDataDeletion: @unchecked Sendable {
     ///   - deviceID: the id this device has now. A deletion is for the device that asked for it, and
     ///     only the server's answer for that one confirms it: with another id there is no request.
     ///   - request: sends the deletion to the server. Answers what the server removed.
-    public init(defaults: UserDefaults, queue: UploadQueue, deviceID: (@Sendable () -> UUID)? = nil,
+    public init(defaults: UserDefaults, queue: UploadQueue, deviceID: (@Sendable () -> UUID?)? = nil,
                 now: @escaping @Sendable () -> Date = { Date() },
                 request: @escaping @Sendable () async throws -> DeviceDeletion) {
         self.defaults = defaults
@@ -97,8 +97,9 @@ public final class ServerDataDeletion: @unchecked Sendable {
         guard begin() else { throw DeletionError.alreadyInProgress }
         defer { end() }
         let isRetry = isPending
-        let currentDeviceID = deviceID?().uuidString
-        if isRetry, let asked = defaults.string(forKey: Self.deviceIDKey), asked != currentDeviceID {
+        let currentDeviceID = deviceID?()?.uuidString
+        // An id that can't be read now (the Keychain is locked) is no other device: the hold stays "retrying".
+        if isRetry, let asked = defaults.string(forKey: Self.deviceIDKey), let currentDeviceID, asked != currentDeviceID {
             throw DeviceRegistrationError.identityChanged
         }
         if !isRetry {

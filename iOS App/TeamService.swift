@@ -118,9 +118,10 @@ enum TeamService {
         ServerDataDeletion.endAwaitingTeamUse(in: AppGroup.defaults)
         let created = try await run { try await $0.createTeam(name: name, idempotencyKey: idempotencyKey) }
         do {
-            let joined = try await run { try await $0.joinTeam(code: created.code) }
+            let joined = try await run { try await $0.joinTeam(code: created.joinCode) }
             guard joined.outcome == .joined else { throw CreateError.makerNotOnTeam }
-            return TeamCreated(code: joined.teamCode, name: created.name)
+            return TeamCreated(code: joined.joinCode ?? created.joinCode, name: created.name, teamCode: joined.teamCode,
+                               joinCode: joined.joinCode ?? created.joinCode)
         } catch {
             throw CreateError.makerNotOnTeam
         }
@@ -171,6 +172,76 @@ enum TeamService {
         try await run { try await $0.setJoinPolicy(policy, teamCode: teamCode) }
     }
 
+    /// Once, at the first launch of a build that records it: what an earlier build held is marked as known to the
+    /// server if it was confirmed, and as not known if this phone started it and it never was. Later launches mark nothing.
+    static func markKnownTeams() {
+        let settings = SettingsStore.shared
+        settings.recordEarlierBuildLeavesOnce()
+        guard let marked = TeamKnownToServer.firstMarkingOnce(settings.teamMemberships, confirmed: settings.confirmedTeams,
+                                                              playerName: settings.playerName, hasRun: settings.knownTeamsMarked) else { return }
+        // The flag first: a launch cut short in between marks nothing, which counts as known.
+        settings.knownTeamsMarked = true
+        if marked != settings.teamMemberships { settings.teamMemberships = marked }
+    }
+
+    /// A phone that has its identity but no teams (reinstalled, or its local data lost) takes its
+    /// teams back from the server's list, waiting requests included. It shows a team only when
+    /// exactly one is active.
+    static func rebuildTeamsIfNeeded() async {
+        #if DEBUG
+        if usesNoNetwork { return }
+        #endif
+        let settings = SettingsStore.shared
+        guard DeviceRegistration.isSendingPermitted,
+              TeamRebuild.isNeeded(memberships: settings.teamMemberships, isRegistered: await DeviceRegistration.registrar.hasSecret,
+                                   ageIsAnswered: settings.isThirteenOrOver != nil),
+              let rows = try? await run({ try await $0.deviceTeams() }),
+              settings.teamMemberships.isEmpty else { return }
+        let result = TeamRebuild.memberships(from: rows, leaving: settings.leftTeams)
+        guard !result.memberships.isEmpty else { return }
+        settings.teamMemberships = result.memberships
+        settings.confirmedTeams = result.memberships.filter { !$0.isPending }.map(\.code)
+        if let team = result.teamToShow {
+            settings.teamCode = team
+            settings.viewedTeam = team
+        }
+    }
+
+    /// Compares the teams held here with the server's list: a team held under what is now its join
+    /// code moves to its `team_code`, a changed join code is kept up to date, and a team the server
+    /// doesn't list is joined again with its join code. Nothing is removed.
+    static func reconcileTeamCodes() async {
+        #if DEBUG
+        if usesNoNetwork { return }
+        #endif
+        let settings = SettingsStore.shared
+        guard !settings.teamMemberships.isEmpty, DeviceRegistration.isSendingPermitted,
+              await DeviceRegistration.registrar.hasSecret,
+              let rows = try? await run({ try await $0.deviceTeams() }) else { return }
+        let plan = applyServersList(rows)
+        // Joining again is `tellServerAboutTeams`' job: it is for teams the server hasn't confirmed.
+        for rejoin in plan.rejoins { settings.changeConfirmedTeams { $0.removeAll { $0 == rejoin.code } } }
+        if !plan.rejoins.isEmpty { await tellServerAboutTeams() }
+    }
+
+    /// Takes the server's list of this device's teams into what is held here: a team held under what is
+    /// now its join code moves to its `team_code`, a changed join code is kept up to date, and a team the
+    /// server lists as active is confirmed (and known to it).
+    @discardableResult
+    private static func applyServersList(_ rows: [DeviceTeam]) -> TeamCodeReconciliation.Plan {
+        let settings = SettingsStore.shared
+        let plan = TeamCodeReconciliation.plan(memberships: settings.teamMemberships, rows: rows)
+        for (code, joinCode) in plan.joinCodes { settings.updateTeam(code) { $0.joinCode = joinCode } }
+        for rekey in plan.rekeys { settings.useServersCode(rekey.to, joinCode: rekey.joinCode, for: rekey.from) }
+        for row in rows where row.status == .active {
+            guard let membership = settings.team(row.teamCode), !membership.isPending else { continue }
+            settings.changeConfirmedTeams { if !$0.contains(row.teamCode) { $0.append(row.teamCode) } }
+            settings.teamMemberships = TeamKnownToServer.marking(settings.teamMemberships, listedActive: [row])
+            settings.teamNotFoundNotices[row.teamCode] = nil
+        }
+        return plan
+    }
+
     /// Finds out whether the captain has let this device in yet, for each team it is waiting to join.
     static func refreshWaitingTeams() async {
         #if DEBUG
@@ -181,7 +252,9 @@ enum TeamService {
         guard !waiting.isEmpty, DeviceRegistration.registrar.canRegister,
               let listed = try? await run({ try await $0.deviceTeams() }) else { return }
         for code in waiting {
-            if let row = listed.first(where: { $0.teamCode.caseInsensitiveCompare(code) == .orderedSame }) {
+            if let row = listed.first(where: { [$0.teamCode, $0.joinCode].contains { $0?.caseInsensitiveCompare(code) == .orderedSame } }) {
+                // The server's key and current join code are what the team is held under.
+                let code = settings.useServersCode(row.teamCode, joinCode: row.joinCode, for: code)
                 switch row.status {
                 case .active: settings.letIn(code)
                 case .declined: settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join."))
@@ -198,21 +271,20 @@ enum TeamService {
 
     private static func askAgain(_ code: String) async {
         let settings = SettingsStore.shared
-        guard joinPlan.mayTry(code) else { return }
-        do {
-            let result = try await run { try await $0.joinTeam(code: code) }
-            joinPlan.succeeded(code)
-            switch result.outcome {
-            case .joined: settings.letIn(code)
-            case .pending: break
-            }
-        } catch APIError.joinDeclinedRecently {
-            settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join."))
-        } catch APIError.teamNotFound {
-            settings.turnedAway(code, because: String(localized: "That team isn't taking requests any more."))
-        } catch {
-            joinFailed(error, code: code)
+        let joinCode = settings.team(code)?.codeToShare ?? code
+        guard joinPlan.mayTry(code, joinCode: joinCode) else { return }
+        let answer = await PendingRequest.askAgain(joinCode: joinCode, client: DeviceRegistration.registrar)
+        if case .failed(let error) = answer {
+            joinFailed(error, code: code, joinCode: joinCode)
+            return
         }
+        let writes = AskAgainWrites.after(answer, membership: settings.team(code), hasNotice: settings.teamNotFoundNotices[code] != nil,
+                                          playerName: settings.playerName)
+        if writes.succeeded { joinPlan.succeeded(code) }
+        if writes.letIn { settings.letIn(code) }
+        if writes.endsTeam { settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join.")) }
+        if writes.recordsNotFound { joinPlan.record(APIError.teamNotFound, for: code, joinCode: joinCode) }
+        if let notice = writes.notice { settings.teamNotFoundNotices[code] = notice }
     }
 
     /// Whether this player may add notes to events: the captain and coaches, by the server's roster.
@@ -262,11 +334,12 @@ enum TeamService {
     }
 
     /// What to do about a join the server didn't take, beyond the cases handled where it was sent.
-    private static func joinFailed(_ error: Error, code: String) {
+    private static func joinFailed(_ error: Error, code: String, joinCode: String) {
         let settings = SettingsStore.shared
-        switch joinPlan.record(error, for: code) {
+        switch joinPlan.record(error, for: code, joinCode: joinCode) {
         case .removed: settings.turnedAway(code, because: String(localized: "You were taken off this team."))
         case .archived: settings.turnedAway(code, because: String(localized: "This team has been closed."))
+        case .notFound: break
         case .refused:
             let name = settings.teamName(code, sharedName: nil)
             let notice = String(localized: "The team service turned down your request to join. Open the team and tap Try Again.")
@@ -279,79 +352,91 @@ enum TeamService {
     private static func tell() async {
         let settings = SettingsStore.shared
         guard DeviceRegistration.registrar.canRegister, !ServerDataDeletion.awaitsTeamUse(in: AppGroup.defaults) else { return }
-        for code in settings.leftTeams {
-            guard settings.leftTeams.contains(code) else { continue }
-            do {
-                try await run { try await $0.leaveTeam(code: code) }
-            } catch APIError.httpStatus(404) {
-                // Never knew about it.
-            } catch { continue }
-            settings.leftTeams.removeAll { $0 == code }
+        // A leave an earlier build recorded waits for the server's own list; the player answers if it still has them.
+        let leaving = await LeaveSync.run(LeaveState(leftTeams: settings.leftTeams, fromEarlierBuild: settings.teamsLeftInEarlierBuild),
+                                          client: DeviceRegistration.registrar)
+        settings.leftTeams.removeAll { code in leaving.finished.contains { $0.caseInsensitiveCompare(code) == .orderedSame } }
+        settings.teamsLeftInEarlierBuild.removeAll { code in leaving.finished.contains { $0.caseInsensitiveCompare(code) == .orderedSame } }
+        for question in leaving.questions where !settings.stillOnTeamQuestions.contains(question) {
+            if let info = try? await teamInfo(code: question.row.teamCode), info.isCaptain(memberID: info.myMemberID) {
+                settings.stillOnTeamCaptains.insert(question.row.teamCode)
+            }
         }
+        // One the player answered while this was on its way isn't asked again.
+        let stateNow = LeaveState(leftTeams: settings.leftTeams, fromEarlierBuild: settings.teamsLeftInEarlierBuild)
+        settings.stillOnTeamQuestions = leaving.questions.filter { $0.isUnanswered(in: stateNow) }
         // A team that has yet to say yes is asked about in `refreshWaitingTeams`, not asked again here.
-        for code in settings.teamMemberships.filter({ !$0.isPending }).map(\.code) where !settings.confirmedTeams.contains(code) {
-            guard joinPlan.mayTry(code) else { continue }
-            do {
-                let result = try await run { try await $0.joinTeam(code: code) }
-                joinPlan.succeeded(code)
-                // Left while this was on its way? Then leaving is what stands.
-                guard settings.teamMemberships.contains(where: { $0.code == code }) else { continue }
-                // The team is known to the server by its own code, whatever was typed to join it.
-                let teamCode = settings.useServersCode(result.teamCode, for: code)
-                switch result.outcome {
-                case .joined: settings.confirmedTeams.append(teamCode)
+        let unconfirmed = settings.teamMemberships.filter { !$0.isPending && !settings.confirmedTeams.contains($0.code) }
+        guard !unconfirmed.isEmpty else { return }
+        // The server's own list first: a team it lists is already confirmed, and one held under an
+        // old code is found under its key. Nothing is joined on a guess.
+        guard let rows = try? await run({ try await $0.deviceTeams() }) else { return }
+        applyServersList(rows)
+        for membership in settings.teamMemberships.filter({ !$0.isPending && !settings.confirmedTeams.contains($0.code) }) {
+            let code = membership.code
+            guard let result = await TeamJoiner.join(membership, playerName: settings.playerName, client: DeviceRegistration.registrar,
+                                                     plan: joinPlan) else { continue }
+            // Left while this was on its way? Then leaving is what stands.
+            guard settings.teamMemberships.contains(where: { $0.code == code }) else { continue }
+            switch result {
+            case .joined(let joined):
+                // The team is known to the server by its own key, whatever was typed to join it.
+                let teamCode = settings.useServersCode(joined.teamCode, joinCode: joined.joinCode, for: code)
+                switch joined.outcome {
+                case .joined: settings.changeConfirmedTeams { $0.append(teamCode) }
                 case .pending: settings.waitForCaptain(teamCode)
                 }
-            } catch APIError.teamNotFound {
-                await remakeIfStartedHere(code)
-            } catch APIError.joinDeclinedRecently {
+                settings.updateTeam(teamCode) { $0.isKnownToServer = true }
+                settings.teamNotFoundNotices[teamCode] = nil
+            case .notFound(let notice):
+                // The team stays as it is, with its matches and uploads. Said once; nothing is made by itself.
+                if settings.teamNotFoundNotices[code] == nil { settings.teamNotFoundNotices[code] = notice }
+                MatchLog.error("The server has no team with that invite code", category: "team")
+            case .declinedRecently:
                 settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join."))
-            } catch {
-                joinFailed(error, code: code)
+            case .failed(let error):
+                joinFailed(error, code: code, joinCode: membership.codeToShare)
             }
         }
     }
 
-    /// A team this phone started before the server handed out codes may never have reached it.
-    /// The captain's phone makes it there, takes the code the server gives, and tells the player once.
-    /// A team somebody else started stays as it is, for its player to remove.
-    private static func remakeIfStartedHere(_ code: String) async {
+    /// The player chose to start a team again where the server couldn't find theirs, and confirmed it.
+    /// The new team takes over the old one's matches and queued uploads. Answers whether it was made.
+    @discardableResult
+    static func startAgain(_ code: String) async -> Bool {
         let settings = SettingsStore.shared
-        guard let membership = settings.team(code),
-              TeamCodeMigration.startedHere(membership, playerName: settings.playerName) else {
-            MatchLog.error("The server has no such team", category: "team")
-            return
-        }
+        guard let membership = settings.team(code), settings.teamNotFoundNotices[code]?.offersStartingAgain == true else { return false }
         // The same key for every try at this team, so a lost answer never makes two.
-        let keyName = "teamMigrationKey.\(code)"
+        let keyName = "teamStartAgainKey.\(code)"
         let key = AppGroup.defaults.string(forKey: keyName).flatMap(UUID.init) ?? UUID()
         AppGroup.defaults.set(key.uuidString, forKey: keyName)
         let name = membership.name ?? String(localized: "Team \(code)")
         do {
-            let created = try await run { try await $0.createTeam(name: name, idempotencyKey: key) }
+            let started = try await TeamStartAgain.start(name: name, idempotencyKey: key, client: DeviceRegistration.registrar)
+            let created = started.created
             // The settings publish to SwiftUI, so they change on the main actor.
             await MainActor.run {
                 let outcome = TeamCodeMigration.apply(created, replacing: code, memberships: settings.teamMemberships,
                                                       teamCode: settings.teamCode, viewedTeam: settings.viewedTeam)
-                settings.teamMemberships = outcome.memberships
-                settings.teamCode = outcome.teamCode
-                settings.viewedTeam = outcome.viewedTeam
-                settings.confirmedTeams.removeAll { $0 == code }
+                settings.apply(outcome)
+                settings.changeConfirmedTeams { $0.removeAll { $0 == code } }
+                settings.teamNotFoundNotices[code] = nil
                 settings.pendingTeamCodeChange = outcome.change
+                settings.updateTeam(created.teamCode) { $0.isKnownToServer = true; $0.startedHere = true }
+                if started.joined != nil { settings.changeConfirmedTeams { $0.append(created.teamCode) } }
             }
             AppGroup.defaults.removeObject(forKey: keyName)
             // Matches already waiting to upload would otherwise start a second team under the old code.
             NotificationCenter.default.post(name: .teamCodeMigrated, object: nil,
-                                            userInfo: ["oldCode": code, "newCode": created.code])
-            _ = try? await run { try await $0.joinTeam(code: created.code) }
-            if settings.teamMemberships.contains(where: { $0.code == created.code }) {
-                await MainActor.run { settings.confirmedTeams.append(created.code) }
-            }
+                                            userInfo: ["oldCode": code, "newCode": created.teamCode])
+            return true
         } catch APIError.httpStatus(409) {
             // The team an earlier try made is gone: the next try is a new attempt.
             AppGroup.defaults.removeObject(forKey: keyName)
+            return false
         } catch {
             MatchLog.error("Making a team on the server failed: \(error.localizedDescription)", category: "team")
+            return false
         }
     }
 
@@ -392,6 +477,10 @@ enum TeamService {
             return String(localized: "Teams aren't available on this device.")
         case DeviceRegistrationError.revoked, APIError.deviceSecret(.revoked):
             return String(localized: "This device can't use teams anymore. Contact support.")
+        case DeviceRegistrationError.stopped:
+            return String(localized: "Match Tracks couldn't set up teams on this device. Your matches are safe. Tap Try Again.")
+        case DeviceRegistrationError.updateNeeded:
+            return String(localized: "Update Match Tracks to use teams.")
         case DeviceRegistrationError.notPermitted where isWaitingForServerDeletion:
             return String(localized: "Match Tracks is waiting for our server to confirm that your data is deleted. Teams will be available again after that.")
         case DeviceRegistrationError.notPermitted:
@@ -403,7 +492,7 @@ enum TeamService {
         case APIError.rateLimited:
             return String(localized: "The team service is busy. Try again in a few minutes.")
         case APIError.teamNotFound:
-            return String(localized: "No team has that code. Check it with whoever sent it.")
+            return String(localized: "No team found for that code. Ask your captain for the current invite code.")
         case APIError.joinDeclinedRecently:
             return String(localized: "That team's captain didn't accept your last request. You can ask again in a week.")
         case APIError.rejected(403, "not_team_captain"), APIError.rejected(403, "not_captain"):

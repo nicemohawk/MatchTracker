@@ -91,7 +91,10 @@ public final class CircuitBreaker: @unchecked Sendable {
 public struct PendingUpload: Codable, Identifiable, Sendable {
     public var id: UUID
     public var kind: Kind
-    public var payloadJSON: Data
+    public var payloadJSON: Data { didSet { teamCode = Self.teamCode(of: kind, in: payloadJSON) } }
+    /// The team a match is tagged with, kept here so counting held matches decodes no payloads.
+    /// Not saved: it is read from the payload when the upload is made or loaded, and again whenever the payload changes.
+    public private(set) var teamCode: String?
     public var attempts: Int
     public var nextAttempt: Date
     public var lastError: String?
@@ -103,15 +106,32 @@ public struct PendingUpload: Codable, Identifiable, Sendable {
     /// When, and in which app build, it was last refused.
     public var refusedAt: Date?
     public var refusedInBuild: String?
+    /// The membership (`membershipToken`) this match was last stored without its team under. It is sent
+    /// once more under the same one, and not after that.
+    public var untaggedUnder: String?
+    /// How many times it came back without its team under that membership.
+    public var untaggedTimes: Int
 
     public enum Kind: String, Codable, Sendable { case match, fields }
 
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, payloadJSON, attempts, nextAttempt, lastError, refusal, refusalCount, refusedAt, refusedInBuild, untaggedUnder, untaggedTimes
+    }
+
+    static func teamCode(of kind: Kind, in payloadJSON: Data) -> String? {
+        guard kind == .match else { return nil }
+        return (try? UploadQueue.payloadDecoder.decode(MatchPayload.self, from: payloadJSON))?.teamCode.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     public init(id: UUID, kind: Kind, payloadJSON: Data, attempts: Int = 0,
                 nextAttempt: Date = Date(), lastError: String? = nil, refusal: String? = nil,
-                refusalCount: Int = 0, refusedAt: Date? = nil, refusedInBuild: String? = nil) {
+                refusalCount: Int = 0, refusedAt: Date? = nil, refusedInBuild: String? = nil, untaggedUnder: String? = nil, untaggedTimes: Int = 0) {
+        self.untaggedUnder = untaggedUnder
+        self.untaggedTimes = untaggedTimes
         self.id = id
         self.kind = kind
         self.payloadJSON = payloadJSON
+        self.teamCode = Self.teamCode(of: kind, in: payloadJSON)
         self.attempts = attempts
         self.nextAttempt = nextAttempt
         self.lastError = lastError
@@ -133,7 +153,9 @@ public struct PendingUpload: Codable, Identifiable, Sendable {
                   refusal: try values.decodeIfPresent(String.self, forKey: .refusal),
                   refusalCount: try values.decodeIfPresent(Int.self, forKey: .refusalCount) ?? 0,
                   refusedAt: try values.decodeIfPresent(Date.self, forKey: .refusedAt),
-                  refusedInBuild: try values.decodeIfPresent(String.self, forKey: .refusedInBuild))
+                  refusedInBuild: try values.decodeIfPresent(String.self, forKey: .refusedInBuild),
+                  untaggedUnder: try values.decodeIfPresent(String.self, forKey: .untaggedUnder),
+                  untaggedTimes: try values.decodeIfPresent(Int.self, forKey: .untaggedTimes) ?? 0)
     }
 
     /// Whether a build that is `build` should try it: not if that build already saw it refused.
@@ -197,6 +219,100 @@ public enum UploadFailurePolicy {
     private static let recognisedForbiddenReasons: Set<String> = ["removed"]
 }
 
+/// What this device knows about being on a team, for deciding whether a match tagged with it may be sent.
+/// The server stores a match sent while this device isn't an active member without its team, and a
+/// repeat strips the team from one already stored, so such a match waits.
+public enum UploadTeamState: Equatable, Sendable {
+    /// Known to be an active member.
+    case active
+    /// Asked to join, and the captain hasn't said yes yet.
+    case waitingForApproval
+    /// Was on the team before (a new id, a restored phone), and has to rejoin first.
+    case needsRejoin
+    /// Not known yet, or not asked yet.
+    case unknown
+    /// No membership here and no record that the team ended: held, never dropped, and the player decides.
+    case notOnTeam
+    /// Held back because the server keeps storing the match without its team under this membership: it is not sent again until the membership changes.
+    case storedWithoutTeam
+    /// The player left or deleted the team, or the server said removed, declined or closed: nothing
+    /// waits for it any more. Only ever a recorded fact, never just the lack of a membership.
+    case gone
+}
+
+extension UploadTeamState {
+    /// Where this device stands with a team, from what the phone holds: its membership (nil when it
+    /// isn't one here) and whether the server has confirmed it for this device's id.
+    /// `isEnded`: the team was left, deleted, declined, removed or closed. Without a membership and
+    /// without that record, the match is held (`notOnTeam`), not dropped.
+    public static func standing(of membership: TeamMembership?, isConfirmed: Bool, isEnded: Bool = false) -> UploadTeamState {
+        guard let membership else { return isEnded ? .gone : .notOnTeam }
+        if membership.isPending { return .waitingForApproval }
+        if isConfirmed { return .active }
+        // Known to the server once, but not for this id (or not since it was unconfirmed): joins again first.
+        return membership.isKnownToServer == true ? .needsRejoin : .unknown
+    }
+}
+
+extension UploadTeamState {
+    /// The same, from what the phone holds for a team code a match carries: the code may be held under
+    /// another one by now (`aliases`, old code to the one it is held under). A team found under either
+    /// code counts, so a change of code half applied still finds it.
+    public static func standing(ofTeam code: String, memberships: [TeamMembership], aliases: [String: String],
+                                confirmed: [String], ended: [String]) -> UploadTeamState {
+        let key = aliases[code] ?? code
+        let membership = memberships.first { $0.code == key } ?? memberships.first { $0.code == code }
+        let heldAs = membership?.code ?? key
+        return standing(of: membership, isConfirmed: confirmed.contains(heldAs),
+                        isEnded: ended.contains(code) || ended.contains(key))
+    }
+}
+
+/// What to tell a player about matches that are waiting for a team to take them.
+public enum HeldMatchesMessage: Equatable, Sendable {
+    /// "3 matches will be sent when your captain approves you."
+    case afterApproval(Int)
+    /// "3 matches are waiting for your team to let you back in."
+    case backIn(Int)
+    /// "3 matches will be sent when Match Tracks has checked your team."
+    case afterCheck(Int)
+    /// "3 matches were stored without their team, so they stay on this iPhone."
+    case storedWithoutTeam(Int)
+    /// "3 matches are waiting for a team you're no longer on." They are never sent without a team; the player can let them go.
+    case noLongerOnTeam(Int)
+
+    public var count: Int {
+        switch self {
+        case .afterApproval(let n), .backIn(let n), .afterCheck(let n), .storedWithoutTeam(let n), .noLongerOnTeam(let n): n
+        }
+    }
+
+    /// The held matches of one team, whichever of its codes they carry: the code it is held under, the invite
+    /// code, or an old code (`aliases`, old to current). Nil when none.
+    public static func message(forTeam membership: TeamMembership, held: [String: (state: UploadTeamState, count: Int)],
+                               aliases: [String: String]) -> HeldMatchesMessage? {
+        let codes = Set([membership.code, membership.joinCode, membership.codeToShare].compactMap { $0 }
+                        + aliases.filter { $0.value == membership.code }.map(\.key))
+        let found = held.filter { code, _ in codes.contains { $0.caseInsensitiveCompare(code) == .orderedSame } }
+        guard let first = found.values.first else { return nil }
+        let total = found.values.filter { $0.state == first.state }.reduce(0) { $0 + $1.count }
+        return message(for: first.state, count: total)
+    }
+
+    /// Nil when there is nothing to say: none waiting, or active, or gone.
+    public static func message(for state: UploadTeamState, count: Int) -> HeldMatchesMessage? {
+        guard count > 0 else { return nil }
+        switch state {
+        case .waitingForApproval: return .afterApproval(count)
+        case .needsRejoin: return .backIn(count)
+        case .unknown: return .afterCheck(count)
+        case .notOnTeam: return .noLongerOnTeam(count)
+        case .storedWithoutTeam: return .storedWithoutTeam(count)
+        case .active, .gone: return nil
+        }
+    }
+}
+
 /// A durable, retrying upload queue. Every post is written to disk first (one JSON file per
 /// `PendingUpload` under `{directory}/uploads/`) so nothing is lost if the app is killed offline;
 /// `flush()` drains everything due through `APIClient` with exponential backoff on failure.
@@ -209,10 +325,15 @@ public enum UploadFailurePolicy {
 /// discarded meanwhile. Only one `flush()` runs at a time.
 public final class UploadQueue {
     private let directory: URL
+    private let reissueField: @Sendable (UUID, UUID) async -> FieldModel?
     private let client: APIPerforming
     private let breaker: CircuitBreaker
     private let appBuild: String
     private let isAllowed: @Sendable (PendingUpload.Kind) -> Bool
+    private let teamState: @Sendable (String) -> UploadTeamState
+    private let didComeBackUntagged: @Sendable (String) -> Void
+    private let didDropMatch: @Sendable (UUID) -> Void
+    private let membershipToken: @Sendable (String) -> String?
     private let lock = NSLock()
     private var storage: [PendingUpload] = []
     private var isFlushing = false
@@ -236,9 +357,32 @@ public final class UploadQueue {
     ///   - appBuild: which build this is, so a refused upload is tried once more by each new one.
     ///   - isAllowed: asked again just before each upload goes out. What the player has since said no
     ///     to is dropped, not sent.
+    ///   - teamState: asked before a match with a team code goes out. Only `active` sends; a match that
+    ///     waits stays on disk, takes no backoff and isn't counted as waiting on the network.
+    ///   - didComeBackUntagged: told when the server stored a match without its team, so the caller
+    ///     can mark the membership unconfirmed (which holds the match until it is confirmed again).
+    ///   - didDropMatch: told when a match is dropped because its team is gone, so the caller can stop
+    ///     counting it as sent.
+    ///   - membershipToken: names this device's membership of a team, and changes when the membership does
+    ///     (it was joined again, or under another id). A match the server stored without its team is sent
+    ///     once more under a membership, and not again until the token changes.
+    ///   - reissueField: asked for a field the server refused as another field or as taken (`different_field`,
+    ///     `uuid_taken`), with its uuid and the new one: the caller keeps it under the new uuid everywhere (saving
+    ///     the new before deleting the old) and returns it, or returns nil, and it is sent once more.
+    ///     The pair is written down first, and matches waiting or arriving later follow it.
     public init(directory: URL, client: APIPerforming, breaker: CircuitBreaker = CircuitBreaker(),
                 appBuild: String = AppVersion.current,
-                isAllowed: @escaping @Sendable (PendingUpload.Kind) -> Bool = { _ in true }) {
+                isAllowed: @escaping @Sendable (PendingUpload.Kind) -> Bool = { _ in true },
+                teamState: @escaping @Sendable (String) -> UploadTeamState = { _ in .active },
+                didComeBackUntagged: @escaping @Sendable (String) -> Void = { _ in },
+                reissueField: @escaping @Sendable (UUID, UUID) async -> FieldModel? = { _, _ in nil },
+                didDropMatch: @escaping @Sendable (UUID) -> Void = { _ in },
+                membershipToken: @escaping @Sendable (String) -> String? = { _ in nil }) {
+        self.membershipToken = membershipToken
+        self.reissueField = reissueField
+        self.didDropMatch = didDropMatch
+        self.teamState = teamState
+        self.didComeBackUntagged = didComeBackUntagged
         self.directory = directory.appendingPathComponent("uploads", isDirectory: true)
         self.client = client
         self.breaker = breaker
@@ -256,9 +400,66 @@ public final class UploadQueue {
 
     /// How many uploads will still be tried: everything queued except what the server refused to this build.
     public var retryableCount: Int {
+        forgetTokens()
         lock.lock()
-        defer { lock.unlock() }
-        return storage.filter { $0.isDue(inBuild: appBuild) }.count
+        let items = storage.filter { $0.isDue(inBuild: appBuild) }
+        lock.unlock()
+        return items.filter { heldState(of: $0) == nil }.count
+    }
+
+    /// How many matches wait for each team to take this device, and in which state it is. Not
+    /// included in `retryableCount`: trying again can't send them.
+    public var heldMatches: [String: (state: UploadTeamState, count: Int)] {
+        forgetTokens()
+        var held: [String: (state: UploadTeamState, count: Int)] = [:]
+        for item in pending where item.kind == .match && item.refusal == nil {
+            guard let state = heldState(of: item), let code = item.teamCode else { continue }
+            held[code] = (state, (held[code]?.count ?? 0) + 1)
+        }
+        return held
+    }
+
+    /// The state of the team a waiting match is tagged with, or nil when nothing holds it.
+    private func heldState(of item: PendingUpload) -> UploadTeamState? {
+        guard item.kind == .match, let code = item.teamCode else { return nil }
+        let state = teamState(code)
+        // Active, yet kept back because the server keeps storing it without its team.
+        if state == .active, isKeptBackAsUntagged(item, code: code) { return .storedWithoutTeam }
+        return state == .active || state == .gone ? nil : state
+    }
+
+    private func isKeptBackAsUntagged(_ item: PendingUpload, code: String) -> Bool {
+        item.untaggedTimes >= 2 && item.untaggedUnder == token(for: code)
+    }
+
+    /// The membership token of a team, read once for each pass over the queue: it reads the Keychain, and a queue can hold hundreds of matches.
+    private var tokenCache: [String: String] = [:]
+
+    private func token(for code: String) -> String {
+        lock.lock()
+        let known = tokenCache[code]
+        lock.unlock()
+        if let known { return known }
+        let read = membershipToken(code) ?? ""
+        lock.lock()
+        tokenCache[code] = read
+        lock.unlock()
+        return read
+    }
+
+    private func forgetTokens() {
+        lock.lock()
+        tokenCache = [:]
+        lock.unlock()
+    }
+
+    /// The team has confirmed this device: what waited for it is due at the next flush.
+    public func release(teamCode: String) {
+        forgetTokens()
+        for var item in pending where item.kind == .match && item.teamCode == teamCode && !isKeptBackAsUntagged(item, code: teamCode) {
+            item.nextAttempt = Date(timeIntervalSince1970: 0)
+            update(item)
+        }
     }
 
     /// How many uploads the server has refused and this build won't send again.
@@ -273,6 +474,8 @@ public final class UploadQueue {
     /// Queue a match upload. Keyed by the match uuid, so re-enqueuing the same match replaces the
     /// prior entry (idempotent with the backend's upsert-by-uuid semantics).
     public func enqueue(match: MatchPayload) throws {
+        var match = match
+        match.fieldUUID = match.fieldUUID.map(currentFieldUUID)
         let data = try Self.payloadEncoder.encode(match)
         try persist(PendingUpload(id: match.uuid, kind: .match, payloadJSON: data))
     }
@@ -292,14 +495,71 @@ public final class UploadQueue {
     /// they don't make a second team under the old code.
     public func replaceTeamCode(_ oldCode: String, with newCode: String) {
         for item in pending where item.kind == .match {
-            guard var payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON),
-                  payload.teamCode == oldCode else { continue }
+            guard item.teamCode == oldCode,
+                  var payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON) else { continue }
             payload.teamCode = newCode
             guard let data = try? Self.payloadEncoder.encode(payload) else { continue }
             var updated = item
             updated.payloadJSON = data
             update(updated)
         }
+    }
+
+    /// Matches waiting that name the field `old` name `new` instead.
+    func replaceFieldUUID(_ old: UUID, with new: UUID) {
+        for item in pending where item.kind == .match {
+            guard var payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON),
+                  payload.fieldUUID == old else { continue }
+            payload.fieldUUID = new
+            guard let data = try? Self.payloadEncoder.encode(payload) else { continue }
+            var updated = item
+            updated.payloadJSON = data
+            update(updated)
+        }
+    }
+
+    /// Fields given a new uuid, old to new. Kept for good: a match that turns up later under the old one follows it.
+    public var fieldReissues: [UUID: UUID] {
+        lock.lock()
+        defer { lock.unlock() }
+        return readReissues()
+    }
+
+    /// The uuid a field is under now: a match never goes out under one that was refused.
+    func currentFieldUUID(_ id: UUID) -> UUID {
+        let reissues = fieldReissues
+        var current = id
+        for _ in 0..<reissues.count + 1 { guard let next = reissues[current] else { break }; current = next }
+        return current
+    }
+
+    private var fieldReissuesFile: URL { directory.appendingPathComponent("field-reissues.json") }
+
+    private func readReissues() -> [UUID: UUID] {
+        guard let data = try? Data(contentsOf: fieldReissuesFile),
+              let strings = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return Dictionary(strings.compactMap { pair in UUID(uuidString: pair.key).flatMap { old in UUID(uuidString: pair.value).map { (old, $0) } } },
+                          uniquingKeysWith: { first, _ in first })
+    }
+
+    private func writeReissues(_ reissues: [UUID: UUID]) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let strings = Dictionary(uniqueKeysWithValues: reissues.map { ($0.key.uuidString, $0.value.uuidString) })
+        if let data = try? JSONEncoder().encode(strings) { try? data.write(to: fieldReissuesFile, options: .atomic) }
+    }
+
+    private func recordReissue(_ old: UUID, as new: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        writeReissues(readReissues().merging([old: new]) { _, new in new })
+    }
+
+    private func forgetReissue(_ old: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        var all = readReissues()
+        all[old] = nil
+        writeReissues(all)
     }
 
     /// Drops everything waiting, for somebody who wants nothing more sent.
@@ -318,12 +578,18 @@ public final class UploadQueue {
         storage.removeAll { $0.kind == kind }
     }
 
+    /// The team codes of the matches waiting.
+    public var queuedMatchTeamCodes: Set<String> {
+        Set(pending.filter { $0.kind == .match }.compactMap(\.teamCode))
+    }
+
     /// Drops matches waiting to go to a team, for somebody who has left it.
     public func discardMatches(teamCode: String) {
         for item in pending where item.kind == .match {
-            guard let payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON),
-                  payload.teamCode == teamCode else { continue }
+            guard item.teamCode == teamCode,
+                  let payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON) else { continue }
             remove(id: item.id)
+            didDropMatch(payload.uuid)
         }
     }
 
@@ -375,6 +641,7 @@ public final class UploadQueue {
     public func flush() async -> Int {
         guard beginFlush() else { return retryableCount }
         repeat {
+            forgetTokens()
             await sendDueItems()
         } while continueFlushing()
         return retryableCount
@@ -394,17 +661,48 @@ public final class UploadQueue {
                 remove(id: item.id)
                 continue
             }
+            if item.kind == .match, let code = item.teamCode {
+                switch teamState(code) {
+                case .active:
+                    // Stored without its team once under this membership: not again until it changes.
+                    if isKeptBackAsUntagged(item, code: code) { continue }
+                // Declined or removed: the match stays on the phone and nothing is sent.
+                case .gone:
+                    remove(id: item.id)
+                    // No longer marked as sent, so a later join sends it under the usual rules.
+                    if let payload = try? Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON) { didDropMatch(payload.uuid) }
+                    continue
+                // Waits on disk, without a backoff.
+                case .waitingForApproval, .needsRejoin, .unknown, .notOnTeam, .storedWithoutTeam: continue
+                }
+            }
+            var renewedFields: [FieldModel] = []
             do {
                 switch item.kind {
                 case .match:
                     let payload = try Self.payloadDecoder.decode(MatchPayload.self, from: item.payloadJSON)
-                    try await client.perform { try await $0.post(matches: [payload]) }
+                    let result = try await client.perform { try await $0.post(matches: [payload]) }
+                    if let code = payload.teamCode, result.untaggedSessions.contains(where: { $0.caseInsensitiveCompare(payload.uuid.uuidString) == .orderedSame }) {
+                        // Stored without its team: kept, and held until this device is a member again.
+                        let token = self.token(for: code)
+                        var marked = item
+                        marked.untaggedTimes = item.untaggedUnder == token ? item.untaggedTimes + 1 : 1
+                        marked.untaggedUnder = token
+                        update(marked)
+                        // The first time under a membership it is joined again and sent once more; after that it waits for a new one.
+                        if marked.untaggedTimes == 1 { didComeBackUntagged(code) }
+                        if teamState(code) == .active { postpone(id: item.id) }
+                        continue
+                    }
                 case .fields:
                     let fields = try Self.payloadDecoder.decode([FieldModel].self, from: item.payloadJSON)
-                    try await client.perform { try await $0.post(fields: fields) }
+                    let result = try await client.perform { try await $0.post(fields: fields) }
+                    renewedFields = await newUUIDs(for: result.rejectedFields)
                 }
                 breaker.recordSuccess()
                 remove(id: item.id)
+                // After the batch is gone, because they are queued as the next one.
+                if !renewedFields.isEmpty { try? enqueue(fields: renewedFields) }
             } catch {
                 // Cut short (a background task ran out of time): not the server's doing, so no backoff.
                 if Task.isCancelled { break }
@@ -412,6 +710,61 @@ public final class UploadQueue {
                 recordFailure(id: item.id, error: error)
             }
         }
+    }
+
+    /// A field the server refused as another field or as taken is sent once more under a new uuid; if that is
+    /// refused too, it stops there. Other refusals are final.
+    private func newUUIDs(for rejected: [RejectedUpload]) async -> [FieldModel] {
+        var renewedFields: [FieldModel] = []
+        for field in rejected where FieldRefusal.mayBeSentUnderANewUUID(reason: field.reason) {
+            guard let old = UUID(uuidString: field.id) else { continue }
+            guard !reissuedFieldIDs.contains(old) else {
+                MatchLog.info("field \(field.id) was refused again under a new uuid: not sent again", category: "upload")
+                continue
+            }
+            let new = UUID()
+            recordReissue(old, as: new)
+            if let renewed = await completeReissue(of: old, as: new) { renewedFields.append(renewed) }
+        }
+        return renewedFields
+    }
+
+    /// Saves the field under its new uuid, and has the matches follow it. Without a field, the pair is forgotten.
+    private func completeReissue(of old: UUID, as new: UUID) async -> FieldModel? {
+        guard let renewed = await reissueField(old, new) else {
+            forgetReissue(old)
+            return nil
+        }
+        replaceFieldUUID(old, with: renewed.id)
+        rememberReissued(renewed.id)
+        return renewed
+    }
+
+    /// After a crash between noting a field's new uuid and saving it, the new uuid has no field: saves it again
+    /// from the old one, and queues it to be sent.
+    /// - Parameter fieldIDs: the uuids of the fields saved now.
+    public func finishInterruptedReissues(fieldIDs: Set<UUID>) async {
+        var renewedFields: [FieldModel] = []
+        for (old, new) in fieldReissues where fieldIDs.contains(old) && !fieldIDs.contains(new) && !reissuedFieldIDs.contains(new) {
+            if let renewed = await completeReissue(of: old, as: new) { renewedFields.append(renewed) }
+        }
+        if !renewedFields.isEmpty { try? enqueue(fields: renewedFields) }
+    }
+
+    private var reissuedFieldIDs: Set<UUID> {
+        lock.lock()
+        defer { lock.unlock() }
+        return Set(((try? String(contentsOf: reissuedFieldsFile, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { UUID(uuidString: String($0)) })
+    }
+
+    private var reissuedFieldsFile: URL { directory.appendingPathComponent("reissued-fields.txt") }
+
+    private func rememberReissued(_ id: UUID) {
+        let all = reissuedFieldIDs.union([id])
+        lock.lock()
+        defer { lock.unlock() }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? all.map(\.uuidString).sorted().joined(separator: "\n").write(to: reissuedFieldsFile, atomically: true, encoding: .utf8)
     }
 
     private func beginFlush() -> Bool {
@@ -468,6 +821,16 @@ public final class UploadQueue {
         }
     }
 
+    /// Not tried again at once, for a match the server keeps storing without its team although this
+    /// device believes it is a member.
+    private func postpone(id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let index = storage.firstIndex(where: { $0.id == id }) else { return }
+        storage[index].nextAttempt = Date().addingTimeInterval(3600)
+        try? writeFile(storage[index])
+    }
+
     private func isQueued(_ id: UUID) -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -482,7 +845,7 @@ public final class UploadQueue {
         return encoder
     }()
 
-    private static let payloadDecoder: JSONDecoder = {
+    static let payloadDecoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
@@ -532,6 +895,8 @@ public final class UploadQueue {
         guard let index = storage.firstIndex(where: { $0.id == id }) else { return }
         var item = storage[index]
         let now = Date()
+        // Registration is stopped, or this device can't be used: nothing was sent, and nothing is held against the upload.
+        if Self.isNoReasonToWait(error) { return }
         if Self.isNotTheUploadsFault(error) {
             // The server is busy erasing: the upload waits a while, and the wait isn't held against it.
             item.nextAttempt = now.addingTimeInterval(Self.waitWhenNotTheUploadsFault)
@@ -561,6 +926,15 @@ public final class UploadQueue {
         default: break
         }
         return DeviceRegistrationBackoffPolicy.isNoNetwork(error)
+    }
+
+    /// Registration was stopped, the identity changed or the device was revoked: it ends only when the
+    /// player or an update changes it, so the upload gets neither an attempt nor a wait.
+    static func isNoReasonToWait(_ error: Error) -> Bool {
+        switch error as? DeviceRegistrationError {
+        case .stopped?, .updateNeeded?, .identityChanged?, .revoked?: return true
+        default: return false
+        }
     }
 
     private static let waitWhenNotTheUploadsFault: TimeInterval = 60
@@ -596,9 +970,34 @@ public final class UploadQueue {
                 loaded.append(upload)
             }
         }
+        loaded = clearingBackoffsFromAnEarlierBuild(loaded)
         loaded.sort { $0.nextAttempt < $1.nextAttempt }
         lock.lock()
         storage = loaded
         lock.unlock()
+    }
+
+    /// A wait an earlier build set is not this build's: the first time a build runs, everything queued
+    /// is due, and the waits it sets itself are kept from then on.
+    private func clearingBackoffsFromAnEarlierBuild(_ loaded: [PendingUpload]) -> [PendingUpload] {
+        let marker = directory.appendingPathComponent("build")
+        guard (try? String(contentsOf: marker, encoding: .utf8)) != appBuild else { return loaded }
+        let cleared = loaded.map { item -> PendingUpload in
+            var item = item
+            item.nextAttempt = Date(timeIntervalSince1970: 0)
+            try? writeFile(item)
+            return item
+        }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? appBuild.write(to: marker, atomically: true, encoding: .utf8)
+        return cleared
+    }
+}
+
+/// What the server's refusal of a field means for sending it again.
+public enum FieldRefusal {
+    /// Once more under a new uuid: the server has another field under this one, or the uuid is taken.
+    public static func mayBeSentUnderANewUUID(reason: String) -> Bool {
+        reason == "different_field" || reason == "uuid_taken"
     }
 }

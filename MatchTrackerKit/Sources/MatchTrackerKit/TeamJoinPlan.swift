@@ -3,16 +3,19 @@ import Foundation
 /// When this device may ask the server to join a team again, per team, kept across launches so a
 /// refused join isn't sent at every sync.
 ///
-/// The server's answers sort into four: a refusal that stands (`removed`, `team_archived`: only the
-/// player joining again changes it), another definite refusal (the player taps Try Again, and one
-/// attempt goes out per tap), a rate limit (wait as long as the server said) and no answer or a
-/// server error (wait a growing while, then try by itself).
+/// The server's answers sort into five: a refusal that stands (`removed`, `team_archived`: only the
+/// player joining again changes it), a code nobody has (`team_not_found`: not sent again until the
+/// code changes), another definite refusal (the player taps Try Again, and one attempt goes out per
+/// tap), a rate limit (wait as long as the server said) and no answer or a server error (wait a
+/// growing while, then try by itself).
 public final class TeamJoinPlan: @unchecked Sendable {
     public enum Verdict: Equatable, Sendable {
         /// The player was taken off the team. Final.
         case removed
         /// The team has been closed. Final.
         case archived
+        /// The server has no team with that invite code. Not sent again until the code changes.
+        case notFound
         /// Another refusal that isn't about timing: the player decides whether to ask again.
         case refused
         /// Will be tried again by itself, later.
@@ -20,10 +23,12 @@ public final class TeamJoinPlan: @unchecked Sendable {
     }
 
     private struct Entry: Codable, Equatable {
-        enum Kind: String, Codable { case removed, archived, refused, oneAttempt, waiting }
+        enum Kind: String, Codable { case removed, archived, notFound, refused, oneAttempt, waiting }
         var kind: Kind
         var until: Date?
         var failures: Int
+        /// The invite code a `notFound` answer was about.
+        var joinCode: String?
     }
 
     private static let firstWait: TimeInterval = 60
@@ -39,12 +44,15 @@ public final class TeamJoinPlan: @unchecked Sendable {
         self.now = now
     }
 
-    /// Whether to send the join for `code` now.
-    public func mayTry(_ code: String) -> Bool {
+    /// Whether to send the join for `code` now, with `joinCode` (the invite code it would be sent with).
+    public func mayTry(_ code: String, joinCode: String? = nil) -> Bool {
         lock.withLock {
             guard let entry = entries()[code] else { return true }
             switch entry.kind {
             case .removed, .archived, .refused: return false
+            case .notFound:
+                guard let joinCode, let refused = entry.joinCode else { return false }
+                return refused.caseInsensitiveCompare(joinCode) != .orderedSame
             case .oneAttempt: return true
             case .waiting: return entry.until.map { $0 <= now() } ?? true
             }
@@ -53,7 +61,7 @@ public final class TeamJoinPlan: @unchecked Sendable {
 
     /// What `error`, the answer to a join of `code`, means for asking again.
     @discardableResult
-    public func record(_ error: Error, for code: String) -> Verdict {
+    public func record(_ error: Error, for code: String, joinCode: String? = nil) -> Verdict {
         // A join that never left the phone (no network at all, a locked Keychain, a call held back) is no
         // failure and doesn't lengthen the wait.
         if Self.neverLeftThePhone(error) { return .waiting }
@@ -65,6 +73,7 @@ public final class TeamJoinPlan: @unchecked Sendable {
             switch Self.reading(error) {
             case .removed: (verdict, entry.kind) = (.removed, .removed)
             case .archived: (verdict, entry.kind) = (.archived, .archived)
+            case .notFound: (verdict, entry.kind, entry.joinCode) = (.notFound, .notFound, joinCode)
             case .refused: (verdict, entry.kind) = (.refused, .refused)
             case .rateLimited(let retryAfter):
                 (verdict, entry.until) = (.waiting, now().addingTimeInterval(max(retryAfter ?? 0, Self.growingWait(failures))))
@@ -79,6 +88,11 @@ public final class TeamJoinPlan: @unchecked Sendable {
 
     /// The team took the player.
     public func succeeded(_ code: String) { forget(code) }
+
+    /// Whether the server turned down this team's invite code, and nothing has changed since.
+    public func isNotFound(_ code: String) -> Bool {
+        lock.withLock { entries()[code]?.kind == .notFound }
+    }
 
     /// The player joined again themselves: whatever was held against the earlier try no longer is.
     public func joinedAgain(_ code: String) { forget(code) }
@@ -130,7 +144,7 @@ public final class TeamJoinPlan: @unchecked Sendable {
     }
 
     private enum Reading {
-        case removed, archived, refused, noAnswer
+        case removed, archived, notFound, refused, noAnswer
         case rateLimited(TimeInterval?)
     }
 
@@ -138,6 +152,7 @@ public final class TeamJoinPlan: @unchecked Sendable {
         switch error {
         case APIError.rejected(403, "removed"): return .removed
         case APIError.rejected(409, "team_archived"): return .archived
+        case APIError.teamNotFound: return .notFound
         case APIError.rateLimited(let retryAfter): return .rateLimited(retryAfter)
         case APIError.rejected(let status, _), APIError.httpStatus(let status):
             // 401 is a secret to mend, 404 and 408 are handled or timing; everything else in the 4xx is an answer.

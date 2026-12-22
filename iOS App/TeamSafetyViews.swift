@@ -46,12 +46,17 @@ private struct TeamSafetyActions: ViewModifier {
     private var note: String? { event?.coachLabel.flatMap { $0.isEmpty ? nil : $0 } }
 
     func body(content: Content) -> some View {
-        content
+        let base = content
             .contextMenu { actions }
             .accessibilityActions { actions }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if allowsSwipe { actions }
+        // A row that has swipe actions of its own gets none here: a second set on the same edge would displace them.
+        Group {
+            if allowsSwipe {
+                base.swipeActions(edge: .trailing, allowsFullSwipe: false) { actions }
+            } else {
+                base
             }
+        }
             .sheet(item: $draft) { ReportSheet(draft: $0) }
             .confirmationDialog(String(localized: "Block \(name)?"), isPresented: $isConfirmingBlock, titleVisibility: .visible) {
                 Button("Block", role: .destructive) {
@@ -59,7 +64,7 @@ private struct TeamSafetyActions: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("You won't see their name or matches in your teams on this iPhone. They aren't told.")
+                Text(BlockWording.afterBlocking(name))
             }
     }
 
@@ -81,8 +86,12 @@ private struct TeamSafetyActions: ViewModifier {
             }
         }
         if !isMe {
-            Button("Block \(name)", systemImage: "hand.raised") { isConfirmingBlock = true }
-                .tint(.red)
+            if let blocked = TeamSafetyStore.shared.blockList.entry(name: name, memberID: memberID, teamCode: teamCode) {
+                Button("Unblock \(name)", systemImage: "hand.raised.slash") { TeamSafetyStore.shared.unblock(blocked) }
+            } else {
+                Button("Block \(name)", systemImage: "hand.raised") { isConfirmingBlock = true }
+                    .tint(.red)
+            }
         }
     }
 }
@@ -186,6 +195,14 @@ struct ReportSheet: View {
 
 // MARK: - Blocked people
 
+/// What blocking and unblocking say will happen. Only what is true on the team being looked at, so
+/// they hold whether or not the server hides the same person on other teams.
+enum BlockWording {
+    static func afterBlocking(_ name: String) -> String { String(localized: "You won't see \(name) on this team. They aren't told.") }
+    static func afterUnblocking(_ name: String) -> String { String(localized: "You'll see \(name) again.") }
+    static var teamFooter: String { String(localized: "You won't see them on this team.") }
+}
+
 /// Who this device has blocked on a team, with a way back.
 struct TeamBlockedSection: View {
     let teamCode: String
@@ -195,7 +212,7 @@ struct TeamBlockedSection: View {
         if !blocked.isEmpty {
             Section {
                 ForEach(blocked) { member in
-                    let name = member.name ?? String(localized: "A teammate")
+                    let name = member.displayName ?? String(localized: "A teammate")
                     LabeledContent(name) {
                         Button("Unblock") { TeamSafetyStore.shared.unblock(member) }
                             .buttonStyle(.borderless)
@@ -205,8 +222,63 @@ struct TeamBlockedSection: View {
             } header: {
                 Text("Blocked")
             } footer: {
-                Text("You don't see their names or matches in this team on this iPhone. Unblocking lifts the block on every team.")
+                Text(BlockWording.teamFooter)
             }
+        }
+    }
+}
+
+/// Everyone this device has blocked, one row per person, under Settings › Privacy.
+struct BlockedPeopleView: View {
+    private var store: TeamSafetyStore { .shared }
+    /// Kept as it was when asked, so the question still reads if the row goes while it is on screen.
+    @State private var unblocking: BlockedPerson?
+
+    var body: some View {
+        let people = store.blockList.people()
+        List {
+            if let notice = store.unreadableNotice {
+                Section {
+                    switch notice {
+                    case .serverBlocksStillHidden:
+                        Text("Match Tracks couldn't read the blocks saved on this iPhone. The blocks our server has still work.")
+                    case .justUnreadable:
+                        Text("Match Tracks couldn't read your saved blocks.")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            if people.isEmpty {
+                ContentUnavailableView("No one is blocked", systemImage: "hand.raised")
+            }
+            ForEach(people) { person in
+                let name = person.name ?? String(localized: "Blocked player")
+                LabeledContent {
+                    Button("Unblock") { unblocking = person }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Unblock \(name)")
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name)
+                        if person.name == nil, let date = person.date {
+                            Text(date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Blocked People")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(unblocking.map { String(localized: "Unblock \($0.name ?? String(localized: "this player"))?") } ?? "",
+                            isPresented: .init(get: { unblocking != nil }, set: { if !$0 { unblocking = nil } }),
+                            titleVisibility: .visible, presenting: unblocking) { person in
+            Button("Unblock") { store.unblock(person) }
+            Button("Cancel", role: .cancel) {}
+        } message: { person in
+            Text(BlockWording.afterUnblocking(person.name ?? String(localized: "them")))
         }
     }
 }

@@ -115,7 +115,7 @@ struct TeamLeaderboardSections: View {
                 ContentUnavailableView {
                     Label("You can't see this team", systemImage: "person.slash")
                 } description: {
-                    Text("\(message) Ask for a new invite, or leave it in Manage Team. The code here is \(code).")
+                    Text("\(message) Ask for a new invite, or leave it in Manage Team. The invite code here is \(SettingsStore.shared.inviteCode(code)).")
                 } actions: {
                     Button("Try Again") { Task { await TeamService.tryJoinAgain(code); await team.load(code: code) } }
                         .buttonStyle(.prominentAction)
@@ -126,7 +126,7 @@ struct TeamLeaderboardSections: View {
                 ContentUnavailableView {
                     Label("No matches yet", systemImage: "figure.soccer")
                 } description: {
-                    Text("Anyone who joins sees the team right away, with or without a watch. Players appear after their first match. Your team code is \(code).")
+                    Text("Anyone who joins sees the team right away, with or without a watch. Players appear after their first match. Your invite code is \(SettingsStore.shared.inviteCode(code)).")
                 } actions: {
                     inviteButton
                 }
@@ -372,13 +372,6 @@ struct TeamSquadView: View {
                         }
                         .teamSafety(teamCode: code, name: player.name, memberID: player.memberID)
                     }
-                    if let captain = settings.team(code)?.captainName, !players.contains(where: { settings.isCaptain($0.name, of: code) }),
-                       !TeamSafetyStore.shared.isBlocked(name: captain, memberID: nil, teamCode: code) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            TeamPlayerName(name: captain)
-                            Text("Captain, no matches yet").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
                 } header: {
                     Text(TeamModel.seasonTitle)
                 } footer: {
@@ -398,7 +391,7 @@ struct TeamSquadView: View {
 
     private func summary(_ player: TeamStats.Player) -> String {
         let played = String(localized: "\(player.matchesPlayed) matches")
-        let matches = settings.isCaptain(player.name, of: code) ? String(localized: "Captain, \(played)") : played
+        let matches = team.isCaptain(memberID: player.memberID) ? String(localized: "Captain, \(played)") : played
         guard let minutes = player.minutesPlayed else { return matches }
         return String(localized: "\(matches), \(Int(minutes.rounded())) minutes")
     }
@@ -416,11 +409,11 @@ struct TeamPlayerView: View {
             Group {
                 if let blocked = TeamSafetyStore.shared.blockList.entry(name: name, memberID: team.memberID(forName: name), teamCode: code) {
                     Section {
-                        Text("You've blocked \(name). Unblocking lifts the block on every team.")
+                        Text("You've blocked \(name).")
                         Button("Unblock") { TeamSafetyStore.shared.unblock(blocked) }
                     }
                 }
-                if settings.isCaptain(name, of: code) {
+                if team.isCaptain(memberID: team.memberID(forName: name)) {
                     Section { Text("Captain") }
                 }
                 if let player = team.week?.players.first(where: { $0.name == name }) {

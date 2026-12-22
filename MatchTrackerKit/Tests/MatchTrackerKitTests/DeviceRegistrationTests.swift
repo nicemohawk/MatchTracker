@@ -92,16 +92,25 @@ final class StubAttestation: DeviceAttestation, @unchecked Sendable {
 
 class MemoryCredentialStore: DeviceCredentialStore, @unchecked Sendable {
     private let lock = NSLock()
-    private var storedDeviceID = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+    private var storedDeviceID: UUID? = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
+    private var storedLocked = false
+    private var storedRestored = false
+    private var storedStop: RegistrationStop?
     private var storedSecret: String?
     private var storedKeyID: String?
     private var storedBackoff: DeviceRegistrationBackoff?
+    private var storedPending: PendingSecretRequest?
 
-    var deviceID: UUID { get { lock.withLock { storedDeviceID } } set { lock.withLock { storedDeviceID = newValue } } }
+    var deviceID: UUID? { get { lock.withLock { storedDeviceID } } set { lock.withLock { storedDeviceID = newValue } } }
+    var isLocked: Bool { get { lock.withLock { storedLocked } } set { lock.withLock { storedLocked = newValue } } }
+    var restoredFromAnotherPhone: Bool { get { lock.withLock { storedRestored } } set { lock.withLock { storedRestored = newValue } } }
+    var registrationStop: RegistrationStop? { get { lock.withLock { storedStop } } set { lock.withLock { storedStop = newValue } } }
+    func forgetIdentity() { lock.withLock { storedDeviceID = nil; storedSecret = nil; storedKeyID = nil; storedBackoff = nil; storedRestored = false; storedPending = nil; storedStop = nil } }
+    var pendingSecretRequest: PendingSecretRequest? { get { lock.withLock { storedPending } } set { lock.withLock { storedPending = newValue } } }
     var secret: String? { get { lock.withLock { storedSecret } } set { lock.withLock { storedSecret = newValue } } }
     var attestKeyID: String? { get { lock.withLock { storedKeyID } } set { lock.withLock { storedKeyID = newValue } } }
     var backoff: DeviceRegistrationBackoff? { get { lock.withLock { storedBackoff } } set { lock.withLock { storedBackoff = newValue } } }
-    var secretState: DeviceSecretState { secret == nil ? .missing : .found }
+    var secretState: DeviceSecretState { isLocked ? .unavailable : (secret == nil ? .missing : .found) }
 }
 
 /// A store whose Keychain writes silently fail.
@@ -124,13 +133,14 @@ final class DeviceRegistrationTests: XCTestCase {
     private func makeRegistrar(attestation: StubAttestation = StubAttestation(), store: MemoryCredentialStore = MemoryCredentialStore(),
                                allowsUnattested: Bool = false, isPermitted: Bool = true, permitsOnlyServerDeletion: Bool = false,
                                permission: (@Sendable (_ isServerDeletion: Bool) -> Bool)? = nil,
-                               deviceIDChanged: @escaping @Sendable () -> Void = {}) -> DeviceRegistrar {
+                               deviceIDChanged: @escaping @Sendable () -> Void = {},
+                               build: String = "100") -> DeviceRegistrar {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [RoutedURLProtocol.self]
         let now = clock
         return DeviceRegistrar(baseURL: { URL(string: "https://example.test")! }, attestation: attestation, store: store,
                                allowsUnattested: allowsUnattested, isPermitted: permission ?? { isServerDeletion in isPermitted || (permitsOnlyServerDeletion && isServerDeletion) },
-                               deviceIDChanged: deviceIDChanged,
+                               deviceIDChanged: deviceIDChanged, buildID: { build },
                                session: URLSession(configuration: config), now: { now }, jitter: { 1 })
     }
 
@@ -200,7 +210,216 @@ final class DeviceRegistrationTests: XCTestCase {
         XCTAssertEqual(secret, "fresh")
         XCTAssertNotEqual(store.deviceID, originalDeviceID, "this is a new device")
         XCTAssertEqual(changed.value, 1)
+        XCTAssertTrue(store.restoredFromAnotherPhone, "marked, so the app can say so")
         XCTAssertEqual(attestation.keysGenerated, 2, "each attestation uses a key of its own")
+    }
+
+    func testAReinstallWithItsSecretMakesNoRequestAtAll() async throws {
+        healthyServer()
+        let store = MemoryCredentialStore()
+        store.secret = "kept-in-the-keychain"
+        let attestation = StubAttestation()
+        let secret = try await makeRegistrar(attestation: attestation, store: store).ensureRegistered()
+        XCTAssertEqual(secret, "kept-in-the-keychain")
+        XCTAssertEqual(RoutedURLProtocol.requests.count, 0)
+        XCTAssertEqual(attestation.keysGenerated, 0)
+    }
+
+    func testALockedKeychainRegistersNothingAndChangesNothing() async throws {
+        healthyServer()
+        let store = MemoryCredentialStore()
+        store.isLocked = true
+        let registrar = makeRegistrar(store: store)
+        do { try await registrar.ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .keychainLocked) }
+        do { try await registrar.perform { try await $0.requestDeletion() }; XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .keychainLocked) }
+        XCTAssertEqual(RoutedURLProtocol.requests.count, 0)
+        XCTAssertEqual(store.deviceID, originalDeviceID)
+
+        store.deviceID = nil
+        store.isLocked = false
+        store.deviceID = nil
+        do { try await registrar.ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .keychainLocked, "no id: nothing is made up") }
+    }
+
+    // MARK: Registration that stops
+
+    private func keyAndSecretRequests() -> Int { paths().filter { $0.hasSuffix("/secret") && $0.hasPrefix("POST") }.count }
+
+    func testAnUnrecognised409IsOneAttemptAndThenStopsForGoodUntilAsked() async throws {
+        for reply in [#"{"reason":"something_new"}"#, "{}"] {
+            RoutedURLProtocol.reset { request, _ in
+                (request.url?.path ?? "") == "/devices/challenge" ? .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#)
+                    : .init(status: 409, body: reply)
+            }
+            let attestation = StubAttestation()
+            let store = MemoryCredentialStore()
+            let registrar = makeRegistrar(attestation: attestation, store: store)
+            do { try await registrar.ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .stopped) }
+            XCTAssertEqual(keyAndSecretRequests(), 1)
+            XCTAssertEqual(attestation.keysGenerated, 1, "no new key")
+            XCTAssertEqual(store.deviceID, originalDeviceID, "no new id")
+            XCTAssertNil(store.backoff, "nothing schedules a retry")
+            XCTAssertEqual(store.registrationStop?.build, "100")
+            let requestsAfterFirstAttempt = RoutedURLProtocol.requests.count
+
+            // Foreground, background refresh and queued uploads all come through here.
+            for _ in 0..<3 {
+                do { try await registrar.ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .stopped) }
+                do { try await registrar.perform { try await $0.requestDeletion() }; XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .stopped) }
+            }
+            // A relaunch: a new registrar over the saved state.
+            do { try await makeRegistrar(attestation: attestation, store: store).ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .stopped) }
+            XCTAssertEqual(RoutedURLProtocol.requests.count, requestsAfterFirstAttempt)
+            let stopped = await registrar.isStopped
+            XCTAssertTrue(stopped)
+        }
+    }
+
+    func testOneTapOnTryAgainMakesOneAttempt() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            (request.url?.path ?? "") == "/devices/challenge" ? .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#)
+                : .init(status: 409, body: #"{"reason":"something_new"}"#)
+        }
+        let store = MemoryCredentialStore()
+        let registrar = makeRegistrar(store: store)
+        _ = try? await registrar.ensureRegistered()
+        XCTAssertEqual(keyAndSecretRequests(), 1)
+        do { try await registrar.tryAgain(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .stopped) }
+        XCTAssertEqual(keyAndSecretRequests(), 2, "one tap, one attempt")
+        XCTAssertEqual(store.deviceID, originalDeviceID)
+
+        healthyServer()
+        let secret = try await registrar.tryAgain()
+        XCTAssertEqual(secret, "s3cret")
+        XCTAssertNil(store.registrationStop)
+    }
+
+    func testAnUpdateClearsAStopOnceAndThenItStaysUnderTheNewBuild() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            (request.url?.path ?? "") == "/devices/challenge" ? .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#)
+                : .init(status: 409, body: #"{"reason":"something_new"}"#)
+        }
+        let store = MemoryCredentialStore()
+        _ = try? await makeRegistrar(store: store, build: "100").ensureRegistered()
+        XCTAssertEqual(keyAndSecretRequests(), 1)
+        let update = makeRegistrar(store: store, build: "101")
+        for _ in 0..<3 { do { try await update.ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .stopped) } }
+        XCTAssertEqual(keyAndSecretRequests(), 2, "the new build tried once more, and stopped again")
+        XCTAssertEqual(store.registrationStop?.build, "101")
+    }
+
+    func testAStopAndItsEndArePublishedSoAScreenFollowsWithoutAsking() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            (request.url?.path ?? "") == "/devices/challenge" ? .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#)
+                : .init(status: 409, body: #"{"reason":"something_new"}"#)
+        }
+        let heard = Counter()
+        let observer = NotificationCenter.default.addObserver(forName: .registrationStopChanged, object: nil, queue: nil) { _ in _ = heard.next() }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let registrar = makeRegistrar(store: MemoryCredentialStore())
+        _ = try? await registrar.ensureRegistered()
+        XCTAssertEqual(heard.value, 1, "registration stopped")
+        healthyServer()
+        _ = try? await registrar.tryAgain()
+        XCTAssertEqual(heard.value, 2, "and started again")
+    }
+
+    func testAStopDoesNotOutliveTheIdItWasFor() async throws {
+        RoutedURLProtocol.reset { request, _ in
+            (request.url?.path ?? "") == "/devices/challenge" ? .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#)
+                : .init(status: 409, body: #"{"reason":"something_new"}"#)
+        }
+        let store = MemoryCredentialStore()
+        let registrar = makeRegistrar(store: store)
+        _ = try? await registrar.ensureRegistered()
+        var stopped = await registrar.isStopped
+        XCTAssertTrue(stopped)
+
+        // A different id (a deletion, or an identity that was forgotten): the stop doesn't carry over.
+        store.deviceID = UUID()
+        stopped = await registrar.isStopped
+        XCTAssertFalse(stopped)
+        healthyServer()
+        let secret = try await registrar.ensureRegistered()
+        XCTAssertEqual(secret, "s3cret", "registered under the new id, not refused untried")
+        XCTAssertNil(store.registrationStop)
+
+        // And forgetting the identity clears it outright.
+        store.registrationStop = RegistrationStop(build: "100", reason: "x")
+        store.forgetIdentity()
+        XCTAssertNil(store.registrationStop)
+    }
+
+    func testAnUpdateNeededAnswerIsItsOwnErrorAndIsTriedAgainOnlyOnceADay() async throws {
+        let attempts = Counter()
+        RoutedURLProtocol.reset { request, _ in
+            if (request.url?.path ?? "") == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
+            _ = attempts.next()
+            return .init(status: 426, body: "{}")
+        }
+        let store = MemoryCredentialStore()
+        let registrar = makeRegistrar(store: store)
+        do { try await registrar.ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .updateNeeded) }
+        XCTAssertEqual(attempts.value, 1)
+        do { try await registrar.ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .updateNeeded) }
+        XCTAssertEqual(attempts.value, 1, "not asked again within the day")
+        let stopped = await registrar.isStopped
+        XCTAssertTrue(stopped, "Try Again is there whenever registration is stopped")
+
+        // A day later, by the same build.
+        store.registrationStop = store.registrationStop.map { RegistrationStop(build: $0.build, reason: $0.reason, deviceID: $0.deviceID, status: 426, date: clock.addingTimeInterval(-90_000)) }
+        _ = try? await registrar.ensureRegistered()
+        XCTAssertEqual(attempts.value, 2)
+    }
+
+    func testANewDeviceThatIsRefusedTheSameWayStopsInsteadOfBecomingAnother() async throws {
+        let issued = Counter()
+        RoutedURLProtocol.reset { request, _ in
+            if (request.url?.path ?? "") == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
+            _ = issued.next()
+            return .init(status: 409, body: #"{"reason":"secret_already_issued"}"#)
+        }
+        let store = MemoryCredentialStore()
+        do { try await makeRegistrar(store: store).ensureRegistered(); XCTFail() } catch { XCTAssertEqual(error as? DeviceRegistrationError, .stopped) }
+        XCTAssertEqual(issued.value, 2, "the old id, then one new one")
+        XCTAssertNotEqual(store.deviceID, originalDeviceID)
+        XCTAssertTrue(store.restoredFromAnotherPhone)
+        XCTAssertEqual(Set(paths().filter { $0.contains("/secret") }).count, 2)
+    }
+
+    func testEveryAnswerHasOneStep() {
+        typealias Policy = RegistrationAnswerPolicy
+        XCTAssertEqual(Policy.step(status: 400, reason: "attestation_required"), .stop)
+        XCTAssertEqual(Policy.step(status: 400, reason: nil), .stop)
+        XCTAssertEqual(Policy.step(status: 401, reason: "device_auth_required"), .stop)
+        XCTAssertEqual(Policy.step(status: 403, reason: "attestation_invalid"), .newKey)
+        XCTAssertEqual(Policy.step(status: 403, reason: "device_secret_revoked"), .stop)
+        XCTAssertEqual(Policy.step(status: 403, reason: nil), .stop)
+        XCTAssertEqual(Policy.step(status: 404, reason: nil), .retryLater)
+        XCTAssertEqual(Policy.step(status: 409, reason: "attest_key_already_registered"), .newKey)
+        XCTAssertEqual(Policy.step(status: 409, reason: "challenge_invalid_or_used"), .newChallenge)
+        XCTAssertEqual(Policy.step(status: 409, reason: "secret_already_issued"), .newDevice)
+        XCTAssertEqual(Policy.step(status: 409, reason: "erasure_in_progress"), .retryLater)
+        XCTAssertEqual(Policy.step(status: 409, reason: "never_heard_of_it"), .stop)
+        XCTAssertEqual(Policy.step(status: 409, reason: nil), .stop)
+        XCTAssertEqual(Policy.step(status: 410, reason: nil), .stop)
+        XCTAssertEqual(Policy.step(status: 429, reason: "too_many_outstanding_challenges"), .retryLater)
+        for status in [500, 502, 503, 504] { XCTAssertEqual(Policy.step(status: status, reason: "attestation_unconfigured"), .retryLater) }
+    }
+
+    func testNoRemedyIsTakenTwiceSoNoTwoCanAlternateForever() {
+        typealias Policy = RegistrationAnswerPolicy
+        XCTAssertEqual(Policy.step(status: 409, reason: "secret_already_issued", tried: [.newDevice]), .stop)
+        XCTAssertEqual(Policy.step(status: 409, reason: "secret_already_issued", tried: [.newDevice, .newKey]), .stop)
+        XCTAssertEqual(Policy.step(status: 403, reason: "attestation_invalid", tried: [.newKey]), .retryLater)
+        XCTAssertEqual(Policy.step(status: 409, reason: "challenge_invalid_or_used", tried: [.newChallenge]), .retryLater)
+        let all: Set<RegistrationStep> = [.newKey, .newChallenge, .newDevice]
+        for status in [400, 401, 403, 404, 409, 410, 429, 500, 503] {
+            for reason in [nil, "attestation_invalid", "attest_key_already_registered", "challenge_invalid_or_used",
+                           "secret_already_issued", "erasure_in_progress", "other"] {
+                XCTAssertFalse(all.contains(Policy.step(status: status, reason: reason, tried: all)), "\(status) \(reason ?? "-")")
+            }
+        }
     }
 
     func testAnAlreadyRegisteredKeyMakesANewKeyAndNeverTriesTheSameOneTwice() async throws {
@@ -578,7 +797,7 @@ final class DeviceRegistrationTests: XCTestCase {
             return .init(status: 401, body: #"{"reason":"device_secret_invalid"}"#)
         }
         let store = MemoryCredentialStore()
-        store.secret = "lost"
+        store.secret = "kept"
         do {
             _ = try await makeRegistrar(store: store).perform(requiringSameDevice: true) { try await $0.exportData() }
             XCTFail("a new device has nothing to export")
@@ -586,7 +805,7 @@ final class DeviceRegistrationTests: XCTestCase {
             XCTAssertEqual(error as? DeviceRegistrationError, .identityChanged)
         }
         XCTAssertEqual(store.deviceID, originalDeviceID, "the phone didn't become a new device")
-        XCTAssertEqual(store.secret, "lost", "nothing was wiped")
+        XCTAssertEqual(store.secret, "kept", "nothing was wiped")
         XCTAssertEqual(paths().filter { $0.hasSuffix("/secret") }.count, 1, "no registration as another device")
     }
 
@@ -801,8 +1020,8 @@ final class DeviceRegistrationTests: XCTestCase {
                                         isPermitted: { isDeletion in isDeletion || permitted.value },
                                         session: URLSession(configuration: config), now: { self.clock }, jitter: { 1 })
         do { try await registrar.ensureRegistered(); XCTFail("held") } catch DeviceRegistrationError.notPermitted {}
-        XCTAssertEqual(store.secret, "late", "the server issues it once, and the deletion needs it")
-        let device = store.deviceID
+        XCTAssertEqual(store.secret, "late", "the deletion needs it")
+        let device = store.deviceID!
         RoutedURLProtocol.reset { _, _ in .init(status: 202, body: "{}") }
         _ = try await registrar.requestServerDeletion(askedBy: device)
         XCTAssertEqual(paths(), ["DELETE /devices/\(device.uuidString)"])
@@ -863,7 +1082,7 @@ final class DeviceRegistrationTests: XCTestCase {
     func testStartingAsANewDeviceIsOnlyInsteadOfTheIdItWasAskedFor() async {
         let store = MemoryCredentialStore()
         store.secret = "s"
-        let device = store.deviceID
+        let device = store.deviceID!
         let registrar = makeRegistrar(store: store)
         await registrar.startAsNewDevice(insteadOf: UUID())
         XCTAssertEqual(store.deviceID, device)
@@ -1145,4 +1364,5 @@ final class Counter: @unchecked Sendable {
     private var count = 0
     @discardableResult func next() -> Int { lock.withLock { count += 1; return count } }
     var value: Int { lock.withLock { count } }
+    func reset() { lock.withLock { count = 0 } }
 }

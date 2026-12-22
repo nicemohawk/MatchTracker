@@ -409,6 +409,8 @@ final class FormationBoard {
 
     private(set) var phase: Phase = .loading
     private(set) var spots: [Spot] = []
+    /// Places of people this device has blocked: not shown or shared, but kept in the saved lineup so unblocking brings them back.
+    private var hiddenSpots: [Spot] = []
     private(set) var squad: [String] = []
     private(set) var changeCount = 0
     private(set) var isEdited = false
@@ -422,9 +424,13 @@ final class FormationBoard {
         self.teamCode = teamCode
         plan = TeamPlan(teamCode: teamCode)
         if let data = AppGroup.defaults.data(forKey: storageKey), let saved = try? JSONDecoder().decode([Spot].self, from: data) {
-            spots = saved
+            (spots, hiddenSpots) = Self.withoutBlocked(saved, teamCode: teamCode)
             isEdited = true
         }
+    }
+
+    private static func withoutBlocked(_ spots: [Spot], teamCode: String, memberIDs: [String: String] = [:]) -> (shown: [Spot], hidden: [Spot]) {
+        TeamSafetyStore.shared.blockList.splitHidden(spots, teamCode: teamCode, name: \.name, memberID: { memberIDs[$0.name] })
     }
 
     private var storageKey: String { Self.storageKey(teamCode) }
@@ -468,6 +474,9 @@ final class FormationBoard {
             async let stats = TeamService.stats(code: teamCode, since: TeamModel.seasonStart)
             let (newFormation, newStats) = try await (formation, stats)
             let safety = TeamSafetyStore.shared
+            // Now that the ids are known, whoever they say is blocked leaves the places too.
+            let memberIDs = Dictionary(newStats.players.compactMap { player in player.memberID.map { (player.name, $0) } }, uniquingKeysWith: { first, _ in first })
+            (spots, hiddenSpots) = Self.withoutBlocked(spots + hiddenSpots, teamCode: teamCode, memberIDs: memberIDs)
             squad = plan.squad(safety.visible(newStats, teamCode: teamCode).players.map(\.name))
             suggestion = newFormation?.slots.filter { !safety.isBlocked(name: $0.playerName, memberID: $0.memberID, teamCode: teamCode) }
                 .map { Spot(name: $0.playerName, x: $0.x, y: $0.y) } ?? []
@@ -550,6 +559,6 @@ final class FormationBoard {
     }
 
     private func save() {
-        AppGroup.defaults.set(isEdited ? try? JSONEncoder().encode(spots) : nil, forKey: storageKey)
+        AppGroup.defaults.set(isEdited ? try? JSONEncoder().encode(spots + hiddenSpots) : nil, forKey: storageKey)
     }
 }

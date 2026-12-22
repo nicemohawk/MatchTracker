@@ -52,8 +52,11 @@ enum KeychainHelper {
         return false
     }
 
-    static func remove(forKey key: String) {
-        SecItemDelete(baseQuery(forKey: key) as CFDictionary)
+    /// Whether the item is gone (it may not have been there).
+    @discardableResult
+    static func remove(forKey key: String) -> Bool {
+        let status = SecItemDelete(baseQuery(forKey: key) as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 
     private static func baseQuery(forKey key: String) -> [String: Any] {

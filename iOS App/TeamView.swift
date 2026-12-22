@@ -167,6 +167,8 @@ struct TeamView: View {
     private var home: some View {
         List {
             Group {
+                TeamNotFoundSection(teamCode: code)
+                TeamHeldMatchesSection(teamCode: code)
                 JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 teamSections(showsSquadLink: true)
                 Section {
@@ -189,6 +191,8 @@ struct TeamView: View {
     private var splitView: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                TeamNotFoundSection(teamCode: code)
+                TeamHeldMatchesSection(teamCode: code)
                 JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 Section {
                     Label("Leaderboard", systemImage: "list.number").tag(TeamDestination.leaderboard)
@@ -361,6 +365,8 @@ final class TeamModel {
     private var storedLastMatch: TeamMatchMinutes?
     private var storedPlaying: [String] = []
     private var directory = MemberDirectory()
+    /// The server's roster, which alone says who the captain is.
+    private var roster: TeamInfo?
     private let safety = TeamSafetyStore.shared
     /// Set when a refresh failed but there's something older to show.
     private(set) var refreshProblem: String?
@@ -371,6 +377,9 @@ final class TeamModel {
     /// The id the server gave this teammate, when it has said.
     func memberID(forName name: String) -> String? { directory.memberID(forName: name) }
 
+    /// Whether the server's roster names this teammate captain.
+    func isCaptain(memberID: String?) -> Bool { roster?.isCaptain(memberID: memberID) ?? false }
+
     func load(code newCode: String) async {
         guard !newCode.isEmpty else { return }
         if newCode != code {
@@ -380,6 +389,7 @@ final class TeamModel {
             storedLastMatch = saved?.lastMatch
             storedWeek = nil
             storedPlaying = []
+            roster = nil
             directory = MemberDirectory()
             remember(saved?.season.players ?? [])
             refreshProblem = nil
@@ -395,12 +405,18 @@ final class TeamModel {
             async let weekStats = TeamService.stats(code: newCode, since: Self.weekStart)
             let (newSeason, newWeek) = try await (seasonStats, weekStats)
             guard newCode == code else { return }
+            await safety.noteMembers((newSeason.players + newWeek.players).compactMap(\.memberID), teamCode: newCode)
+            guard newCode == code else { return }
             storedSeason = newSeason
             storedWeek = Self.isOneWeek(newWeek) ? newWeek : nil
             remember(newSeason.players + newWeek.players)
             refreshProblem = nil
             phase = .loaded
             // Worth having, not worth failing for.
+            if let info = try? await TeamService.teamInfo(code: newCode), newCode == code {
+                await safety.noteMembers(info.members.map(\.memberID), teamCode: newCode)
+                roster = info
+            }
             if let events = try? await TeamService.events(code: newCode, sinceHours: Self.lastMatchHours), newCode == code {
                 storedLastMatch = TeamMinutes.matches(from: events).first
                 for event in events { directory.note(name: event.playerName, memberID: event.memberID) }
@@ -414,7 +430,7 @@ final class TeamModel {
             guard newCode == code else { return }
             if TeamService.isTurnedAway(error) {
                 // Perhaps it never heard; say so again next time.
-                SettingsStore.shared.confirmedTeams.removeAll { $0 == newCode }
+                SettingsStore.shared.changeConfirmedTeams { $0.removeAll { $0 == newCode } }
                 TeamCache.remove(newCode)
                 storedSeason = nil
                 storedWeek = nil
@@ -500,8 +516,11 @@ extension SettingsStore {
         [team(code)?.name, sharedName].compactMap { $0 }.first { !$0.isEmpty }
     }
 
+    /// What players are told about the team: its join code, never its key.
+    func inviteCode(_ code: String) -> String { team(code)?.codeToShare ?? code }
+
     func invite(_ code: String, sharedName: String?) -> TeamInvite {
-        TeamInvite(code: code, name: teamName(code, sharedName: sharedName), captain: team(code)?.captainName,
+        TeamInvite(code: inviteCode(code), name: teamName(code, sharedName: sharedName), captain: team(code)?.captainName,
                    kit: KitColors.isChosen ? KitColors.current.id : nil)
     }
 
@@ -510,45 +529,53 @@ extension SettingsStore {
         return !mine.isEmpty && name.localizedCaseInsensitiveCompare(mine) == .orderedSame
     }
 
-    func isCaptain(_ name: String, of code: String) -> Bool {
-        team(code)?.captainName.map { name.localizedCaseInsensitiveCompare($0) == .orderedSame } ?? false
-    }
-
     /// Adds a team and shows it. New matches go to the first team joined until the player says otherwise.
     /// A team that is still `pending` gets nothing shared with it, and isn't offered new matches.
     /// `startedHere` is recorded when the player makes the team, so later decisions don't rest on a
     /// captain's name that an invite link can set.
-    func enterTeam(_ invite: TeamInvite, status: MembershipStatus = .active, startedHere: Bool = false) {
+    /// The invite names the team by its join code; `teamCode` is the key the server gave it, when it has.
+    func enterTeam(_ invite: TeamInvite, teamCode key: String? = nil, status: MembershipStatus = .active, startedHere: Bool = false) {
         var memberships = teamMemberships
         let isFirst = !memberships.contains { !$0.isPending }
-        if let index = memberships.firstIndex(where: { $0.code == invite.code }) {
+        let key = key ?? TeamMembership.matching(invite.code, in: memberships)?.code ?? invite.code
+        if let index = memberships.firstIndex(where: { $0.code == key }) {
+            memberships[index].joinCode = invite.code
             memberships[index].name = invite.name ?? memberships[index].name
             memberships[index].captainName = invite.captain ?? memberships[index].captainName
             memberships[index].status = status
             if startedHere { memberships[index].startedHere = true }
         } else {
-            memberships.append(TeamMembership(code: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date(),
+            memberships.append(TeamMembership(code: key, joinCode: invite.code, name: invite.name, captainName: invite.captain, joinedAt: Date(),
                                               status: status, startedHere: startedHere))
         }
         teamMemberships = memberships
+        endedTeams.removeAll { $0 == key || $0 == invite.code }
         ServerDataDeletion.endAwaitingTeamUse(in: AppGroup.defaults)
-        TeamService.joinPlan.joinedAgain(invite.code)
-        if isFirst, status == .active { teamCode = invite.code }
-        leftTeams.removeAll { $0 == invite.code }
-        viewedTeam = invite.code
+        TeamService.joinPlan.joinedAgain(key)
+        if isFirst, status == .active { teamCode = key }
+        leftTeams.removeAll { $0 == key || $0 == invite.code }
+        teamsLeftInEarlierBuild.removeAll { $0 == key || $0 == invite.code }
+        viewedTeam = key
     }
 
     /// The server knows the team by its own `team_code`, which may not be the case or the join code it was
     /// joined with. Everything held under `code` moves to it. Answers the code the team is now held under.
     @discardableResult
-    func useServersCode(_ serverCode: String, for code: String) -> String {
-        guard serverCode != code, !teamMemberships.contains(where: { $0.code == serverCode }) else { return code }
-        let outcome = TeamCodeMigration.apply(TeamCreated(code: serverCode, name: nil), replacing: code, memberships: teamMemberships,
-                                              teamCode: teamCode, viewedTeam: viewedTeam)
-        teamMemberships = outcome.memberships
-        teamCode = outcome.teamCode
-        viewedTeam = outcome.viewedTeam
-        confirmedTeams = confirmedTeams.map { $0 == code ? serverCode : $0 }
+    func useServersCode(_ serverCode: String, joinCode: String? = nil, for code: String) -> String {
+        guard serverCode != code else {
+            if let joinCode, team(code)?.joinCode != joinCode { updateTeam(code) { $0.joinCode = joinCode } }
+            return code
+        }
+        // A team already held under the server's code is merged with this one, not left aside.
+        let outcome = TeamCodeMigration.apply(TeamCreated(code: serverCode, name: nil, teamCode: serverCode,
+                                                          joinCode: joinCode ?? team(code)?.joinCode ?? code),
+                                              replacing: code, memberships: teamMemberships, teamCode: teamCode, viewedTeam: viewedTeam)
+        // The alias first: a reader that looks the team up in between still finds it.
+        apply(outcome)
+        changeConfirmedTeams { codes in
+            let renamed = codes.map { $0 == code ? serverCode : $0 }
+            codes = renamed.enumerated().filter { renamed.firstIndex(of: $0.element) == $0.offset }.map(\.element)
+        }
         leftTeams.removeAll { $0 == serverCode }
         NotificationCenter.default.post(name: .teamCodeMigrated, object: nil, userInfo: ["oldCode": code, "newCode": serverCode])
         return serverCode
@@ -559,25 +586,33 @@ extension SettingsStore {
         guard team(code)?.isPending == true else { return }
         updateTeam(code) {
             $0.status = .active
-            $0.joinedAt = Date()
+            // Matches played while waiting stay the team's; the date is when the request was made.
+            $0.joinedAt = $0.joinedAt ?? Date()
         }
         if teamCode.isEmpty { teamCode = code }
-        if !confirmedTeams.contains(code) { confirmedTeams.append(code) }
+        changeConfirmedTeams { if !$0.contains(code) { $0.append(code) } }
         AnalyticsCenter.shared.record(.memberJoined)
     }
 
     /// The server turned out to want the captain's say-so: nothing is shared until they give it.
     func waitForCaptain(_ code: String) {
         updateTeam(code) { $0.status = .pending }
-        confirmedTeams.removeAll { $0 == code }
+        changeConfirmedTeams { $0.removeAll { $0 == code } }
         if teamCode == code { teamCode = teamMemberships.first { !$0.isPending && $0.code != code }?.code ?? "" }
     }
 
     /// The captain said no, or the team is gone: forget the request, and say why once.
+    /// The team ends for this player: the ending is written first, then the membership goes (see `TeamEnding`).
+    func end(_ code: String) {
+        let ending = TeamEnding.of(code, endedTeams: endedTeams, memberships: teamMemberships, confirmedTeams: confirmedTeams)
+        endedTeams = ending.endedTeams
+        teamMemberships = ending.memberships
+        changeConfirmedTeams { $0.removeAll { $0 == code } }
+    }
+
     func turnedAway(_ code: String, because notice: String) {
         let name = teamName(code, sharedName: nil)
-        teamMemberships = teamMemberships.filter { $0.code != code }
-        confirmedTeams.removeAll { $0 == code }
+        end(code)
         TeamCache.remove(code)
         joinNotice = name.map { "\($0): \(notice)" } ?? notice
     }
@@ -594,9 +629,10 @@ extension SettingsStore {
 extension AppEnvironment {
     /// Off the team here at once, and on the server as soon as it can be told.
     func leaveTeam(_ code: String) {
-        settings.teamMemberships = settings.teamMemberships.filter { $0.code != code }
-        settings.confirmedTeams.removeAll { $0 == code }
-        settings.leftTeams.append(code)
+        // A team the server never confirmed is left here only: there is nothing to tell it, and its matches stay.
+        let neverConfirmed = settings.team(code).map { !$0.isPending && $0.isKnownToServer == false && !settings.confirmedTeams.contains(code) } ?? false
+        settings.end(code)
+        if !neverConfirmed { settings.leftTeams.append(code) }
         uploads.discardUploads(teamCode: code)
         TeamCache.remove(code)
         TeamPlan.remove(code)
@@ -605,9 +641,37 @@ extension AppEnvironment {
         Task { await TeamService.tellServerAboutTeams() }
     }
 
-    func joinTeam(_ invite: TeamInvite, as playerName: String, status: MembershipStatus = .active, startedHere: Bool = false) {
+    /// The player's answer to "Still on this team?". Leaving tells the server; staying puts the team back
+    /// and sends again the matches recorded for it.
+    func answer(_ question: StillOnTeamQuestion, stay: Bool) {
+        let state = LeaveState(leftTeams: settings.leftTeams, fromEarlierBuild: settings.teamsLeftInEarlierBuild)
+            .answering(question, stay: stay)
+        settings.leftTeams = state.leftTeams
+        settings.teamsLeftInEarlierBuild = state.fromEarlierBuild
+        settings.stillOnTeamQuestions.removeAll { $0.id == question.id }
+        guard stay else {
+            Task { await TeamService.tellServerAboutTeams() }
+            return
+        }
+        let row = question.row
+        let existing = settings.team(row.teamCode) ?? settings.team(question.leftAs)
+        var restored = StillOnTeam.membership(from: row, existing: existing)
+        restored.code = row.teamCode
+        var memberships = settings.teamMemberships.filter { $0.code != row.teamCode && $0.code != question.leftAs }
+        memberships.append(restored)
+        settings.teamMemberships = memberships
+        settings.changeConfirmedTeams { if !$0.contains(row.teamCode) { $0.append(row.teamCode) } }
+        if question.leftAs.caseInsensitiveCompare(row.teamCode) != .orderedSame { settings.teamAliases[question.leftAs] = row.teamCode }
+        // Left alone when there's already a team that new matches go to: the existing choice decides between two.
+        if settings.teamCode.isEmpty { settings.teamCode = row.teamCode }
+        if settings.viewedTeam.isEmpty { settings.viewedTeam = row.teamCode }
+        uploads.requeueMatches(team: row, leftAs: question.leftAs)
+        settingsChanged()
+    }
+
+    func joinTeam(_ invite: TeamInvite, teamCode: String? = nil, as playerName: String, status: MembershipStatus = .active, startedHere: Bool = false) {
         settings.rename(player: playerName)
-        settings.enterTeam(invite, status: status, startedHere: startedHere)
+        settings.enterTeam(invite, teamCode: teamCode, status: status, startedHere: startedHere)
         settingsChanged()
         Task { await TeamService.tellServerAboutTeams() }
     }
