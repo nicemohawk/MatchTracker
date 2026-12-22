@@ -73,6 +73,12 @@ for path in files:
         if any("CODE_SIGNING_ALLOWED=NO" in line and re.search(r"\btest(-without-building)?\b", line) for line in commands):
             problems.append(f"{path}: CODE_SIGNING_ALLOWED=NO on a test run")
 
+# GitHub's macOS runners burn minutes; Mac work runs on the self-hosted runner on the mini.
+for path in files:
+    if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
+        if re.search(r"runs-on:.*macos-", open(os.path.join(ROOT, path)).read()):
+            problems.append(f"{path}: uses a GitHub-hosted macOS runner; use [self-hosted, macOS, mini]")
+
 if problems:
     print("\n".join(problems))
     sys.exit(1)

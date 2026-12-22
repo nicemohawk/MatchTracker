@@ -14,9 +14,10 @@ permissions:
 jobs:
   checks:
     name: Checks (Linux)
-    # A newer push makes an older run's result worthless.
+    # A newer push makes an older run's result worthless. The action is in the group so adding a
+    # label doesn't cancel the checks of the push it labels.
     concurrency:
-      group: linux-${{ github.event_name }}-${{ github.ref }}
+      group: linux-${{ github.event_name }}-${{ github.event.action }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -40,7 +41,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          changed=$(git diff --name-only "$BASE" HEAD)
+          changed=$(git diff --name-only --no-renames "$BASE" HEAD)
           printf '%s\n' "$changed"
           # Words alone don't need a Mac; everything else, the CI itself included, does.
           builds=$(printf '%s\n' "$changed" | grep -vE '^(docs/.*|.*\.md|LICENSE)$' | grep -c . || true)
