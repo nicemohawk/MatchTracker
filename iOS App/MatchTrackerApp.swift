@@ -35,6 +35,7 @@ struct MatchTrackerApp: App {
                 .environment(environment.entitlements)
                 .environment(environment.seeder)
                 .environment(environment.backlogImporter)
+                .teamCodeChangeNotice()
                 .task { await environment.bootstrap() }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
@@ -138,6 +139,7 @@ final class AppEnvironment: ObservableObject {
 
     func bootstrap() async {
         await uploads.bootstrapAPIKey()
+        await uploads.registerDevice()
 #if DEBUG
         // Headless diagnostic import: `-ImportDiagnostics YES` loads Documents/diagnostics-import.
         // matchtrackerdiag into HealthKit + the app group before the first match refresh.

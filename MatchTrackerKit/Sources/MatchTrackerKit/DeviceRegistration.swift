@@ -72,6 +72,8 @@ public enum DeviceRegistrationError: Error, Equatable, Sendable {
     /// The operator has revoked this device. There is no way back for this install: teams and
     /// uploads stay off, and everything on the device itself keeps working.
     case revoked
+    /// The secret couldn't be saved (the Keychain refused it), so it can't be used next time.
+    case storageFailed
 }
 
 /// Anything that can run a call against the backend with this device's credentials.
@@ -206,7 +208,7 @@ public actor DeviceRegistrar: APIPerforming {
     private func register() async throws -> String {
         do {
             let secret = attestation.isSupported ? try await attested(rotating: false) : try await unattested()
-            store.secret = secret
+            try save(secret)
             store.backoff = nil
             return secret
         } catch DeviceRegistrationError.revoked {
@@ -285,6 +287,13 @@ public actor DeviceRegistrar: APIPerforming {
         deviceIDChanged()
     }
 
+    /// Stores `secret` and checks it stuck: a store that quietly loses it would make every later call
+    /// register all over again.
+    private func save(_ secret: String) throws {
+        store.secret = secret
+        guard store.secret == secret else { throw DeviceRegistrationError.storageFailed }
+    }
+
     private func recordFailure() {
         let failures = (store.backoff?.failureCount ?? 0) + 1
         let delay = min(Self.firstDelay * pow(2, Double(failures - 1)), Self.longestDelay)
@@ -327,7 +336,7 @@ public actor DeviceRegistrar: APIPerforming {
         do {
             let rotated = try await makeClient(secret: rejected).rotateDeviceSecret()
             // The server now knows only this one; whatever was stored beside it is dead.
-            store.secret = rotated
+            do { try save(rotated) } catch { recordFailure(); throw error }
         } catch APIError.rejected(let status, let reason) {
             if reason == "device_secret_revoked" {
                 revoked = true

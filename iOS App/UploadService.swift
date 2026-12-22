@@ -6,8 +6,8 @@ import CloudKit
 import MatchTrackerKit
 
 /// Uploads matches and fields to the backend via the Kit `APIClient`.
-/// API key bootstrap ports the legacy `AppDelegate` flow: fetch the CloudKit public
-/// record "default" field "apiKey", caching it in the Keychain.
+/// Calls go out through `DeviceRegistration.registrar`, which carries this device's secret. The
+/// CloudKit "apiKey" bootstrap below only feeds the shared-key fallback for the dual-accept window.
 @MainActor
 final class UploadService: ObservableObject {
     @Published private(set) var status: String?
@@ -27,26 +27,64 @@ final class UploadService: ObservableObject {
     private let fields: FieldsModel
     private unowned let matches: MatchStore
 
+    /// The shared key, for the dual-accept window only (`BackendCredentials`). Delete with the bootstrap.
     private var apiKey: String?
-    private let deviceID: UUID
 
     private let defaults: UserDefaults
     private let uploadedKey = "uploadedMatchIDs"
-    private let keychainKey = "apiKey"
+    private let keychainKey = UploadService.sharedKeyKeychainKey
+    static let sharedKeyKeychainKey = "apiKey"
 
     init(settings: SettingsStore, fields: FieldsModel, matches: MatchStore) {
         self.settings = settings
         self.fields = fields
         self.matches = matches
         self.defaults = Self.appGroupDefaults()
-        self.deviceID = Self.resolveDeviceID(defaults: defaults)
+        // The id exists from first launch, for the watch and widgets as well as the backend.
+        _ = DeviceRegistration.credentials.deviceID
         self.apiKey = KeychainHelper.string(forKey: keychainKey)
+        teamCodeObserver = NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
+            guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
+            MainActor.assumeIsolated { self?.replaceQueuedTeamCode(old, with: new) }
+        }
     }
 
-    // MARK: - API key
+    private static func isRevoked(_ error: Error) -> Bool {
+        if case DeviceRegistrationError.revoked = error { return true }
+        return false
+    }
 
-    /// Fetch the API key from CloudKit (legacy behavior), caching to Keychain; falls back to
-    /// the cached Keychain value on any failure. Best-effort — never throws to the caller.
+    private var teamCodeObserver: NSObjectProtocol?
+
+    /// Matches still waiting go to the team's new code.
+    private func replaceQueuedTeamCode(_ oldCode: String, with newCode: String) {
+        makeQueueIfNeeded()
+        queue?.replaceTeamCode(oldCode, with: newCode)
+    }
+
+    // MARK: - Device registration
+
+    /// Gets this device its secret at launch, so the first team call doesn't wait for it. Best-effort.
+    func registerDevice() async {
+        #if DEBUG
+        if TeamService.usesNoNetwork { return }
+        #endif
+        do {
+            try await DeviceRegistration.registrar.ensureRegistered()
+        } catch DeviceRegistrationError.unsupported {
+            // Nothing to try on this device; everything but teams works without.
+        } catch DeviceRegistrationError.revoked {
+            // Nothing more to try, ever: teams and uploads stay off and the rest keeps working.
+        } catch {
+            MatchLog.error("Device registration failed: \(error.localizedDescription)", category: "register")
+        }
+    }
+
+    // MARK: - Shared API key (dual-accept window only)
+
+    /// Fetch the shared API key from CloudKit (legacy behavior), caching to Keychain; falls back to
+    /// the cached Keychain value on any failure. Best-effort — never throws to the caller. The key
+    /// is only used while a device has no secret yet: delete this once the server drops it.
     func bootstrapAPIKey() async {
         do {
             // Explicit identifier instead of CKContainer.default(): .default() raises an
@@ -67,9 +105,9 @@ final class UploadService: ObservableObject {
         }
     }
 
-    private var client: APIClient? {
-        guard let apiKey, !apiKey.isEmpty else { return nil }
-        return APIClient(baseURL: settings.baseURL, apiKey: apiKey, deviceID: deviceID)
+    /// Nil where this device can't register, so nothing is queued that could never be sent.
+    private var client: DeviceRegistrar? {
+        DeviceRegistration.registrar.canRegister ? DeviceRegistration.registrar : nil
     }
 
     // MARK: - Persistent queue
@@ -87,7 +125,9 @@ final class UploadService: ObservableObject {
         if breaker.allowsRequest() { await TeamService.tellServerAboutTeams() }
         let remaining = await queue.flush()
         pendingUploadCount = remaining
-        if remaining > 0 {
+        if await DeviceRegistration.registrar.isRevoked {
+            status = TeamService.explain(DeviceRegistrationError.revoked)
+        } else if remaining > 0 {
             status = String(localized: "\(remaining) uploads pending retry")
         }
     }
@@ -101,7 +141,8 @@ final class UploadService: ObservableObject {
               let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode else { return }
         Task {
             do {
-                try await client.postLive(update, matchUUID: update.matchID ?? deviceScopedLiveMatchID, teamCode: teamCode)
+                let matchUUID = update.matchID ?? deviceScopedLiveMatchID
+                try await client.perform { try await $0.postLive(update, matchUUID: matchUUID, teamCode: teamCode) }
                 breaker.recordSuccess()
             } catch {
                 breaker.recordFailure(transportLevel: CircuitBreaker.isTransportFailure(error))
@@ -137,7 +178,7 @@ final class UploadService: ObservableObject {
 
     private func upload(summaries: [MatchSummary], markUploaded: Bool, onlyToTeams: Bool = false) async {
         guard let client else {
-            status = String(localized: "No API key yet")
+            status = String(localized: "Teams aren't available on this device")
             return
         }
         guard !summaries.isEmpty else { return }
@@ -182,16 +223,16 @@ final class UploadService: ObservableObject {
                     ? String(localized: "Uploaded \(payloads.count) matches")
                     : String(localized: "\(remaining) uploads queued for retry")
             } catch {
-                status = String(localized: "Upload failed: \(error.localizedDescription)")
+                status = Self.isRevoked(error) ? TeamService.explain(error) : String(localized: "Upload failed: \(error.localizedDescription)")
             }
         } else {
-            // No API key yet: fall back to a direct attempt (legacy behavior).
+            // Nothing queued: send directly.
             do {
-                try await client.post(matches: payloads)
+                try await client.perform { try await $0.post(matches: payloads) }
                 if markUploaded { markIDs(sentIDs) }
                 status = String(localized: "Uploaded \(payloads.count) matches")
             } catch {
-                status = String(localized: "Upload failed: \(error.localizedDescription)")
+                status = Self.isRevoked(error) ? TeamService.explain(error) : String(localized: "Upload failed: \(error.localizedDescription)")
             }
         }
     }
@@ -241,23 +282,28 @@ final class UploadService: ObservableObject {
 
     // MARK: - Privacy passthroughs
 
-    enum PrivacyError: Error { case noAPIKey }
+    enum PrivacyError: Error { case unavailableOnThisDevice }
 
     func postConsent(guardianName: String) async throws {
-        guard let client else { throw PrivacyError.noAPIKey }
-        try await client.postConsent(guardianName: guardianName)
+        guard let client else { throw PrivacyError.unavailableOnThisDevice }
+        try await client.perform { try await $0.postConsent(guardianName: guardianName) }
+    }
+
+    func exportServerData() async throws -> Data {
+        guard let client else { throw PrivacyError.unavailableOnThisDevice }
+        return try await client.perform { try await $0.exportData() }
     }
 
     func requestServerDeletion() async throws {
-        guard let client else { throw PrivacyError.noAPIKey }
-        try await client.requestDeletion()
+        guard let client else { throw PrivacyError.unavailableOnThisDevice }
+        try await client.perform { try await $0.requestDeletion() }
     }
 
     // MARK: - Fields
 
     func uploadFields() async {
         guard settings.contributeDetectedFields else { return }
-        guard let client else { status = String(localized: "No API key yet"); return }
+        guard let client else { status = String(localized: "Teams aren't available on this device"); return }
         let toUpload = fields.fields
         guard !toUpload.isEmpty else { return }
         makeQueueIfNeeded()
@@ -266,9 +312,9 @@ final class UploadService: ObservableObject {
             pendingUploadCount = await queue.flush()
         } else {
             do {
-                try await client.post(fields: toUpload)
+                try await client.perform { try await $0.post(fields: toUpload) }
             } catch {
-                status = String(localized: "Field upload failed: \(error.localizedDescription)")
+                status = Self.isRevoked(error) ? TeamService.explain(error) : String(localized: "Field upload failed: \(error.localizedDescription)")
             }
         }
     }
@@ -313,14 +359,5 @@ final class UploadService: ObservableObject {
         MatchLog.error("UserDefaults(suiteName: \(AppGroup.identifier)) is nil — falling back to .standard; uploaded-set and deviceID will diverge from the shared container.", category: "appgroup")
         #endif
         return .standard
-    }
-
-    private static func resolveDeviceID(defaults: UserDefaults) -> UUID {
-        if let string = defaults.string(forKey: "deviceID"), let id = UUID(uuidString: string) {
-            return id
-        }
-        let id = UUID()
-        defaults.set(id.uuidString, forKey: "deviceID")
-        return id
     }
 }

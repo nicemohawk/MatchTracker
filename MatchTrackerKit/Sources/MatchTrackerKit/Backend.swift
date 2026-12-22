@@ -471,6 +471,12 @@ public struct APIClient: Sendable {
                            body: ConsentPost(guardianName: guardianName, acknowledged: true))
     }
 
+    /// Everything the server holds about this device (`GET /devices/{id}/export`), as the JSON the
+    /// server sent, so nothing is dropped by decoding.
+    public func exportData() async throws -> Data {
+        try await get(path: "/devices/\(deviceID.uuidString)/export")
+    }
+
     /// Request full server-side deletion of this device's data (`DELETE /devices/{id}`, V2 §5).
     public func requestDeletion() async throws {
         try await delete(path: "/devices/\(deviceID.uuidString)")
