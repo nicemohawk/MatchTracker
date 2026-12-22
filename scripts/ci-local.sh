@@ -1,0 +1,181 @@
+#!/bin/bash
+# The Mac checks: the same steps on a developer's Mac, an agent's session and the self-hosted runner.
+#
+#   scripts/ci-local.sh            Linux checks, Kit tests, iOS and watch builds
+#   scripts/ci-local.sh --quick    Linux checks and Kit tests only: run before every push
+#   scripts/ci-local.sh --ui       also the phone smoke and watch UI tests, on this repo's own simulators
+#
+# Exits non-zero if any step fails. Ends with a summary block to paste into the pull request.
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+# xcode-select on the mini points at the Command Line Tools; never rely on it.
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+DERIVED="$ROOT/build/ci-local/DerivedData"
+# The UI tests need a signed app: never let them pick up the unsigned build.
+DERIVED_SIGNED="$ROOT/build/ci-local/DerivedData-signed"
+LOGS="$ROOT/build/ci-local/logs"
+# No single step may run longer than this, so a hang can't eat the whole job.
+STEP_LIMIT="${CI_LOCAL_STEP_LIMIT:-1200}"
+RUN_BUILDS=true
+RUN_UI=false
+case "${1:-}" in
+    "") ;;
+    --quick) RUN_BUILDS=false ;;
+    --ui) RUN_UI=true ;;
+    *) echo "usage: scripts/ci-local.sh [--quick | --ui]" >&2; exit 2 ;;
+esac
+# The runner and local runs have their own simulators, so neither disturbs the other.
+SIMULATOR="MatchTracker-$([ "${GITHUB_ACTIONS:-}" = true ] && echo ci || echo local)"
+# The mini is shared by every product: leave cores for the others.
+TEST_JOBS=4
+BUILD_JOBS=6
+mkdir -p "$LOGS"
+[ -d "$DEVELOPER_DIR" ] || { echo "No Xcode at $DEVELOPER_DIR; set DEVELOPER_DIR." >&2; exit 1; }
+
+PHONE_ID=""
+WATCH_ID=""
+SIMULATOR_LOCK=""
+CHILD=""
+WATCHDOG=""
+kill_tree() { # Every process under a pid, deepest first, then the pid itself.
+    local child
+    for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
+    kill -TERM "$1" 2>/dev/null
+}
+stop_watchdog() {
+    [ -n "$WATCHDOG" ] || return 0
+    # Its sleep first known, then the watchdog itself, so it never wakes to act on a finished step.
+    local sleeper
+    sleeper=$(pgrep -P "$WATCHDOG" 2>/dev/null)
+    kill -TERM "$WATCHDOG" 2>/dev/null
+    [ -n "$sleeper" ] && kill -TERM $sleeper 2>/dev/null
+    WATCHDOG=""
+}
+cleanup() {
+    stop_watchdog
+    # Processes first, so nothing is still using the simulators when they shut down.
+    if [ -n "$CHILD" ]; then
+        kill_tree "$CHILD"
+        wait "$CHILD" 2>/dev/null
+    fi
+    # Kept for the next run, because a new simulator's first boot is slow and heavy: take the app
+    # off and shut it down, never erase or delete it. Only this repo's own devices.
+    for device in "$PHONE_ID" "$WATCH_ID"; do
+        [ -n "$device" ] || continue
+        for app in $(app_ids); do xcrun simctl uninstall "$device" "$app" >/dev/null 2>&1; done
+        xcrun simctl shutdown "$device" >/dev/null 2>&1
+    done
+    [ -n "$SIMULATOR_LOCK" ] && rm -rf "$SIMULATOR_LOCK"
+}
+app_ids() { # The app and its UI test runners, on either device.
+    echo com.nicemohawk.MatchTracker com.nicemohawk.MatchTracker.watchkitapp
+    grep -Eo 'PRODUCT_BUNDLE_IDENTIFIER = "?[A-Za-z0-9.-]*[Tt]ests' MatchTracker.xcodeproj/project.pbxproj | sed -E 's/.*= "?//; s/$/.xctrunner/' | sort -u
+}
+trap cleanup EXIT
+# Each step runs in the background and the script waits on it, so a cancelled job reaches these
+# traps at once instead of after the step finishes.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+SUMMARY=()
+FAILED=0
+step() { # name, command...
+    local name=$1; shift
+    local log="$LOGS/$(echo "$name" | tr ' A-Z' '-a-z').log"
+    local started=$SECONDS status
+    "$@" >"$log" 2>&1 &
+    CHILD=$!
+    ( sleep "$STEP_LIMIT"
+      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: $name ran past ${STEP_LIMIT}s" >>"$log"; kill_tree "$CHILD"; fi ) &
+    WATCHDOG=$!
+    wait "$CHILD"; status=$?
+    stop_watchdog
+    CHILD=""
+    if [ "$status" = 0 ]; then
+        SUMMARY+=("pass  $name ($((SECONDS - started))s)$(detail "$log")")
+    else
+        SUMMARY+=("FAIL  $name ($((SECONDS - started))s)$(detail "$log")  log: ${log#$ROOT/}")
+        FAILED=1
+        grep -E "error:|failed|FAIL|ran past" "$log" | sort -u | head -20
+    fi
+}
+detail() { # The test count, where the step ran tests.
+    local counts
+    counts=$(grep -Eo "Executed [0-9]+ tests?, with [0-9]+ tests? skipped and [0-9]+ failures?|Executed [0-9]+ tests?, with [0-9]+ failures?" "$1" | tail -1)
+    [ -n "$counts" ] && echo ": $counts"
+}
+simulator() { # name, device type: this repo's long-lived device, made only the first time.
+    local id
+    id=$(xcrun simctl list devices available | sed -nE "s/^ *$1 \(([0-9A-F-]{36})\).*/\1/p" | head -1)
+    [ -n "$id" ] || id=$(xcrun simctl create "$1" "$2") || { echo "Couldn't create the $1 simulator." >&2; exit 1; }
+    echo "$id"
+}
+lock_simulators() { # One run at a time: the first to finish would shut them down under the other.
+    local lock="/tmp/$SIMULATOR.lock"
+    if ! mkdir "$lock" 2>/dev/null; then
+        if kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; then
+            echo "Another run (process $(cat "$lock/pid")) is using the $SIMULATOR simulators. Try again when it ends." >&2; exit 1
+        fi
+        # Left by a run that was killed outright.
+        rm -rf "$lock"; mkdir "$lock" || exit 1
+    fi
+    echo $$ >"$lock/pid"
+    SIMULATOR_LOCK=$lock
+}
+pair_simulators() { # Together, even if the watch is still paired with a phone that's gone.
+    local pairs pair
+    pairs=$(xcrun simctl list pairs)
+    pair=$(grep -B1 -A1 "Watch: .*$WATCH_ID" <<<"$pairs")
+    case "$pair" in *"$PHONE_ID"*) return 0 ;; esac
+    [ -z "$pair" ] || xcrun simctl unpair "$(head -1 <<<"$pair" | grep -Eo '[0-9A-F-]{36}')" >/dev/null
+    xcrun simctl pair "$WATCH_ID" "$PHONE_ID" >/dev/null || { echo "Couldn't pair the simulators." >&2; exit 1; }
+}
+
+step "Repository checks" python3 scripts/ci-checks.py
+
+if [ -f MatchTrackerKit/Package.swift ]; then
+    step "Kit tests" swift test --package-path MatchTrackerKit --jobs "$TEST_JOBS"
+    if $RUN_BUILDS; then
+        # Plain builds, unsigned: nothing here runs, so CloudKit never meets the missing signature.
+        step "iOS build" xcodebuild build -scheme MatchTracker -destination "generic/platform=iOS Simulator" -jobs "$BUILD_JOBS" \
+            -derivedDataPath "$DERIVED" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
+        step "Watch build" xcodebuild build -scheme "MatchTracker Watch App" -destination "generic/platform=watchOS Simulator" -jobs "$BUILD_JOBS" \
+            -derivedDataPath "$DERIVED" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
+    else
+        SUMMARY+=("skip  iOS and watch builds: --quick")
+    fi
+
+    if $RUN_UI; then
+        lock_simulators
+        PHONE_ID=$(simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro") || exit 1
+        WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
+        pair_simulators
+        # Signed for the simulator (the default): an unsigned app crashes in CloudKit before any test starts.
+        # In series: parallel testing clones simulators this script wouldn't know to shut down.
+        step "Phone smoke tests" xcodebuild test -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
+            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/SmokeTests" -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
+        step "Watch UI tests" xcodebuild test -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
+            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600
+    fi
+elif [ -d "iOS App" ] || grep -q "iOS Widgets" MatchTracker.xcodeproj/project.pbxproj 2>/dev/null; then
+    SUMMARY+=("FAIL  The app is here but MatchTrackerKit isn't: nothing was built")
+    FAILED=1
+else
+    # Only master before the rewrite lands: the 2019 app, which this script doesn't build.
+    SUMMARY+=("skip  Kit tests and builds: the 2019 app, nothing for this script to build")
+fi
+
+echo
+echo "### Mac checks (scripts/ci-local.sh${1:+ $1})"
+echo '```'
+echo "commit  $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!build' || echo ' (with uncommitted changes)')"
+echo "xcode   $(xcodebuild -version 2>/dev/null | tr '\n' ' ')"
+echo "macOS   $(sw_vers -productVersion 2>/dev/null)"
+printf '%s\n' "${SUMMARY[@]}"
+echo "result  $([ $FAILED = 0 ] && echo PASS || echo FAIL)$($RUN_BUILDS || echo ' (quick: the apps were not built)')"
+echo '```'
+exit $FAILED

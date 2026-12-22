@@ -18,6 +18,9 @@ struct MatchTrackerWatchApp: App {
         // Before any view reads a setting: views seed their state from the mirror, so priming it
         // later made the start screen forget the last-used format.
         WatchSettings.prime()
+        // Made before the settings were primed, so it read an empty history and would have held an
+        // existing player at the setup message.
+        ConnectivityManager.shared.recordingPermission = AppGroupStorage.recordingPermission
     }
 
     var body: some Scene {

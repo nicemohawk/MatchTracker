@@ -17,7 +17,7 @@ Prefix everything with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 | Lane | What it does | Environment |
 |---|---|---|
 | `test` | `swift test` in `MatchTrackerKit`, then the `MatchTracker UITests/SmokeTests` class on an iPhone 17 Pro simulator. Result bundle in `fastlane/test_output`. Never sets `CODE_SIGNING_ALLOWED=NO` (the app crashes in CloudKit without its entitlements). | none |
-| `beta` | Sets the build number to the latest TestFlight build plus one, builds the `MatchTracker` scheme for the App Store, uploads to TestFlight without waiting for processing. | `MT_ALLOW_UPLOAD=1`, `MT_ASC_KEY_ID`, `MT_ASC_ISSUER_ID`, `MT_ASC_KEY_PATH` |
+| `beta` | Sets the build number to the latest TestFlight build plus one, builds the `MatchTracker` scheme for the App Store, uploads to TestFlight without waiting for processing. `beta_features:true` adds the calibration walk and the beta-only onboarding question; never submit such a build to App Review. | `MT_ALLOW_UPLOAD=1`, `MT_ASC_KEY_ID`, `MT_ASC_ISSUER_ID`, `MT_ASC_KEY_PATH` |
 | `screenshots` | Runs chosen UI capture tests per device and exports the screenshots to `fastlane/screenshots/<locale>/<device>/`. Options: `locale:en-US`, `device:"iPad 13"`. | none |
 | `metadata` | `deliver` with no binary, screenshots included, never submits for review. | `MT_ALLOW_UPLOAD=1`, `MT_ASC_KEY_ID`, `MT_ASC_ISSUER_ID`, `MT_ASC_KEY_PATH` |
 
