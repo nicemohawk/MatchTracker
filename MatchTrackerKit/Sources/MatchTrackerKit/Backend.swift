@@ -36,9 +36,11 @@ public struct MatchStats: Codable, Sendable {
     ///
     /// The average position goes only with a pitch the app recognised (`fieldSource`: one the player
     /// walked or saved, or worked out from play). With no route, indoors, or only the rectangle
-    /// fitted round where someone moved, it is left out: it would say nothing about the pitch.
+    /// fitted round where someone moved, it is left out: it would say nothing about the pitch. So is
+    /// the centre-of-pitch stand-in an estimate carries when there was no time on the pitch
+    /// (confidence 0).
     public init(report: WorkrateReport, position: PositionEstimate? = nil, fieldSource: FieldSource? = nil) {
-        let mean = fieldSource == nil ? nil : position?.meanPoint
+        let mean = fieldSource == nil || (position?.confidence ?? 0) <= 0 ? nil : position?.meanPoint
         let isOnPitch: (Double) -> Bool = { $0.isFinite && (0...1).contains($0) }
         let meanPoint = mean.map { (Double($0.x), Double($0.y)) }.flatMap { isOnPitch($0.0) && isOnPitch($0.1) ? $0 : nil }
         self.init(

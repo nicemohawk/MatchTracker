@@ -118,6 +118,10 @@ final class RouteNotSentTests: XCTestCase {
         let meanX = try XCTUnwrap(recognised.meanX), meanY = try XCTUnwrap(recognised.meanY)
         XCTAssertTrue((0...1).contains(meanX) && (0...1).contains(meanY))
 
+        let recognisedPitchWithNoTimeOnIt = MatchStats(report: report, position: placeholder, fieldSource: .trained)
+        XCTAssertNil(recognisedPitchWithNoTimeOnIt.meanX)
+        XCTAssertNil(recognisedPitchWithNoTimeOnIt.meanY)
+
         let noGPS = MatchStats(report: report, position: placeholder, fieldSource: nil)
         let indoors = MatchStats(report: report, position: nil, fieldSource: nil)
         let fallbackRectangle = MatchStats(report: report, position: real, fieldSource: nil)
