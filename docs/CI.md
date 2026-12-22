@@ -10,8 +10,11 @@ Branch rules on `master` require one check, **CI passed**. It's green only when 
 Run the Mac checks yourself with:
 
 ```sh
-scripts/ci-local.sh        # Linux checks, Kit tests, iOS and watch builds
-scripts/ci-local.sh --ui   # also the phone smoke and watch UI tests
+scripts/ci-local.sh --quick   # Linux checks and Kit tests: before every push
+scripts/ci-local.sh           # also the iOS and watch builds
+scripts/ci-local.sh --ui      # also the phone smoke and watch UI tests
 ```
 
-It ends with a summary block (commit, Xcode, each step, test counts) for the pull request description. `--ui` makes a fresh, paired iPhone and Apple Watch simulator for the run and deletes them afterwards. It never uses or touches any other simulator. The UI tests aren't part of the runner job yet, because they fail on the mini for a known reason (iOS 27's Health permission sheet).
+It ends with a summary block (commit, Xcode, each step, test counts) for the pull request description, which should say what ran locally and what ran on the runner. The mini is shared: leave the full run to the runner when you can, don't start one while the runner is building this repository, and wait while the load is high (`uptime`).
+
+`--ui` uses this repository's own paired simulators, made the first time and kept: `MatchTracker-local` and `MatchTracker-local-watch`, or `MatchTracker-ci` and `MatchTracker-ci-watch` on the runner. Afterwards it takes the app off and shuts them down, but never deletes or erases them, because a new simulator's first boot is slow and heavy. It touches no other simulator. The UI tests aren't part of the runner job yet, because they fail on the mini for a known reason (iOS 27's Health permission sheet).
