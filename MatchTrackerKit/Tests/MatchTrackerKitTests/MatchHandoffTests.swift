@@ -239,6 +239,18 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("unreadable")), Data("not json".utf8))
     }
 
+    func testOneDamagedEntryInTheListOfDeletedMatchesKeepsTheOthers() throws {
+        let file = directory.appendingPathComponent("deleted.json")
+        let kept = UUID()
+        try Data(#"["\#(kept.uuidString)","not an id"]"#.utf8).write(to: file)
+        let deleted = DeletedMatchRecords(file: file)
+        let added = UUID()
+        XCTAssertTrue(deleted.insert(added))
+        XCTAssertTrue(deleted.contains(kept))
+        XCTAssertTrue(deleted.contains(added))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.appendingPathExtension("unreadable").path))
+    }
+
     func testAnUnreadableFileIsAgedOutOnlyOnceANewerCopyOfItsRecordIsSaved() throws {
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("records"), withIntermediateDirectories: true)
         let id = UUID()

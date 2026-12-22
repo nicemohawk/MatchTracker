@@ -121,6 +121,13 @@ struct TeamView: View {
     private var noTeam: some View {
         if TeamService.isAvailable {
             teamless
+        } else if TeamService.isWaitingForServerDeletion {
+            ContentUnavailableView {
+                Label("Teams are paused", systemImage: "person.3")
+            } description: {
+                Text("Match Tracks is waiting for our server to confirm that your data is deleted. Teams will be available again after that.")
+            }
+            .canvasBackground()
         } else {
             ContentUnavailableView {
                 Label("Teams aren't available on this device", systemImage: "person.3")

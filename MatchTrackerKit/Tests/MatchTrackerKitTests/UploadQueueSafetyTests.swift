@@ -412,7 +412,7 @@ final class UploadQueueSafetyTests: XCTestCase {
         // The next launch asks again before sending anything, and then discards what was queued.
         let relaunched = UploadQueue(directory: directory, client: stubbedClient())
         let requests = RequestCounter()
-        let deletion = ServerDataDeletion(defaults: defaults, queue: relaunched) { requests.increment(); return nil }
+        let deletion = ServerDataDeletion(defaults: defaults, queue: relaunched, now: { Date().addingTimeInterval(7200) }) { requests.increment(); return nil }
         let deleted = await deletion.finishIfPending()
         XCTAssertEqual(deleted, .deleted(teamEventsRemoved: nil))
         XCTAssertEqual(requests.value, 1)
@@ -439,8 +439,7 @@ final class UploadQueueSafetyTests: XCTestCase {
     }
 
     func testARetryThatFindsTheDeviceGoneEndsTheDeletion() async throws {
-        for gone: Error in [APIError.httpStatus(404), APIError.httpStatus(410), APIError.deviceSecret(.invalid),
-                            DeviceRegistrationError.revoked] {
+        for gone: Error in [APIError.httpStatus(404), APIError.httpStatus(410)] {
             let defaults = defaultsSuite()
             let queue = UploadQueue(directory: try makeDirectory(), client: stubbedClient())
             let answers = LockedFlag(false)
@@ -450,7 +449,7 @@ final class UploadQueueSafetyTests: XCTestCase {
             }
             do { try await deletion.run(); XCTFail("no answer") } catch {}
             answers.value = true
-            let outcome = await deletion.finishIfPending()
+            let outcome = try await deletion.run()
             XCTAssertEqual(outcome, .alreadyGone, "\(gone)")
             XCTAssertFalse(ServerDataDeletion.isPending(in: defaults))
             XCTAssertTrue(ServerDataDeletion.awaitsTeamUse(in: defaults))

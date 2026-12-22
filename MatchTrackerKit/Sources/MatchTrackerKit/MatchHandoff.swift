@@ -124,7 +124,9 @@ public struct DeletedMatchRecords: Sendable {
     /// Nil when the file is there but can't be read. Callers hold the lock.
     private func load() -> Set<UUID>? {
         guard let data = try? Data(contentsOf: file) else { return [] }
-        return try? JSONDecoder().decode(Set<UUID>.self, from: data)
+        // One damaged entry doesn't cost the others: they are ids as text, and only readable ones count.
+        guard let entries = try? JSONDecoder().decode([String].self, from: data) else { return nil }
+        return Set(entries.compactMap(UUID.init(uuidString:)))
     }
 }
 

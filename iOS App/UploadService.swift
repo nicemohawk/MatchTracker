@@ -146,10 +146,16 @@ final class UploadService: ObservableObject {
         DeviceRegistration.registrar.canRegister ? DeviceRegistration.registrar : nil
     }
 
+    /// For the request to delete the server data, which a waiting deletion doesn't stop: the device
+    /// has to be able to attest and the player to have said they're 13 or over.
+    private var deletionClient: DeviceRegistrar? {
+        DeviceRegistration.registrar.canRequestServerDeletion ? DeviceRegistration.registrar : nil
+    }
+
     // MARK: - Persistent queue
 
     private func makeQueueIfNeeded() {
-        guard queue == nil, let client else { return }
+        guard queue == nil, let client = deletionClient else { return }
         let queue = UploadQueue(directory: AppGroup.containerURL, client: client, breaker: breaker,
                                 isAllowed: { [defaults] kind in kind != .fields || SettingsStore.sharesFields(in: defaults) })
         self.queue = queue
@@ -406,7 +412,7 @@ final class UploadService: ObservableObject {
     /// is asked again at the next launch.
     @discardableResult
     func requestServerDeletion() async throws -> ServerDataDeletion.Outcome {
-        guard client != nil else { throw PrivacyError.unavailableOnThisDevice }
+        guard deletionClient != nil else { throw PrivacyError.unavailableOnThisDevice }
         makeQueueIfNeeded()
         guard let serverDeletion else { throw PrivacyError.unavailableOnThisDevice }
         let outcome = try await serverDeletion.run()
