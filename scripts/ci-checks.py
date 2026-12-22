@@ -270,12 +270,27 @@ def split_arguments(text, start):
     return arguments, index
 
 
+# What an id is the id *of* matters: a team's or an invite's id is its code, which unlocks the team.
+CODE_BEARING_WORDS = {"team", "teams", "invite", "invites", "code", "codes", "secret", "token", "captain", "guardian"}
+ID_TAIL = re.compile(r"(?:\.(?:id|ID|Id|uuid)|\b\w*(?:ID|Id))(?:\.prefix\(\d+\))?$")
+
+
+def safe_chain_replacement(match):
+    """A safe chain is dropped from the expression; an id of a team or an invite stays, to be refused."""
+    text = match.group(0)
+    if ID_TAIL.search(text):
+        words = {part.lower() for part in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", text.replace("_", " "))}
+        if words & CODE_BEARING_WORDS:
+            return text
+    return " "
+
+
 def expression_problem(expression):
     """Why `expression`, interpolated into a log message, can't be told apart from something sensitive; else None."""
     reduced = re.sub(r'"(?:[^"\\]|\\.)*"', " ", expression)
     for phrase in ALLOWED_LOG_PHRASES:
         reduced = re.sub(phrase, " ", reduced)
-    reduced = SAFE_CHAIN.sub(" ", reduced)
+    reduced = SAFE_CHAIN.sub(safe_chain_replacement, reduced)
     for word in re.findall(r"[A-Za-z_]\w*", reduced):
         parts = [part.lower() for part in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", word.replace("_", " "))]
         sensitive = [part for part in parts if part in SENSITIVE_WORDS]
@@ -348,6 +363,10 @@ if "--self-test" in sys.argv:
         'MatchLog.info("\\(self)")': "self",
         'MatchLog.info("\\(x)")': "a bare name",
         'MatchLog.info("took \\(Int(elapsed)) s")': "a number of unknown origin",
+        'MatchLog.info("\\(invite.id)")': "an invite's id is its code",
+        'MatchLog.info("\\(team.id)")': "a team's id is its code",
+        'MatchLog.info("\\(teamID)")': "a team id",
+        'MatchLog.info("\\(settings.teamCode.id)")': "a team code's id",
     }
     accepted = {
         'MatchLog.info("saved \\(samples.count) samples")': "a count",
