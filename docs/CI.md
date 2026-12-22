@@ -5,6 +5,8 @@ GitHub-hosted macOS runners aren't used: they burn minutes too fast.
 - **Linux, on every push and pull request:** workflow lint (`actionlint`) and `scripts/ci-checks.py` (property lists, privacy manifests, version numbers, no tracked match data, no merge markers, no unsigned test runs).
 - **Mac, on the self-hosted runner on the mini:** `scripts/ci-local.sh` runs the Kit tests and the iOS and watch builds. It runs once per pull request, when the pull request carries the `ready-to-merge` label, and again on later pushes while the label stays. A job skipped for want of the label shows as skipped, which GitHub counts as passing, so check that it actually ran green on the head commit before merging.
 
+Branch rules on `master` require one check, **CI passed**. It's green only when the Linux checks passed and, for any change that touches more than words (`docs/`, `*.md`, `LICENSE`), the Mac job ran green. So a pull request without `ready-to-merge` shows CI passed red until it's labelled and built. Pull requests stacked on another branch run the same jobs and report CI passed the same way. Once their base merges and they're retargeted to `master`, the next push or label event re-runs them against `master`.
+
 Run the Mac checks yourself with:
 
 ```sh
