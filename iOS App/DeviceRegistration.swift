@@ -32,8 +32,15 @@ enum DeviceRegistration {
     static var isSendingPermitted: Bool { SettingsStore.shared.isThirteenOrOver == true }
 
     private static let forgetConfirmedTeams: @Sendable () -> Void = {
-        SettingsStore.shared.confirmedTeams = []
+        let settings = SettingsStore.shared
+        // Before the confirmations go: the teams that were active here are the ones to join again.
+        var restored = credentials.restoredFromAnotherPhone
+        settings.beginRejoiningAfterIdChange(restoredFlag: &restored)
+        credentials.restoredFromAnotherPhone = restored
+        settings.confirmedTeams = []
         NotificationCenter.default.post(name: .serverIdentityForgotten, object: nil)
+        // A stop belongs to the id that was stopped: with a new id it no longer applies.
+        NotificationCenter.default.post(name: .registrationStopChanged, object: nil)
     }
 
     private static var allowsUnattested: Bool {

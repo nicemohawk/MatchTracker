@@ -77,7 +77,9 @@ private final class FakeKeychain: IdentityKeychain, @unchecked Sendable {
         if secretsUnreadable { return .unavailable }
         return secrets[id].map { .found($0) } ?? .missing
     }
+    var removals = 0
     func removeEverything(for id: UUID) -> Bool {
+        removals += 1
         if failsDeletes { return false }
         secrets[id] = nil
         if markerReading == .found(id.uuidString) { markerReading = .missing }
@@ -169,7 +171,7 @@ final class DeviceIdentityKeeperTests: XCTestCase {
 
         // The next launch, with the Keychain working.
         keychain.failsDeletes = false
-        XCTAssertEqual(keeper.deviceID, fresh)
+        XCTAssertEqual(makeKeeper().deviceID, fresh)
         XCTAssertNil(keychain.secrets[mine])
         XCTAssertFalse(defaults.forgetIsPending)
     }
@@ -206,8 +208,8 @@ final class DeviceIdentityKeeperTests: XCTestCase {
         XCTAssertEqual(made.value, 1)
         keychain.markerReading = .found(ids[0].uuidString)
 
-        // Deletes work again: the old items go, the id stays.
-        XCTAssertEqual(first.deviceID, ids[0])
+        // Deletes work again, at the next launch: the old items go, the id stays.
+        XCTAssertEqual(keeper().deviceID, ids[0])
         XCTAssertNil(keychain.secrets[mine])
         XCTAssertEqual(keychain.secrets[ids[0]], "new")
         XCTAssertEqual(keychain.markerReading, .found(ids[0].uuidString))
@@ -234,6 +236,56 @@ final class DeviceIdentityKeeperTests: XCTestCase {
         keychain.markerReading = .found(mine.uuidString)
         defaults.erasedDeviceIDs = [mine]
         XCTAssertEqual(keeper.deviceID, fresh)
+        XCTAssertFalse(defaults.forgetIsPending)
+    }
+
+    func testAForgottenIDIsNeverBroughtBack() {
+        let marked = UUID(uuidString: "EEEEEEEE-0000-0000-0000-000000000005")!
+        defaults.deviceID = mine
+        defaults.deviceIDIsInKeychain = true
+        keychain.markerReading = .unavailable
+        let keeper = makeKeeper()
+        keeper.forget()
+        XCTAssertNil(keeper.deviceID, "no id while the marker can't be read")
+        keychain.markerReading = .found(marked.uuidString)
+        XCTAssertEqual(keeper.deviceID, fresh, "a new id, not the one in the marker")
+        XCTAssertTrue(defaults.erasedDeviceIDs.contains(marked))
+        XCTAssertEqual(keychain.markerReading, .found(fresh.uuidString))
+    }
+
+    func testAFailingRemovalIsNotTriedAtEveryRead() {
+        keychain.markerReading = .found(mine.uuidString)
+        defaults.deviceID = mine
+        defaults.deviceIDIsInKeychain = true
+        keychain.failsDeletes = true
+        let keeper = makeKeeper()
+        keeper.forget()
+        XCTAssertEqual(keeper.deviceID, fresh)
+        keychain.removals = 0
+        for _ in 0..<5 { XCTAssertEqual(keeper.deviceID, fresh) }
+        XCTAssertEqual(keychain.removals, 0, "not at every read")
+        keeper.forget()
+        XCTAssertGreaterThan(keychain.removals, 0, "tried at a new forget")
+        keychain.removals = 0
+        _ = makeKeeper().deviceID
+        XCTAssertGreaterThan(keychain.removals, 0, "and at a new launch")
+    }
+
+    func testARemovalIsTriedAgainInTheSameLaunch() {
+        defaults.deviceID = fresh
+        defaults.deviceIDIsInKeychain = true
+        defaults.erasedDeviceIDs = [mine]
+        defaults.forgetIsPending = true
+        keychain.secrets[mine] = "old"
+        keychain.markerReading = .unavailable
+        keychain.failsDeletes = true   // a locked Keychain gives nothing up
+        let keeper = makeKeeper()
+        XCTAssertEqual(keeper.deviceID, fresh)
+        XCTAssertNotNil(keychain.secrets[mine], "nothing could be removed")
+        keychain.failsDeletes = false
+        keychain.markerReading = .found(fresh.uuidString)
+        XCTAssertEqual(keeper.deviceID, fresh)
+        XCTAssertNil(keychain.secrets[mine], "tried once the Keychain opened")
         XCTAssertFalse(defaults.forgetIsPending)
     }
 

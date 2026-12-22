@@ -84,13 +84,16 @@ final class UploadService: ObservableObject {
         refusedUploadCount = queue?.refusedCount ?? 0
         heldMatches = queue?.heldMatches ?? [:]
         heldMatchesMessages = heldMatches.compactMapValues { HeldMatchesMessage.message(for: $0.state, count: $0.count) }
+        var leftNames = settings.leftTeamNames
+        leftNames.keepOnly(heldCodes: heldMatchesMessages.keys)
+        if leftNames != settings.leftTeamNames { settings.leftTeamNames = leftNames }
     }
 
     /// Where this device stands with a team: a match tagged with it goes only while it is an active member.
     nonisolated private static func uploadState(of code: String) -> UploadTeamState {
         let settings = SettingsStore.shared
         return UploadTeamState.standing(ofTeam: code, memberships: settings.teamMemberships, aliases: settings.teamAliases,
-                                        confirmed: settings.confirmedTeams, ended: settings.endedTeams)
+                                        confirmed: settings.confirmedTeams, ended: settings.endedTeams, rejoin: settings.teamRejoin)
     }
 
     /// Names this device's membership of a team, which changes when the team is joined again or the id changes.
@@ -209,7 +212,13 @@ final class UploadService: ObservableObject {
     func stopWaitingForServerDeletion() async {
         makeQueueIfNeeded()
         defer { refreshDeletionState() }
+        let idBefore = DeviceRegistration.credentials.deviceID
+        let marksBefore = settings.teamRejoin
         await serverDeletion?.stopWaiting { await DeviceRegistration.registrar.startAsNewDevice(insteadOf: $0) }
+        // Giving up on a deletion is not a new phone: only what this change marked goes. Nothing goes when the id stayed.
+        if TeamRejoin.clearsMarksAfterStoppingWaiting(idBefore: idBefore, idAfter: DeviceRegistration.credentials.deviceID) {
+            settings.changeTeamRejoin { $0.undoMarks(addedSince: marksBefore) }
+        }
     }
 
     /// If the app was closed while a deletion was waiting for the server, asks again before anything is sent.
@@ -222,6 +231,8 @@ final class UploadService: ObservableObject {
         SystemSurfaces.erase()
         for membership in settings.teamMemberships { AppEnvironment.current?.leaveTeam(membership.code) }
         settings.leftTeams = []
+        // The leaving above saved the names again.
+        settings.leftTeamNames.forgetAll()
     }
 
     /// The server has deleted: what this phone remembers it telling the server is no longer so.
@@ -231,6 +242,8 @@ final class UploadService: ObservableObject {
         pendingUploadCount = 0
         refusedUploadCount = 0
         settings.confirmedTeams = []
+        settings.changeTeamRejoin { $0.forgetAll() }
+        settings.leftTeamNames.forgetAll()
         NotificationCenter.default.post(name: .serverIdentityForgotten, object: nil)
         marks.removeAll()
         // Usage counts start over under a new random id the next launch (see `TelemetryDeckAnalytics.stop`).
@@ -420,11 +433,21 @@ final class UploadService: ObservableObject {
         return team.code
     }
 
-    /// Matches still waiting to go to a team this player has left stay here.
-    func discardUploads(teamCode: String) {
+    /// Every code a team's matches may carry, for a team the player is on or has left.
+    func codes(ofTeam code: String) -> Set<String> {
+        HeldMatchesMessage.codes(ofTeam: code, membership: settings.team(code), aliases: settings.teamAliases)
+    }
+
+    /// Matches still waiting to go to a team this player has left stay here: under any of its codes.
+    func discardUploads(teamCodes: Set<String>) {
         makeQueueIfNeeded()
-        queue?.discardMatches(teamCode: teamCode)
+        queue?.discardMatches(teamCodes: teamCodes)
         updateCounts()
+    }
+
+    /// How many matches wait for a team, held or not.
+    func waitingMatchCount(for membership: TeamMembership) -> Int {
+        queue?.waitingMatchCount(teamCodes: codes(ofTeam: membership.code)) ?? 0
     }
 
     /// Nothing waiting is sent.

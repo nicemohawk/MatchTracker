@@ -30,6 +30,9 @@ struct SettingsView: View {
 
     @State private var showingConsentSheet = false
     @State private var showingDeletionConfirmation = false
+    /// One preparation at a time, and the words the dialog opened with: they don't change while it is open.
+    @State private var isPreparingDeletion = false
+    @State private var deletionMessageShown = ""
     @State private var managingSubscription = false
     @State private var privacyMessage: String?
     /// A request to delete the server data is waiting. Follows the upload service, so a screen left open updates.
@@ -246,7 +249,7 @@ struct SettingsView: View {
             ForEach(uploads.heldMatchesMessages.keys.sorted(), id: \.self) { code in
                 if let message = uploads.heldMatchesMessages[code] {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(settings.teamName(code, sharedName: nil) ?? String(localized: "Unknown team")).font(.footnote.weight(.semibold))
+                        Text(settings.teamName(code, sharedName: nil) ?? settings.leftTeamNames.name(forTeam: code) ?? String(localized: "Unknown team")).font(.footnote.weight(.semibold))
                         HeldMatchesNote(message: message, teamCode: code)
                     }
                 }
@@ -288,7 +291,7 @@ struct SettingsView: View {
                     Button("Record Guardian Consent") { showingConsentSheet = true }
                 }
             }
-            if !TeamSafetyStore.shared.blockList.entries.isEmpty {
+            if UnreadableBlocksNotice.showsBlockedPeople(hasBlocks: !TeamSafetyStore.shared.blockList.entries.isEmpty, notice: TeamSafetyStore.shared.unreadableNotice) {
                 NavigationLink("Blocked People") { BlockedPeopleView() }
             }
             Link("Privacy Policy", destination: LegalLinks.privacyPolicy)
@@ -300,14 +303,39 @@ struct SettingsView: View {
             }
             .disabled(isExporting)
             .sheet(item: $exportedFile, onDismiss: removeExport) { ExportShareSheet(items: [$0.url]).ignoresSafeArea() }
-            Button("Delete My Server Data", role: .destructive) { showingDeletionConfirmation = true }
+            Text("This export holds what our server has for this iPhone. A full copy of your matches is coming in an update; until then, don't delete the app.")
+                .font(.footnote).foregroundStyle(Theme.secondaryLabel)
+            Button(role: .destructive) {
+                // What is held is asked again first, for two seconds at most; the dialog shows what there is, and deleting is never held up.
+                guard !isPreparingDeletion else { return }
+                isPreparingDeletion = true
+                Task {
+                    await entitlements.refreshEntitlements(waitingAtMost: 2)
+                    deletionMessageShown = deletionMessage
+                    isPreparingDeletion = false
+                    showingDeletionConfirmation = true
+                }
+            } label: {
+                HStack {
+                    Text("Delete My Server Data")
+                    if isPreparingDeletion { ProgressView().accessibilityLabel("Checking your subscriptions") }
+                }
+            }
+            .disabled(isPreparingDeletion)
                 .onAppear { uploads.refreshDeletionState() }
                 .confirmationDialog("Delete everything this iPhone has uploaded?",
                                     isPresented: $showingDeletionConfirmation, titleVisibility: .visible) {
                     Button("Delete Server Data", role: .destructive) { Task { await requestDeletion() } }
                 } message: {
-                    Text("Your matches, fields and live updates are deleted from our live systems right away. Copies may remain in backups for a limited time. You leave your teams. What’s on this iPhone stays.")
+                    Text(deletionMessageShown)
                 }
+            ForEach(payerWarningLines, id: \.self) { line in
+                Text(line).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
+            }
+            if !payerWarningLines.isEmpty {
+                Link("Contact Us", destination: PayerHelpEmail.url(for: payerHoldings, among: settings.teamsForEmail))
+                    .accessibilityLabel("Contact us about moving the subscription")
+            }
             if let privacyMessage {
                 Text(privacyMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
             }
@@ -320,13 +348,24 @@ struct SettingsView: View {
             if uploads.isDeletionNotConfirmed {
                 Text("Your earlier request to delete server data was not confirmed. Contact us.")
                     .font(.subheadline).foregroundStyle(Theme.secondaryLabel)
-                Button("Contact Us") { openURL(DeletionHelpEmail.url(teams: settings.teamMemberships)) }
+                Button("Contact Us") { openURL(DeletionHelpEmail.url(teams: settings.teamsForEmail)) }
             }
         } header: {
             Text("Privacy")
         } footer: {
             Text("Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them.")
         }
+    }
+
+    private var payerHoldings: PayerHoldings {
+        PayerWarning.holdings(of: entitlements.serverEntitlements, memberships: settings.teamMemberships)
+    }
+
+    private var payerWarningLines: [String] { PayerWarning.lines(for: payerHoldings) }
+
+    private var deletionMessage: String {
+        let base = String(localized: "Your matches, fields and live updates are deleted from our live systems right away. Copies may remain in backups for a limited time. You leave your teams. What’s on this iPhone stays.")
+        return ([base] + payerWarningLines).joined(separator: "\n\n")
     }
 
     /// A hold that can't be answered won't end by itself, so nothing is promised for "after that".

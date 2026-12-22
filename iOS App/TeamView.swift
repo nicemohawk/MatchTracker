@@ -28,7 +28,7 @@ struct TeamView: View {
     @State private var reportDraft: ReportDraft?
 
     enum TeamSheet: String, Identifiable {
-        case join, create, manage
+        case join, create, manage, newPhone
         var id: String { rawValue }
     }
 
@@ -91,6 +91,7 @@ struct TeamView: View {
             case .join: TeamJoinSheet()
             case .create: TeamCreateSheet()
             case .manage: TeamManageSheet(sharedName: team.season?.teamName)
+            case .newPhone: NewPhoneHelpView(teamCode: code)
             }
         }
         .sheet(item: $reportDraft) { ReportSheet(draft: $0) }
@@ -168,6 +169,8 @@ struct TeamView: View {
         List {
             Group {
                 TeamNotFoundSection(teamCode: code)
+                TeamRejoinSection(teamCode: code)
+                TeamListedTwiceSection(teamCode: code)
                 TeamHeldMatchesSection(teamCode: code)
                 JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 teamSections(showsSquadLink: true)
@@ -192,6 +195,8 @@ struct TeamView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 TeamNotFoundSection(teamCode: code)
+                TeamRejoinSection(teamCode: code)
+                TeamListedTwiceSection(teamCode: code)
                 TeamHeldMatchesSection(teamCode: code)
                 JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 Section {
@@ -297,6 +302,7 @@ struct TeamView: View {
                         reportDraft = ReportDraft(target: .teamName(name), teamCode: code, subject: name)
                     }
                 }
+                Button("Getting a New Phone?", systemImage: "iphone.gen3") { sheet = .newPhone }
                 Link(destination: LegalLinks.support) { Label("Contact Support", systemImage: "questionmark.circle") }
             }
         }
@@ -572,6 +578,7 @@ extension SettingsStore {
                                               replacing: code, memberships: teamMemberships, teamCode: teamCode, viewedTeam: viewedTeam)
         // The alias first: a reader that looks the team up in between still finds it.
         apply(outcome)
+        changeTeamRejoin { $0.rename(code, to: serverCode) }
         changeConfirmedTeams { codes in
             let renamed = codes.map { $0 == code ? serverCode : $0 }
             codes = renamed.enumerated().filter { renamed.firstIndex(of: $0.element) == $0.offset }.map(\.element)
@@ -586,6 +593,7 @@ extension SettingsStore {
         guard team(code)?.isPending == true else { return }
         updateTeam(code) {
             $0.status = .active
+            $0.requestMemberID = nil
             // Matches played while waiting stay the team's; the date is when the request was made.
             $0.joinedAt = $0.joinedAt ?? Date()
         }
@@ -604,10 +612,13 @@ extension SettingsStore {
     /// The captain said no, or the team is gone: forget the request, and say why once.
     /// The team ends for this player: the ending is written first, then the membership goes (see `TeamEnding`).
     func end(_ code: String) {
+        // Before the membership goes, under every code of the team: every way a team ends comes through here.
+        leftTeamNames.remember(teamName(code, sharedName: nil), endingTeam: code, membership: team(code), aliases: teamAliases)
         let ending = TeamEnding.of(code, endedTeams: endedTeams, memberships: teamMemberships, confirmedTeams: confirmedTeams)
         endedTeams = ending.endedTeams
         teamMemberships = ending.memberships
         changeConfirmedTeams { $0.removeAll { $0 == code } }
+        changeTeamRejoin { $0.forget(code) }
     }
 
     func turnedAway(_ code: String, because notice: String) {
@@ -631,9 +642,11 @@ extension AppEnvironment {
     func leaveTeam(_ code: String) {
         // A team the server never confirmed is left here only: there is nothing to tell it, and its matches stay.
         let neverConfirmed = settings.team(code).map { !$0.isPending && $0.isKnownToServer == false && !settings.confirmedTeams.contains(code) } ?? false
+        // Every code the team's matches carry, found before the membership goes.
+        let codes = uploads.codes(ofTeam: code)
         settings.end(code)
         if !neverConfirmed { settings.leftTeams.append(code) }
-        uploads.discardUploads(teamCode: code)
+        uploads.discardUploads(teamCodes: codes)
         TeamCache.remove(code)
         TeamPlan.remove(code)
         FormationBoard.remove(code)

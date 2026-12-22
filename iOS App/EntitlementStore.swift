@@ -41,8 +41,17 @@ final class EntitlementStore {
     @ObservationIgnored private var transactionListener: Task<Void, Never>?
     /// The signed transactions the server has already seen this launch, by `originalTransactionId`.
     @ObservationIgnored private var sentReceipts: [String: String] = [:]
+    /// The subscriptions the server kept out because they are linked to another phone: by id, never the receipt.
+    @ObservationIgnored private var linkedSubscriptions: LinkedSubscriptionIDs {
+        get {
+            UserDefaults.standard.data(forKey: Self.linkedSubscriptionsKey)
+                .flatMap { try? JSONDecoder().decode(LinkedSubscriptionIDs.self, from: $0) } ?? LinkedSubscriptionIDs()
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.linkedSubscriptionsKey) }
+    }
     /// A Team purchase is waiting for its team to be chosen.
     @ObservationIgnored private var justBoughtTeam = false
+    private static let linkedSubscriptionsKey = "linkedSubscriptions"
     private static let serverEntitlementsKey = "serverEntitlements"
     private static let teamFeaturesKey = "teamFeatures"
 
@@ -162,6 +171,15 @@ final class EntitlementStore {
         await syncWithServer(receipts)
     }
 
+    /// Asks again, and gives up waiting after `seconds`: what is held by then is what there is. The ask carries on meanwhile.
+    func refreshEntitlements(waitingAtMost seconds: Double) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let once = ResumeOnce(continuation)
+            Task { await refreshEntitlements(); once.resume() }
+            Task { try? await Task.sleep(for: .seconds(seconds)); once.resume() }
+        }
+    }
+
     /// The server takes Team (and a Plus held elsewhere) only from payers it has seen proof of. Nobody waits for it.
     private func syncWithServer(_ receipts: [(originalTransactionID: String, jws: String)]) async {
         #if DEBUG
@@ -173,11 +191,13 @@ final class EntitlementStore {
             do {
                 latest = try await TeamService.sendReceipt(receipt.jws)
                 sentReceipts[receipt.originalTransactionID] = receipt.jws
+                if linkedSubscriptions.taking(receipt.originalTransactionID) { attachMessage = String(localized: "Your subscription is now linked to this phone.") }
             } catch {
                 guard let problem = ReceiptProblem(error) else { continue }
                 // The server's answer is final for this receipt: said once a launch (and after Restore
                 // Purchases, which sends it again), not at every foreground.
                 sentReceipts[receipt.originalTransactionID] = receipt.jws
+                if problem.isLinkedToAnotherPhone { linkedSubscriptions.refusing(receipt.originalTransactionID) }
                 if let message = TeamService.explainReceipt(error) {
                     attachMessage = message
                 } else {
@@ -200,6 +220,7 @@ final class EntitlementStore {
         sentReceipts = [:]
         UserDefaults.standard.removeObject(forKey: Self.serverEntitlementsKey)
         UserDefaults.standard.removeObject(forKey: Self.teamFeaturesKey)
+        UserDefaults.standard.removeObject(forKey: Self.linkedSubscriptionsKey)
     }
 
     private func setServerEntitlements(_ entitlements: ServerEntitlements) {
@@ -365,4 +386,20 @@ final class EntitlementStore {
 extension Notification.Name {
     /// The server's earlier answers about this device are void: its data was deleted, or it is a new device.
     static let serverIdentityForgotten = Notification.Name("serverIdentityForgotten")
+}
+
+/// Resumes a continuation the first time it is asked to, whichever of two racers asks first.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(_ continuation: CheckedContinuation<Void, Never>) { self.continuation = continuation }
+
+    func resume() {
+        let pending = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            defer { continuation = nil }
+            return continuation
+        }
+        pending?.resume()
+    }
 }

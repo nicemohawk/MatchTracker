@@ -38,7 +38,7 @@ struct HeldMatchesNote: View {
                 .buttonStyle(.bordered)
                 .font(.footnote)
                 .confirmationDialog("Don't send these matches?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
-                    Button("Don't Send", role: .destructive) { uploads.discardUploads(teamCode: teamCode) }
+                    Button("Don't Send", role: .destructive) { uploads.discardUploads(teamCodes: uploads.codes(ofTeam: teamCode)) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("They stay in your match history on this iPhone.")
