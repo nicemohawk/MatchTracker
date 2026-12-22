@@ -386,12 +386,16 @@ final class WorkoutManager: NSObject {
         MatchLog.info("battery: low battery mode on at \(Int(level * 100))%, live relay off", category: "workout")
     }
 
+    private static let lowBatteryDeclinedMatchKey = "lowBatteryDeclinedMatchID"
+
     /// Back to streaming, and not switched on again for this match.
     @MainActor
     func turnOffLowBatteryMode() {
         guard lowBatteryMode else { return }
         lowBatteryMode = false
         lowBatteryModeDeclined = true
+        // Remembered for this match, so a relaunch mid-match doesn't ask again.
+        AppGroupStorage.defaults.set(matchID.uuidString, forKey: Self.lowBatteryDeclinedMatchKey)
         liveStreamer.start { [weak self] in self?.makeLiveUpdate() }
         MatchLog.info("battery: low battery mode turned off by the wearer", category: "workout")
     }
@@ -1544,6 +1548,7 @@ final class WorkoutManager: NSObject {
         resetForNewMatch(field: nil)
         recoveredThisMatch = true
         matchID = saved?.id ?? matchID
+        lowBatteryModeDeclined = AppGroupStorage.defaults.string(forKey: Self.lowBatteryDeclinedMatchKey) == matchID.uuidString
         matchStartDate = saved?.startDate ?? sessionStart
         fieldID = saved?.fieldID
         events = saved?.events ?? []
