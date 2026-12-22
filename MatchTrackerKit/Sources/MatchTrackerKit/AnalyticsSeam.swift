@@ -113,16 +113,31 @@ public enum AnalyticsCenter {
         }
     }
 
-    /// Records `event` the first time only, remembering it in `defaults`. Returns whether it was recorded.
+    /// Whether anything is listening: false until analytics is set up, and for good for someone under 13
+    /// or a build without an app id. Once-only flags are left alone while it's false, so they aren't
+    /// spent on events nobody received.
+    public static var isActive: Bool { !(shared is NoAnalytics) }
+
+    private static func onceKey(for event: AnalyticsEvent) -> String { "analyticsRecordedOnce.\(event.name)" }
+
+    /// Records `event` the first time only, remembering it in `defaults`, and only when `analytics` is
+    /// actually listening. Returns whether it was recorded.
     @discardableResult
     public static func recordOnce(_ event: AnalyticsEvent,
                                   defaults: UserDefaults,
                                   analytics: any Analytics = AnalyticsCenter.shared) -> Bool {
-        let key = "analyticsRecordedOnce.\(event.name)"
+        guard !(analytics is NoAnalytics) else { return false }
+        let key = onceKey(for: event)
         guard !defaults.bool(forKey: key) else { return false }
         defaults.set(true, forKey: key)
         analytics.record(event)
         return true
+    }
+
+    /// Spends the once-only flag without sending, for an event that should never be sent: the first match
+    /// of someone who was already playing before this was counted.
+    public static func markRecordedOnce(_ event: AnalyticsEvent, defaults: UserDefaults) {
+        defaults.set(true, forKey: onceKey(for: event))
     }
 }
 

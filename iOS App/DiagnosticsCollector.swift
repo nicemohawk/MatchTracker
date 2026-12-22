@@ -14,6 +14,7 @@ final class DiagnosticsCollector: NSObject, MXMetricManagerSubscriber {
     static let shared = DiagnosticsCollector()
 
     private static let newestFilesToKeep = 20
+    private static let unsentKey = "diagnosticReportsWithUnsentSignals"
 
     static var folderURL: URL {
         AppGroup.containerURL.appendingPathComponent("diagnostics/metrickit", isDirectory: true)
@@ -40,6 +41,8 @@ final class DiagnosticsCollector: NSObject, MXMetricManagerSubscriber {
             let folder = Self.folderURL
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let formatter = ISO8601DateFormatter()
+            // Reports whose signals haven't gone out: new ones, held while nothing was listening.
+            var unsent = Set(UserDefaults.standard.stringArray(forKey: Self.unsentKey) ?? [])
             for report in reports {
                 // Named by the period it covers, so the same report delivered twice overwrites itself.
                 let name = formatter.string(from: report.endDate).replacingOccurrences(of: ":", with: "-")
@@ -47,9 +50,11 @@ final class DiagnosticsCollector: NSObject, MXMetricManagerSubscriber {
                 // Past reports are handed over again at every launch; only a new one is sent on.
                 let isNew = !FileManager.default.fileExists(atPath: file.path)
                 try? report.json.write(to: file, options: .atomic)
-                if isNew { report.signals.forEach(AnalyticsCenter.shared.record) }
+                if isNew { unsent.insert(name) }
+                if AnalyticsCenter.isActive, unsent.remove(name) != nil { report.signals.forEach(AnalyticsCenter.shared.record) }
             }
             Self.removeOldFiles(in: folder)
+            UserDefaults.standard.set(Array(unsent.sorted(by: >).prefix(Self.newestFilesToKeep)), forKey: Self.unsentKey)
         }
     }
 

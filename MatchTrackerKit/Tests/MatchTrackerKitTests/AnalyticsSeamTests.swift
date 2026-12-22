@@ -24,6 +24,21 @@ final class AnalyticsSeamTests: XCTestCase {
         XCTAssertEqual(recorder.events, [.firstMatchRecorded])
     }
 
+    func testRecordOnceIsNotSpentWhileNothingIsListening() {
+        let recorder = Recorder()
+        let defaults = freshDefaults()
+        XCTAssertFalse(AnalyticsCenter.recordOnce(.paywallViewed, defaults: defaults, analytics: NoAnalytics()))
+        XCTAssertTrue(AnalyticsCenter.recordOnce(.paywallViewed, defaults: defaults, analytics: recorder), "still unspent once analytics starts")
+    }
+
+    func testMarkingRecordedSpendsTheFlagWithoutSending() {
+        let recorder = Recorder()
+        let defaults = freshDefaults()
+        AnalyticsCenter.markRecordedOnce(.firstMatchRecorded, defaults: defaults)
+        XCTAssertFalse(AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: defaults, analytics: recorder))
+        XCTAssertTrue(recorder.events.isEmpty)
+    }
+
     func testRecordOnceRemembersAcrossInstancesOfDefaults() {
         let recorder = Recorder()
         let suiteName = "AnalyticsSeamTests.\(UUID().uuidString)"

@@ -181,7 +181,8 @@ extension ConnectivityManager: WCSessionDelegate {
     /// the way out and again once HealthKit answers, under a different id, so what's remembered
     /// is when it started: the same for both.
     private func reportReliability(of record: MatchRecord) {
-        guard let reliability = record.reliability, record.endDate != nil else { return }
+        // Not remembered while nothing is listening, so it goes out if analytics starts later.
+        guard AnalyticsCenter.isActive, let reliability = record.reliability, record.endDate != nil else { return }
         let key = "reliabilityReportedMatches"
         let matchKey = String(Int(record.startDate.timeIntervalSince1970))
         var reported = AppGroup.defaults.stringArray(forKey: key) ?? []
