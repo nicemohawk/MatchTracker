@@ -57,7 +57,9 @@ address and the support email stay as they are.
 > and year. The app uses them only to work out whether you are 13 or over, then discards them. It
 > saves a single yes or no. It does not save your birth month or year, and it does not send them to
 > us or to anyone else. Until you have answered, and if the answer is that you are under 13, the app
-> sends nothing to our server or to usage statistics, and the app on the Apple Watch doesn't record.
+> sends nothing to our server or to usage statistics, and doesn't look up your fields in Apple Maps.
+> If you are under 13, the app on the Apple Watch doesn't record. If you already used Match Tracks
+> before we asked, your watch keeps recording until you answer, and those matches stay on your devices.
 >
 > We don't knowingly collect personal information from children under 13. If you believe a child has
 > used Match Tracks, write to us at the support address and we will delete what we hold.
@@ -73,7 +75,12 @@ Notes for whoever edits the page:
 - "Sends nothing" is enforced where the app talks to the server (`DeviceRegistrar.isPermitted`, which
   answers yes only for a recorded "13 or over"), not just on screen. It covers device registration,
   uploads, team calls, subscription receipts and the live relay, and the usage statistics are never
-  started. The Apple Watch records only once the phone has said the same.
+  started. Finding a field's name and outline in Apple Maps waits for the same answer. The one thing
+  that doesn't wait is the App Store: the app asks Apple for its own subscriptions and prices, which
+  tells us nothing.
+- The Apple Watch records once the phone has said "13 or over". A watch that has recorded before may
+  also record while the question is still open (`AgeStatus.watchRecording`), so nobody misses a match
+  because the phone is out of reach. "Under 13" always stops it.
 - TelemetryDeck's default event fields are described from its documentation as understood on the day
   this was written (app version, system version, device model, language and region, among other
   device settings). Check them against the SDK's current documentation (version in `Package.resolved`)

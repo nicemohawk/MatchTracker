@@ -119,9 +119,11 @@ platform :ios do
                                             initial_build_number: 0)
     write_build_number(latest + 1)
 
-    # Testers get the calibration walk and the beta-only onboarding question. A build meant for
-    # App Review is made with `beta_features:false`, because the build itself says (see BetaFeatures).
-    beta_features = options[:beta_features] != false && options[:beta_features] != "false"
+    # Off unless asked for: any TestFlight build can be submitted to App Review, and the build itself
+    # carries the calibration walk and the beta-only onboarding question (see BetaFeatures).
+    # `fastlane beta beta_features:true` makes a build for testers only.
+    beta_features = [true, "true"].include?(options[:beta_features])
+    UI.important("Tester features are on: never submit this build to App Review.") if beta_features
     build_app(
       project: PROJECT_PATH,
       scheme: SCHEME,
