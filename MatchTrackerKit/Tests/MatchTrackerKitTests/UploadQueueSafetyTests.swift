@@ -200,6 +200,22 @@ final class UploadQueueSafetyTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.recorder.requests.count, 2)
     }
 
+    // MARK: Cancelling
+
+    func testACancelledFlushLeavesTheUploadWithoutAFailureOnRecord() async throws {
+        StubURLProtocol.reset(statusCode: 204)
+        let queue = UploadQueue(directory: try makeDirectory(), client: SlowClient(inner: stubbedClient(), delay: .seconds(30)))
+        try queue.enqueue(match: payload())
+        let flushing = Task { await queue.flush() }
+        try await Task.sleep(for: .milliseconds(50))
+        flushing.cancel()
+        let remaining = await flushing.value
+
+        XCTAssertEqual(remaining, 1)
+        XCTAssertEqual(queue.pending.first?.attempts, 0)
+        XCTAssertNil(queue.pending.first?.lastError)
+    }
+
     // MARK: Suspending
 
     func testSuspendingWaitsForTheRequestInFlightAndHoldsEverythingElse() async throws {

@@ -277,7 +277,7 @@ public final class UploadQueue {
         guard breaker.allowsRequest() else { return }
         for item in dueItems(asOf: Date()) {
             // A transport failure mid-flush trips the breaker; stop hammering the rest immediately.
-            guard breaker.allowsRequest(), !suspended else { break }
+            guard breaker.allowsRequest(), !suspended, !Task.isCancelled else { break }
             // Dropped since the flush began: its player left the team.
             guard isQueued(item.id) else { continue }
             do {
@@ -292,6 +292,8 @@ public final class UploadQueue {
                 breaker.recordSuccess()
                 remove(id: item.id)
             } catch {
+                // Cut short (a background task ran out of time): not the server's doing, so no backoff.
+                if Task.isCancelled { break }
                 breaker.recordFailure(transportLevel: CircuitBreaker.isTransportFailure(error))
                 recordFailure(id: item.id, error: error)
             }

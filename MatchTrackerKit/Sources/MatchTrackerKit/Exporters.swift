@@ -262,7 +262,7 @@ public enum MatchExporter {
                 event.id.uuidString,
                 event.kind.rawValue,
                 iso(event.date),
-                csvEscape(event.note ?? ""),
+                csvText(event.note ?? ""),
                 event.source.rawValue
             ].joined(separator: ","))
         }
@@ -314,10 +314,14 @@ public enum MatchExporter {
             .replacingOccurrences(of: "'", with: "&apos;")
     }
 
-    private static func csvEscape(_ string: String) -> String {
-        guard string.contains(",") || string.contains("\"") || string.contains("\n") else { return string }
-        let escaped = string.replacingOccurrences(of: "\"", with: "\"\"")
-        return "\"\(escaped)\""
+    /// One cell of text somebody typed. Quoted when it needs to be, and a leading `=`, `+`, `-`, `@`,
+    /// tab or return gets a `'` in front so a spreadsheet shows the text instead of running it as a
+    /// formula. Numbers and dates the app wrote itself don't go through here, so they stay numbers.
+    public static func csvText(_ string: String) -> String {
+        let runsAsFormula = string.unicodeScalars.first.map { "=+-@\t\r".unicodeScalars.contains($0) } ?? false
+        let text = runsAsFormula ? "'" + string : string
+        guard text.unicodeScalars.contains(where: { ",\"\n\r".unicodeScalars.contains($0) }) else { return text }
+        return "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }
 

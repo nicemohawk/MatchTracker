@@ -309,9 +309,13 @@ public struct APIClient: Sendable {
                   session: Self.makeSession())
     }
 
-    /// A session that never carries credentials to another host: see `CredentialRedirectGuard`.
+    /// A session that never carries credentials to another host (see `CredentialRedirectGuard`) and
+    /// keeps nothing on disk: team responses carry names and stats, so there's no URL cache or cookies.
     static func makeSession() -> URLSession {
-        URLSession(configuration: .default, delegate: CredentialRedirectGuard(), delegateQueue: nil)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration, delegate: CredentialRedirectGuard(), delegateQueue: nil)
     }
 
     /// Testability seam: inject a `URLSession` (e.g. one backed by a `URLProtocol` stub). Not part
