@@ -58,7 +58,7 @@ detail() { # The test count, where the step ran tests.
 step "Repository checks" python3 scripts/ci-checks.py
 
 if [ -f MatchTrackerKit/Package.swift ]; then
-    step "Kit tests" swift test --package-path MatchTrackerKit --parallel
+    step "Kit tests" swift test --package-path MatchTrackerKit
     # Plain builds, unsigned: nothing here runs, so CloudKit never meets the missing signature.
     step "iOS build" xcodebuild build -scheme MatchTracker -destination "generic/platform=iOS Simulator" \
         -derivedDataPath "$DERIVED" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
