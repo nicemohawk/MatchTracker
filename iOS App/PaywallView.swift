@@ -5,6 +5,7 @@
 
 import SwiftUI
 import StoreKit
+import MatchTrackerKit
 
 /// The subscription for team extras. StoreKit draws the price, terms and purchase; if the App Store can't be
 /// reached, this says so and offers another go.
@@ -29,6 +30,7 @@ struct PaywallView: View {
         }
         .tint(Theme.turf)
         .task {
+            AnalyticsCenter.shared.record(.paywallViewed)
             if entitlements.teamProduct == nil { await load() }
         }
         .onChange(of: entitlements.entitledToTeam) { _, entitled in
