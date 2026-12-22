@@ -189,14 +189,14 @@ final class MatchTrackerKitTests: XCTestCase {
             events: [],
             fieldUUID: UUID(),
             teamCode: "U14-RED",
-            playerName: "Ben Lachman",
+            playerName: "Sam Rivera",
             stats: MatchStats(report: report, position: position)
         )
 
         let data = try MatchTrackerJSON.encoder().encode(payload)
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 
-        XCTAssertEqual(json["player_name"] as? String, "Ben Lachman")
+        XCTAssertEqual(json["player_name"] as? String, "Sam Rivera")
 
         let stats = try XCTUnwrap(json["stats"] as? [String: Any])
         XCTAssertEqual(stats["total_distance_m"] as? Double, 6423.5)
@@ -204,7 +204,7 @@ final class MatchTrackerKitTests: XCTestCase {
         XCTAssertEqual(stats["sprint_count"] as? Int, 14)
         XCTAssertEqual(stats["run_count"] as? Int, 37)
         XCTAssertEqual(stats["workrate_score"] as? Double, 72.4)
-        XCTAssertEqual(stats["avg_hr"] as? Double, 152.3)
+        XCTAssertNil(stats["avg_hr"], "heart rate is never uploaded")
         XCTAssertEqual(stats["position_role"] as? String, "midfielder")
         XCTAssertEqual(stats["position_side"] as? String, "left")
 
@@ -218,10 +218,18 @@ final class MatchTrackerKitTests: XCTestCase {
 
         // Round-trips back to an equal stats value.
         let decoded = try MatchTrackerJSON.decoder().decode(MatchPayload.self, from: data)
-        XCTAssertEqual(decoded.playerName, "Ben Lachman")
+        XCTAssertEqual(decoded.playerName, "Sam Rivera")
         XCTAssertEqual(decoded.stats.speedZones.jogging, 1340)
         XCTAssertEqual(decoded.stats.positionRole, .midfielder)
         XCTAssertEqual(decoded.stats.positionSide, .left)
+    }
+
+    func testMatchStatsStillDecodesAverageHeartRateFromOldResponses() throws {
+        let old = Data(#"{"total_distance_m": 100, "avg_hr": 148.5}"#.utf8)
+        let stats = try MatchTrackerJSON.decoder().decode(MatchStats.self, from: old)
+        XCTAssertEqual(stats.averageHeartRate, 148.5)
+        let reencoded = try JSONSerialization.jsonObject(with: MatchTrackerJSON.encoder().encode(stats)) as? [String: Any]
+        XCTAssertNil(reencoded?["avg_hr"])
     }
 
     func testMatchStatsOmitsNilOptionalFields() throws {
@@ -234,8 +242,7 @@ final class MatchTrackerKitTests: XCTestCase {
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNil(json["player_name"], "nil player_name must be omitted")
         let stats = try XCTUnwrap(json["stats"] as? [String: Any])
-        XCTAssertNil(stats["avg_hr"], "nil avg_hr must be omitted")
-        XCTAssertNil(stats["position_role"])
+                XCTAssertNil(stats["position_role"])
         XCTAssertNil(stats["position_side"])
         // speed_zones is always present (zeros when empty).
         XCTAssertNotNil(stats["speed_zones"])

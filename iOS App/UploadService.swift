@@ -277,8 +277,9 @@ final class UploadService: ObservableObject {
     }
 
     private func buildPayload(summary: MatchSummary, detail: MatchDetailModel) -> MatchPayload {
-        // Record-only matches (no HK workout / GPS route) still upload, with empty coordinates.
-        let coordinates = detail.track.map { [$0.coordinate.latitude, $0.coordinate.longitude] }
+        // Only the part of the route on the pitch (and a margin around it) leaves the phone. A match
+        // with no pitch, or no route, uploads its stats with empty coordinates.
+        let coordinates = UploadTrackClipping.coordinates(of: detail.track, within: detail.analytics?.rectangle)
         let report = detail.analytics?.workrate ?? WorkrateReport()
         let position = detail.analytics?.position
         let playerName = settings.playerName.isEmpty ? nil : settings.playerName

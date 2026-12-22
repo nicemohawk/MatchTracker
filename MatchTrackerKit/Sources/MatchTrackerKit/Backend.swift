@@ -8,7 +8,7 @@ import FoundationNetworking
 
 /// Summary statistics uploaded alongside a match. Encodes the exact `stats` blob shape the
 /// backend expects (see docs/BACKEND_UPGRADE_PROMPT.md): snake_case keys, a nested `speed_zones`
-/// object, and optional heart-rate / position fields.
+/// object, and optional position fields. Heart rate is never sent.
 public struct MatchStats: Codable, Sendable {
     public var totalDistanceMeters: Double
     public var timeOnPitch: TimeInterval
@@ -16,6 +16,7 @@ public struct MatchStats: Codable, Sendable {
     public var runCount: Int
     public var workrateScore: Double
     public var speedZones: SpeedZones
+    /// Decoded from older responses only: it is never encoded, so no upload carries heart rate.
     public var averageHeartRate: Double?
     public var positionRole: PositionRole?
     public var positionSide: PositionSide?
@@ -56,7 +57,6 @@ public struct MatchStats: Codable, Sendable {
             runCount: report.runCount,
             workrateScore: report.workrateScore,
             speedZones: report.speedZones,
-            averageHeartRate: report.averageHeartRate,
             positionRole: position?.role,
             positionSide: position?.side,
             meanX: position.map { Double($0.meanPoint.x) },
@@ -98,7 +98,6 @@ public struct MatchStats: Codable, Sendable {
         try container.encode(sprintCount, forKey: .sprintCount)
         try container.encode(runCount, forKey: .runCount)
         try container.encode(workrateScore, forKey: .workrateScore)
-        try container.encodeIfPresent(averageHeartRate, forKey: .averageHeartRate)
         try container.encodeIfPresent(positionRole, forKey: .positionRole)
         try container.encodeIfPresent(positionSide, forKey: .positionSide)
         try container.encodeIfPresent(meanX, forKey: .meanX)
