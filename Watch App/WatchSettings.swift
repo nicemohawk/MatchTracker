@@ -73,7 +73,11 @@ enum WatchSettings {
         loaded.refereeMode = defaults.bool(forKey: Key.refereeMode)
         loaded.doubleTapAction = defaults.string(forKey: Key.doubleTapAction)
             .flatMap(DoubleTapAction.init(rawValue:)) ?? .flag
-        loaded.sportID = defaults.string(forKey: Key.sportID) ?? SportProfile.soccer.id
+        // 1.0 is soccer only. A sport chosen in an earlier build is reset rather than honored.
+        loaded.sportID = SportProfile.soccer.id
+        if defaults.string(forKey: Key.sportID) != loaded.sportID {
+            defaults.set(loaded.sportID, forKey: Key.sportID)
+        }
         loaded.formatHistory = defaults.data(forKey: Key.formatHistory)
             .flatMap { try? JSONDecoder().decode(FormatHistory.self, from: $0) } ?? FormatHistory()
         loaded.indoorMotion = defaults.data(forKey: Key.indoorMotion)
@@ -113,14 +117,7 @@ enum WatchSettings {
         }
     }
 
-    static var sportID: String {
-        get { read(\.sportID) }
-        set {
-            MatchLog.info("user: sport -> \(newValue)", category: "settings")
-            write(\.sportID, newValue)
-            store(newValue, forKey: Key.sportID)
-        }
-    }
+    static var sportID: String { read(\.sportID) }
 
     /// What running looked like on this wrist last time GPS could say. Nil until it has.
     static var motionRunningLevel: Double? {

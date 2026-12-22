@@ -6,29 +6,15 @@
 import SwiftUI
 import MatchTrackerKit
 
-/// Watch-side preferences: sport, referee mode, and the double-tap gesture mapping.
+/// Watch-side preferences: referee mode, and the double-tap gesture mapping.
 struct WatchSettingsView: View {
     @Environment(ConnectivityManager.self) private var connectivity
 
     @State private var refereeMode = WatchSettings.refereeMode
     @State private var doubleTapAction = WatchSettings.doubleTapAction
-    @State private var sportID = WatchSettings.sportID
 
     var body: some View {
         Form {
-            Section {
-                Picker(selection: $sportID) {
-                    ForEach(SportProfile.all) { profile in
-                        Text(profile.displayName).tag(profile.id)
-                    }
-                } label: {
-                    settingLabel("Sport", systemImage: "sportscourt.fill", tint: WatchTheme.turf)
-                }
-                .onChange(of: sportID) { _, newValue in
-                    WatchSettings.sportID = newValue
-                }
-            }
-
             Section {
                 Toggle(isOn: $refereeMode) {
                     settingLabel("Referee mode", systemImage: "flag.checkered", tint: WatchTheme.signal)

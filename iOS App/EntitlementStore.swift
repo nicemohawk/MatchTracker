@@ -6,6 +6,7 @@
 import Foundation
 import Observation
 import StoreKit
+import MatchTrackerKit
 
 /// StoreKit 2 subscription state. Being on a team and seeing it is free; the subscription buys
 /// extras, so far notes on teammates' moments. Gate checks call `entitledToTeam`, which is also
@@ -81,11 +82,17 @@ final class EntitlementStore {
             if case .success(let verification) = result,
                case .verified(let transaction) = verification {
                 await transaction.finish()
+                AnalyticsCenter.shared.record(Self.startedAsTrial(transaction) ? .trialStarted : .purchased)
             }
             await refreshEntitlements()
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    private static func startedAsTrial(_ transaction: Transaction) -> Bool {
+        if #available(iOS 17.2, *) { return transaction.offer?.type == .introductory }
+        return transaction.offerType == .introductory
     }
 
     func restorePurchases() async {
