@@ -79,6 +79,13 @@ final class TeamMinutesTests: XCTestCase {
         XCTAssertEqual(TeamInvite(link: URL(string: "matchtracker-join://k7qm2p?team=A%0AB&captain=")!),
                        TeamInvite(code: "K7QM2P", name: "A B"))
         XCTAssertEqual(TeamInvite(pasted: " u14-red "), TeamInvite(code: "U14-RED", name: nil))
+        XCTAssertEqual(TeamInvite(link: URL(string: "matchtracker-join://k7qm2p?team=" + String(repeating: "A", count: 200))!)?.name?.count, 60,
+                       "A link's names are capped")
+        XCTAssertEqual(TeamInvite(link: URL(string: "matchtracker-join://k7qm2p?team=Red%E2%80%AE%00Dragons&captain=%E2%80%8B")!),
+                       TeamInvite(code: "K7QM2P", name: "Red Dragons"),
+                       "Direction overrides and zero-width characters are dropped, and control characters become spaces")
+        XCTAssertEqual(TeamInvite(pasted: "Join " + String(repeating: "B", count: 200) + " on MatchTracker.\nTeam code: K7QM2P")?.name?.count, 60,
+                       "A pasted message's team name is capped as well")
         XCTAssertNil(TeamInvite(pasted: "hello there"))
         XCTAssertNil(TeamInvite(pasted: ""))
         XCTAssertNotNil(TeamInvite(pasted: TeamInvite.newCode()))

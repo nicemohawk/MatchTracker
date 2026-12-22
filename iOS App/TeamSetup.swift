@@ -54,7 +54,10 @@ struct TeamJoinSheet: View {
                     } else if !pasted.isEmpty && joining == nil {
                         Text("That doesn't look like a team code. Codes are letters and numbers, with no spaces.")
                     } else if invite != nil {
-                        Text("Names are as the invite has them. Join only if the code is one a teammate gave you.")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Opened from a link. Check the code with your captain.")
+                            Text("Names are as the invite has them. Join only if the code is one a teammate gave you.")
+                        }
                     } else {
                         Text("Ask a teammate to send you an invite from their Team tab.")
                     }
