@@ -36,6 +36,7 @@ mkdir -p "$LOGS"
 
 PHONE_ID=""
 WATCH_ID=""
+SIMULATOR_LOCK=""
 CHILD=""
 WATCHDOG=""
 kill_tree() { # Every process under a pid, deepest first, then the pid itself.
@@ -66,6 +67,7 @@ cleanup() {
         for app in $(app_ids); do xcrun simctl uninstall "$device" "$app" >/dev/null 2>&1; done
         xcrun simctl shutdown "$device" >/dev/null 2>&1
     done
+    [ -n "$SIMULATOR_LOCK" ] && rm -rf "$SIMULATOR_LOCK"
 }
 app_ids() { # The app and its UI test runners, on either device.
     echo com.nicemohawk.MatchTracker com.nicemohawk.MatchTracker.watchkitapp
@@ -110,6 +112,26 @@ simulator() { # name, device type: this repo's long-lived device, made only the 
     [ -n "$id" ] || id=$(xcrun simctl create "$1" "$2") || { echo "Couldn't create the $1 simulator." >&2; exit 1; }
     echo "$id"
 }
+lock_simulators() { # One run at a time: the first to finish would shut them down under the other.
+    local lock="/tmp/$SIMULATOR.lock"
+    if ! mkdir "$lock" 2>/dev/null; then
+        if kill -0 "$(cat "$lock/pid" 2>/dev/null)" 2>/dev/null; then
+            echo "Another run (process $(cat "$lock/pid")) is using the $SIMULATOR simulators. Try again when it ends." >&2; exit 1
+        fi
+        # Left by a run that was killed outright.
+        rm -rf "$lock"; mkdir "$lock" || exit 1
+    fi
+    echo $$ >"$lock/pid"
+    SIMULATOR_LOCK=$lock
+}
+pair_simulators() { # Together, even if the watch is still paired with a phone that's gone.
+    local pairs pair
+    pairs=$(xcrun simctl list pairs)
+    pair=$(grep -B1 -A1 "Watch: .*$WATCH_ID" <<<"$pairs")
+    case "$pair" in *"$PHONE_ID"*) return 0 ;; esac
+    [ -z "$pair" ] || xcrun simctl unpair "$(head -1 <<<"$pair" | grep -Eo '[0-9A-F-]{36}')" >/dev/null
+    xcrun simctl pair "$WATCH_ID" "$PHONE_ID" >/dev/null || { echo "Couldn't pair the simulators." >&2; exit 1; }
+}
 
 step "Repository checks" python3 scripts/ci-checks.py
 
@@ -126,10 +148,10 @@ if [ -f MatchTrackerKit/Package.swift ]; then
     fi
 
     if $RUN_UI; then
+        lock_simulators
         PHONE_ID=$(simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro") || exit 1
         WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
-        xcrun simctl list pairs | grep -q "$WATCH_ID" || xcrun simctl pair "$WATCH_ID" "$PHONE_ID" >/dev/null \
-            || { echo "Couldn't pair the simulators." >&2; exit 1; }
+        pair_simulators
         # Signed for the simulator (the default): an unsigned app crashes in CloudKit before any test starts.
         # In series: parallel testing clones simulators this script wouldn't know to shut down.
         step "Phone smoke tests" xcodebuild test -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
@@ -154,6 +176,6 @@ echo "commit  $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!build
 echo "xcode   $(xcodebuild -version 2>/dev/null | tr '\n' ' ')"
 echo "macOS   $(sw_vers -productVersion 2>/dev/null)"
 printf '%s\n' "${SUMMARY[@]}"
-echo "result  $([ $FAILED = 0 ] && echo PASS || echo FAIL)"
+echo "result  $([ $FAILED = 0 ] && echo PASS || echo FAIL)$($RUN_BUILDS || echo ' (quick: the apps were not built)')"
 echo '```'
 exit $FAILED
