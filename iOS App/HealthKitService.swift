@@ -36,7 +36,8 @@ final class HealthKitService {
     /// `userInitiated`.
     func requestAuthorization(userInitiated: Bool = false) async throws {
         guard isHealthDataAvailable else { return }
-        guard userInitiated || UserDefaults.standard.bool(forKey: "hasOnboarded") else { return }
+        guard userInitiated || AgeStatus.mayAskForHealthUnprompted(hasOnboarded: UserDefaults.standard.bool(forKey: "hasOnboarded"),
+                                                                    isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         try await healthStore.requestAuthorization(toShare: shareTypes, read: readTypes)
     }
 

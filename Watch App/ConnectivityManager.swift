@@ -91,7 +91,27 @@ final class ConnectivityManager: NSObject {
         super.init()
     }
 
+    #if DEBUG
+    /// `-simulatePhoneAgeAnswer over|under`: starts as a watch the phone hasn't answered for, then a few seconds
+    /// after launch hands over what the phone sends when the player answers the age question.
+    static var simulatedPhoneAnswer: String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.firstIndex(of: "-simulatePhoneAgeAnswer").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+    }
+
+    private func simulatePhoneAnswerIfAsked() {
+        guard let answer = Self.simulatedPhoneAnswer else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(15))
+            apply(context: [ContextKey.ageStatus: answer])
+        }
+    }
+    #endif
+
     func activate() {
+        #if DEBUG
+        simulatePhoneAnswerIfAsked()
+        #endif
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         session.delegate = self

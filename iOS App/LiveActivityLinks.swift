@@ -55,7 +55,11 @@ private struct SystemLinks: ViewModifier {
                         }
                 }
             }
-            .sheet(item: $reviewing) { ScoreSheet(detail: $0.detail, isAsking: true) }
+            .sheet(item: $reviewing) { reviewed in
+                ScoreSheet(detail: reviewed.detail, isAsking: true)
+                    // Asked once, but only once it has really been shown: a sheet that couldn't open hasn't asked.
+                    .onAppear { MatchReminders.shared.markAsked(reviewed.detail.matchIdentifier) }
+            }
             .sheet(item: $invite) { TeamJoinSheet(invite: $0) }
             .startOnWatchAlert(startOnWatch)
             .onOpenURL { url in
@@ -70,7 +74,8 @@ private struct SystemLinks: ViewModifier {
             // A match just played may still be on its way from the watch.
             .onChange(of: matches.contentVersion) { follow() }
             .onChange(of: hasOnboarded) { follow() }
-            .task(id: ReviewMoment(isActive: scenePhase == .active, match: matches.awaitingReview?.id)) { await askIfJustPlayed() }
+            .onChange(of: settings.isThirteenOrOver) { follow() }
+            .task(id: ReviewMoment(isActive: scenePhase == .active, match: matches.awaitingReview?.id, isAnswered: settings.isThirteenOrOver == true)) { await askIfJustPlayed() }
             #if DEBUG
             .fullScreenCover(isPresented: .constant(SurfaceGallery.page != nil)) { SurfaceGallery() }
             .fullScreenCover(isPresented: .constant(TeamDebugGallery.screen != nil)) { TeamDebugGallery() }
@@ -87,6 +92,8 @@ private struct SystemLinks: ViewModifier {
 
     private func follow() {
         guard let link = router.pending else { return }
+        // The rest wait for the age question; a match that starts long after it was asked for would be a surprise.
+        guard AgeStatus.maySetUp(isThirteenOrOver: settings.isThirteenOrOver) || link == .start else { return }
         switch link {
         case .live: showingLive = true
         case .season: openSeason()
@@ -122,8 +129,16 @@ private struct SystemLinks: ViewModifier {
 
     /// The match somebody has just walked off from, asked about once, when nothing else is going on.
     private func askIfJustPlayed() async {
-        guard scenePhase == .active, let summary = matches.awaitingReview else { return }
+        guard scenePhase == .active, settings.isThirteenOrOver == true, let summary = matches.awaitingReview else { return }
         try? await Task.sleep(for: .seconds(1.5))
+        // Not while Apple's Health request is up or about to come up: a sheet can't open over it.
+        var secondsWaited = 0
+        while await matches.healthKit.hasUnansweredPermissions() {
+            secondsWaited += 1
+            // Left for the next time the app opens.
+            guard secondsWaited < 60, !Task.isCancelled else { return }
+            try? await Task.sleep(for: .seconds(1))
+        }
         guard !Task.isCancelled, !liveMatches.isLive, !showingLive, reviewing == nil, router.pending == nil,
               UserDefaults.standard.bool(forKey: "hasOnboarded"),
               MatchReminders.shared.shouldAsk(about: summary.id, summary.record) else { return }
@@ -156,4 +171,6 @@ private struct ReviewedMatch: Identifiable {
 private struct ReviewMoment: Equatable {
     let isActive: Bool
     let match: UUID?
+    /// The age question has been answered 13 or over: asking was waiting for it.
+    let isAnswered: Bool
 }

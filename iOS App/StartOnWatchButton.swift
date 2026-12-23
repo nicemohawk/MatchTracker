@@ -26,7 +26,7 @@ final class StartOnWatch {
     /// The configuration can't carry a format, so `.unknown` means "whatever you'd guess" — the
     /// watch knows what's usually played on this weekday.
     func start(indoor: Bool = false) {
-        guard !isStarting else { return }
+        guard !isStarting, AgeStatus.maySetUp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         isStarting = true
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .soccer
