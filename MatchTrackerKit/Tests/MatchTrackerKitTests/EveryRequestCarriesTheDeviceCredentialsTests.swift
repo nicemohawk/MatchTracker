@@ -62,6 +62,7 @@ final class EveryRequestCarriesTheDeviceCredentialsTests: XCTestCase {
             ("exportData", false, { _ = try await client.exportData() }),
             ("requestDeletion", false, { _ = try await client.requestDeletion() }),
             ("report", false, { try await client.report(.teamName("FC"), teamCode: "ABC123", reason: .spam, note: nil) }),
+            ("confirmCaptain", false, { _ = try await client.confirmCaptain(memberID: "m1", teamCode: "ABC123") }),
             ("block", false, { try await client.block(memberID: "m1") }),
             ("unblock", false, { try await client.unblock(memberID: "m1") }),
             ("blocks", false, { _ = try await client.blocks() }),

@@ -198,6 +198,15 @@ enum TeamService {
         try await run { try await $0.makeCaptain(memberID: memberID, teamCode: teamCode) }
     }
 
+    /// A teammate says a new phone is its team's captain. Nil when the server's answer can't be read.
+    static func confirmCaptain(memberID: String, teamCode: String) async throws -> CaptainConfirmationReceipt? {
+        #if DEBUG
+        if let stub = TeamStub.current { return try await stub.confirmCaptain() }
+        if usesNoNetwork { return nil }
+        #endif
+        return try await run { try await $0.confirmCaptain(memberID: memberID, teamCode: teamCode) }
+    }
+
     /// The team's captain says the new phone isn't theirs. Only the captain may.
     static func objectToCaptainRecovery(memberID: String, teamCode: String) async throws {
         #if DEBUG
