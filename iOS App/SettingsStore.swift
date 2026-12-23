@@ -403,7 +403,12 @@ final class SettingsStore: ObservableObject {
             #endif
             return defaults.object(forKey: Key.isThirteenOrOver) as? Bool
         }
-        set { defaults.set(newValue, forKey: Key.isThirteenOrOver); bump() }
+        set {
+            defaults.set(newValue, forKey: Key.isThirteenOrOver)
+            // At once, where the answer is stored: what was made for widgets, Siri and Spotlight goes with it.
+            if !AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: newValue) { SystemSurfaces.erase() }
+            bump()
+        }
     }
 
     var isUnderThirteen: Bool { isThirteenOrOver == false }

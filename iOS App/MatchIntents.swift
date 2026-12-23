@@ -57,7 +57,8 @@ extension MatchEntity {
 
 struct MatchEntityQuery: EntityStringQuery {
     private var all: [MatchEntity] {
-        guard let snapshot = WidgetSnapshot.load(from: AppGroup.containerURL) else { return [] }
+        guard AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver),
+              let snapshot = WidgetSnapshot.load(from: AppGroup.containerURL) else { return [] }
         return snapshot.recent.map { MatchEntity($0, units: snapshot.units) }
     }
 
@@ -95,10 +96,12 @@ struct ShowLastMatchIntent: AppIntent {
     static var description = IntentDescription("The score and how far you ran in your most recent match.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        let snapshot = WidgetSnapshot.load(from: AppGroup.containerURL)
-        let spoken = snapshot?.spokenLastMatch ?? String(localized: "You haven't recorded a match yet.")
+        // Under 13: the sentence of the blocked screen, and no match card.
+        let isBlocked = !AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver)
+        let snapshot = isBlocked ? nil : WidgetSnapshot.load(from: AppGroup.containerURL)
+        let spoken = isBlocked ? AgeBlockedView.message : snapshot?.spokenLastMatch ?? String(localized: "You haven't recorded a match yet.")
         return .result(dialog: "\(spoken)", view: SnippetFrame {
-            LastMatchWidgetView(snapshot: snapshot, family: .systemMedium)
+            if isBlocked { Text(spoken) } else { LastMatchWidgetView(snapshot: snapshot, family: .systemMedium) }
         })
     }
 }
@@ -108,10 +111,11 @@ struct SeasonSummaryIntent: AppIntent {
     static var description = IntentDescription("Your record and how far you've run this season.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        let snapshot = WidgetSnapshot.load(from: AppGroup.containerURL)
-        let spoken = snapshot?.spokenSeason ?? String(localized: "You haven't recorded a match yet.")
+        let isBlocked = !AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver)
+        let snapshot = isBlocked ? nil : WidgetSnapshot.load(from: AppGroup.containerURL)
+        let spoken = isBlocked ? AgeBlockedView.message : snapshot?.spokenSeason ?? String(localized: "You haven't recorded a match yet.")
         return .result(dialog: "\(spoken)", view: SnippetFrame {
-            SeasonWidgetView(snapshot: snapshot, family: .systemMedium)
+            if isBlocked { Text(spoken) } else { SeasonWidgetView(snapshot: snapshot, family: .systemMedium) }
         })
     }
 }
@@ -158,6 +162,8 @@ enum SystemSurfaces {
     static func publish(digests: [MatchDigest]) {
         let units = UnitSystem.current
         queue.async {
+            // Decided here, on the queue that erases, so a publish waiting when the answer came never puts anything back.
+            guard mayShowMatches else { return }
             let container = AppGroup.containerURL
             let previous = WidgetSnapshot.load(from: container)
             let snapshot = WidgetSnapshot.make(from: digests, units: units)
@@ -172,14 +178,33 @@ enum SystemSurfaces {
         }
     }
 
-    /// For the privacy deletion path: leaves nothing behind outside the app.
+    private static var mayShowMatches: Bool {
+        AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver)
+    }
+
+    /// Spotlight work runs in order, after the work that came before it: an erase never overtakes an index in progress.
+    /// Only touched on `queue`.
+    nonisolated(unsafe) private static var spotlightWork: Task<Void, Never>?
+
+    private static func afterEarlierSpotlightWork(_ work: @escaping @Sendable () async -> Void) {
+        let earlier = spotlightWork
+        spotlightWork = Task {
+            await earlier?.value
+            await work()
+        }
+    }
+
+    /// For the privacy deletion path and for an answer of under 13: leaves nothing behind outside the app.
     static func erase() {
         queue.async {
             try? FileManager.default.removeItem(at: WidgetSnapshot.fileURL(in: AppGroup.containerURL))
             WidgetCenter.shared.reloadAllTimelines()
-            CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [indexDomain])
-            if #available(iOS 18.0, *) {
-                Task { try? await CSSearchableIndex.default().deleteAppEntities(ofType: MatchEntity.self) }
+            MatchReminders.shared.removeReviewRequests()
+            afterEarlierSpotlightWork {
+                try? await CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [indexDomain])
+                if #available(iOS 18.0, *) {
+                    try? await CSSearchableIndex.default().deleteAppEntities(ofType: MatchEntity.self)
+                }
             }
         }
     }
@@ -188,7 +213,9 @@ enum SystemSurfaces {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
         let entities = snapshot.recent.map { MatchEntity($0, units: snapshot.units) }
         let gone = Set(previous?.recent.map(\.id) ?? []).subtracting(entities.map(\.id))
-        Task {
+        afterEarlierSpotlightWork {
+            // The answer may have come since: nothing is indexed after it.
+            guard mayShowMatches else { return }
             let index = CSSearchableIndex.default()
             do {
                 if #available(iOS 18.0, *) {

@@ -240,7 +240,12 @@ final class ConnectivityManager: NSObject {
                 self.replaceStoredFields(with: decodedFields)
             }
             if let ageStatus {
-                AppGroupStorage.ageStatus = .kept(AppGroupStorage.ageStatus, received: ageStatus)
+                let before = AppGroupStorage.ageStatus
+                AppGroupStorage.ageStatus = .kept(before, received: ageStatus)
+                // Complications read the answer where they read everything else: they change when it does.
+                if AgeStatus.mayShowMatchesOutsideTheApp(received: before) != AgeStatus.mayShowMatchesOutsideTheApp(received: AppGroupStorage.ageStatus) {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
                 self.recordingPermission = AppGroupStorage.recordingPermission
                 if self.recordingPermission.endsRecording {
                     WorkoutManager.shared.routeRecorder.coolDown()

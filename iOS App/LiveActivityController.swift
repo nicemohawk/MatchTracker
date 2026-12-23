@@ -103,6 +103,7 @@ final class LiveActivityController {
     // MARK: Lifecycle
 
     private func start(_ state: LiveMatchState) {
+        guard AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled, state.startDate > suppressedUntil else { return }
         do {
             let started = try MatchActivity.request(
