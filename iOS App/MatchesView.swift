@@ -121,6 +121,7 @@ struct MatchList: View {
     let transition: Namespace.ID
     var selection: Binding<UUID?>?
     let onDelete: (MatchSummary) -> Void
+    @EnvironmentObject private var matches: MatchStore
 
     var body: some View {
         // A selection binding on a list inside a stack swallows the taps its links need.
@@ -133,6 +134,7 @@ struct MatchList: View {
         }
     }
 
+    @ViewBuilder
     private var rows: some View {
         ForEach(sections) { section in
             Section(section.title) {
@@ -148,6 +150,19 @@ struct MatchList: View {
                 }
             }
         }
+        if let from = matches.matchesReadableFrom, !sections.isEmpty {
+            Section {} footer: { LimitedHealthNote(from: from) }
+        }
+    }
+}
+
+/// Says why older matches may be missing. Not that there are any, or that they're gone: Health doesn't say.
+/// The app's own workouts can be read however old they are; other apps' can't.
+struct LimitedHealthNote: View {
+    let from: Date
+
+    var body: some View {
+        Text("Health shares your data with Match Tracks from \(from, format: .dateTime.year().month().day()) on, so older matches may be missing. To share all of it, open the Settings app, tap Privacy & Security, Health, Match Tracks, then Change Access.")
     }
 }
 
@@ -293,16 +308,20 @@ private struct FilterMenu: View {
 /// Health never says whether reading was refused, so an empty list always offers the way to check.
 struct NoMatchesView: View {
     @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var matches: MatchStore
 
     var body: some View {
         ContentUnavailableView {
             Label { Text("Your First Match") } icon: { ClothSwatch() }
         } description: {
             Text("Start a match on your Apple Watch and it will be here when you walk off the pitch.")
+            if let from = matches.matchesReadableFrom { LimitedHealthNote(from: from) }
         } actions: {
             StartOnWatchButton()
-            Button("Not Seeing Your Matches?") {
-                if let url = URL(string: "x-apple-health://") { openURL(url) }
+            if matches.matchesReadableFrom == nil {
+                Button("Not Seeing Your Matches?") {
+                    if let url = URL(string: "x-apple-health://") { openURL(url) }
+                }
             }
         }
     }

@@ -96,6 +96,9 @@ struct HomeView: View {
                 if isFixture { nextMatch }
                 season
                 bests
+                if let from = matches.matchesReadableFrom {
+                    LimitedHealthNote(from: from).font(.footnote).foregroundStyle(Theme.secondaryLabel)
+                }
                 if !isFixture { nextMatch }
                 places
             }

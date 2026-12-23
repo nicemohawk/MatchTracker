@@ -93,6 +93,8 @@ final class MatchStore: ObservableObject {
     /// keys its empty state on this: an empty `matches` is only "no matches" AFTER a refresh finished
     /// returning zero — before that (first-ever launch, still loading) it renders skeleton rows.
     @Published private(set) var didCompleteInitialLoad = false
+    /// Set when the player shares only recent Health data: matches older than this may be missing.
+    @Published private(set) var matchesReadableFrom: Date?
     /// Monotonic version of the list's inputs: bumped on any `matches` mutation. The
     /// Matches list keys its precompute rebuild on this instead of
     /// hashing every match id per body evaluation.
@@ -265,6 +267,7 @@ final class MatchStore: ObservableObject {
             // only unavoidably-async phase — one anchored workout-list query. Per-workout route / HR
             // probes stay deferred to row appearance (MatchRow.loadBadge), never batched up-front here.
             var workouts = mayUseHealth ? try await healthKit.fetchMatchWorkouts() : []
+            matchesReadableFrom = mayUseHealth ? await healthKit.matchesReadableFrom() : nil
             #if DEBUG
             mark("fetchMatchWorkouts (\(workouts.count))", workoutsStart)
             let recordsStart = Date()
