@@ -65,6 +65,8 @@ struct MatchTrackerWatchApp: App {
                         MatchLog.info("scene phase -> \(String(describing: phase))", category: "lifecycle")
                     }
                     if phase == .active {
+                        // A list that couldn't be read, such as while the watch was locked, is read again.
+                        if !AppGroupStorage.fieldStore.isComplete { try? AppGroupStorage.fieldStore.load() }
                         workoutManager.appBecameActive()
                     } else {
                         workoutManager.appResignedActive()

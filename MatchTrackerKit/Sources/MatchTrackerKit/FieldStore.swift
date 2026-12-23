@@ -4,48 +4,124 @@ import Foundation
 public final class FieldStore {
     private let directory: URL
     private let fileURL: URL
+    private let incompleteMarkerURL: URL
     public private(set) var fields: [FieldModel]
+    /// How many fields the last `load()` could not read, when the file was damaged.
+    public private(set) var unreadableFieldCount = 0
+    private var couldNotRead = false
+    private var isDamaged = false
+
+    /// Whether `fields` is the player's whole list. It is not while the file can't be read right now, while it is damaged,
+    /// and, after a damaged file was set aside, until the player changes a field on the phone (a save or a delete that worked)
+    /// or the phone's list replaces it (`replaceAll`). The marker file keeps that across a relaunch. Anything that takes a
+    /// field missing from the list to mean "deleted" must not run while this is false, and the phone leaves the list out of
+    /// what it sends the watch, which then keeps its own: the watch follows the phone, as always, once it is complete.
+    public var isComplete: Bool {
+        !couldNotRead && !isDamaged && !FileManager.default.fileExists(atPath: incompleteMarkerURL.path)
+    }
 
     public init(directory: URL) {
         self.directory = directory
         self.fileURL = directory.appendingPathComponent("fields.json")
+        self.incompleteMarkerURL = directory.appendingPathComponent("fields.incomplete")
         self.fields = []
     }
 
+    private static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    /// A file that is missing is no fields. One that can't be read right now throws and changes nothing. One that is
+    /// damaged keeps every field that still decodes on its own.
     public func load() throws {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             fields = []
+            couldNotRead = false
+            isDamaged = false
+            unreadableFieldCount = 0
             return
         }
+        let data: Data
+        do { data = try Data(contentsOf: fileURL) } catch {
+            couldNotRead = true
+            throw error
+        }
+        couldNotRead = false
+        if let decoded = try? Self.decoder().decode([FieldModel].self, from: data) {
+            fields = decoded
+            isDamaged = false
+            unreadableFieldCount = 0
+            return
+        }
+        // Each field on its own; what doesn't decode is dropped.
+        let elements = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
+        fields = (elements ?? []).compactMap { element in
+            (try? JSONSerialization.data(withJSONObject: element)).flatMap { try? Self.decoder().decode(FieldModel.self, from: $0) }
+        }
+        unreadableFieldCount = max(1, (elements?.count ?? 0) - fields.count)
+        isDamaged = true
+        MatchLog.error("fields file damaged: \(unreadableFieldCount) unreadable, \(fields.count) kept, \(data.count) bytes", category: "fields")
+    }
+
+    /// Before any change: a file that couldn't be read is read again (and the change doesn't go ahead if it still can't be),
+    /// and a damaged one is copied aside, once for each distinct damage and never over an earlier copy. If the copy or its
+    /// marker can't be written, nothing is overwritten.
+    private func prepareToChange() throws {
+        if couldNotRead { try load() }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let data = try Data(contentsOf: fileURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        fields = try decoder.decode([FieldModel].self, from: data)
+        guard (try? Self.decoder().decode([FieldModel].self, from: data)) == nil else { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let copyURL = directory.appendingPathComponent("fields.damaged-\(Self.fingerprint(of: data)).json")
+        if !FileManager.default.fileExists(atPath: copyURL.path) { try data.write(to: copyURL, options: .atomic) }
+        try Data().write(to: incompleteMarkerURL, options: .atomic)
+    }
+
+    /// FNV-1a: names a copy by what is in it.
+    private static func fingerprint(of data: Data) -> String {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in data { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        return String(hash, radix: 16)
+    }
+
+    /// - Parameter completesTheList: for what the player does on the phone, and for the phone's list replacing this one.
+    private func change(completesTheList: Bool = false, _ edit: () -> Void) throws {
+        try prepareToChange()
+        edit()
+        try persist()
+        isDamaged = false
+        unreadableFieldCount = 0
+        if completesTheList { try? FileManager.default.removeItem(at: incompleteMarkerURL) }
     }
 
     public func save(_ field: FieldModel) throws {        // insert or replace by id
+        try change(completesTheList: true) { insert(field) }
+    }
+
+    private func insert(_ field: FieldModel) {
         if let index = fields.firstIndex(where: { $0.id == field.id }) {
             fields[index] = field
         } else {
             fields.append(field)
         }
-        try persist()
     }
 
     /// Gives a field the uuid `newID`, in step: the new one is saved first, and the old one is deleted only after
     /// that has worked. A save that fails changes nothing, and the old field stays.
     /// - Returns: the renamed field, or nil when there is no field with `id`.
     public func reissue(id: UUID, as newID: UUID) throws -> FieldModel? {
+        try prepareToChange()
         guard let index = fields.firstIndex(where: { $0.id == id }) else { return nil }
         var renewed = fields[index]
         renewed.id = newID
         let before = fields
-        fields.insert(renewed, at: index + 1)
-        do { try persist() } catch {
+        do { try change { fields.insert(renewed, at: index + 1) } } catch {
             fields = before
             throw error
         }
-        try? delete(id: id)
+        try? change { fields.removeAll { $0.id == id } }
         return renewed
     }
 
@@ -55,21 +131,18 @@ public final class FieldStore {
     public func dropReissuedOriginals(_ reissues: [UUID: UUID]) {
         let ids = Set(fields.map(\.id))
         let originals = reissues.filter { ids.contains($0.key) && ids.contains($0.value) }.keys
-        guard !originals.isEmpty else { return }
-        fields.removeAll { originals.contains($0.id) }
-        try? persist()
+        guard !originals.isEmpty, isComplete else { return }
+        try? change { fields.removeAll { originals.contains($0.id) } }
     }
 
     public func delete(id: UUID) throws {
-        fields.removeAll { $0.id == id }
-        try persist()
+        try change(completesTheList: true) { fields.removeAll { $0.id == id } }
     }
 
     /// Replace the whole field list with a single persist — for mirroring an authoritative
     /// list (e.g. from the paired phone) without one encode + disk write per field.
     public func replaceAll(_ fields: [FieldModel]) throws {
-        self.fields = fields
-        try persist()
+        try change(completesTheList: true) { self.fields = fields }
     }
 
     private func persist() throws {
@@ -135,9 +208,12 @@ public final class FieldStore {
     /// (source: .inferred) for user confirmation — NOT auto-saved.
     public func recordObservation(track: [TrackPoint]) -> FieldObservationResult {
         let samples = track.map(\.coordinate)
+        // A list that can't be changed now is not refined: what matched is still reported.
+        let canChange = (try? prepareToChange()) != nil
 
         if let matched = bestMatch(for: samples),
            let index = fields.firstIndex(where: { $0.id == matched.id }) {
+            guard canChange else { return .matched(fields[index]) }
             if let observed = FieldGeometry.inferFieldRectangle(from: track) {
                 fields[index].rectangle = Self.weightedAverage(
                     existing: fields[index].rectangle,
@@ -146,7 +222,7 @@ public final class FieldStore {
                 )
             }
             fields[index].observationCount += 1
-            try? persist()
+            try? change { }
             return .matched(fields[index])
         }
 
