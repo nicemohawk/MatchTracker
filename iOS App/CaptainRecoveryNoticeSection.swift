@@ -14,6 +14,7 @@ struct CaptainRecoveryNoticeSection: View {
     /// Reads the team again.
     let onRefresh: () async -> Void
 
+    @Environment(JoinApprovals.self) private var approvals
     @State private var isAsking = false
     @State private var isWorking = false
     @State private var problem: String?
@@ -58,7 +59,40 @@ struct CaptainRecoveryNoticeSection: View {
             }
         }
         CaptainRecoveryObjection.remember(notice.request)
+        approvals.clearCaptainRecovery(teamCode)
         onObjected(notice.memberID)
         await onRefresh()
+    }
+}
+
+/// One line for each of the other teams this phone captains that has a new phone asking to take over: tap to go there.
+struct CaptainRecoveryElsewhereSection: View {
+    let viewedTeam: String
+    /// In a list it is a section; on the screen of a team still waiting to be let in, plain lines.
+    var isInList = true
+
+    @Environment(JoinApprovals.self) private var approvals
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        let codes = approvals.captainRecoveries.codes(besides: viewedTeam).filter { settings.team($0) != nil }
+        if !codes.isEmpty {
+            if isInList {
+                Section { lines(codes) }
+            } else {
+                VStack(spacing: 8) { lines(codes) }
+            }
+        }
+    }
+
+    private func lines(_ codes: [String]) -> some View {
+        ForEach(codes, id: \.self) { code in
+            Button { settings.viewedTeam = code } label: {
+                Text(CaptainRecoveryAlerts.line(teamName: settings.teamName(code, sharedName: nil)))
+                    .frame(maxWidth: isInList ? .infinity : nil, alignment: isInList ? .leading : .center)
+                    .multilineTextAlignment(isInList ? .leading : .center)
+            }
+            .tint(.primary)
+        }
     }
 }

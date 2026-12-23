@@ -463,6 +463,7 @@ struct TeamManageSheet: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var uploads: UploadService
+    @Environment(JoinApprovals.self) private var approvals
     @Environment(\.dismiss) private var dismiss
 
     /// The team this sheet is about; fields are saved to it even once another is on screen.
@@ -517,7 +518,13 @@ struct TeamManageSheet: View {
             .onAppear(perform: fill)
             .task(id: code) {
                 info = nil
-                if !code.isEmpty { info = try? await TeamService.teamInfo(code: code) }
+                if !code.isEmpty {
+                    let readCode = code
+                    if let fresh = try? await TeamService.teamInfo(code: readCode), readCode == code {
+                        info = fresh
+                        approvals.noteRoster(fresh, code: readCode)
+                    }
+                }
             }
             .onChange(of: settings.viewedTeam) {
                 save()
@@ -623,7 +630,10 @@ struct TeamManageSheet: View {
 
     private func refreshInfo() async {
         let readCode = code
-        if let fresh = try? await TeamService.teamInfo(code: readCode), readCode == code { info = fresh }
+        if let fresh = try? await TeamService.teamInfo(code: readCode), readCode == code {
+            info = fresh
+            approvals.noteRoster(fresh, code: readCode)
+        }
         await refreshTeam()
     }
 

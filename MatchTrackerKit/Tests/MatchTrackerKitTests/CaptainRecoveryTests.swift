@@ -140,8 +140,41 @@ final class CaptainRecoveryTests: XCTestCase {
                        .failed(message: "You're not this team's captain any more."))
     }
 
+    // MARK: Teams the captain isn't looking at
+
     private func asking(_ memberID: String, objectedAt: Date? = nil, earliest: Date? = nil) -> TeamInfo {
         TeamInfo(members: [], captainRecovery: CaptainRecovery(memberID: memberID, earliestActionAt: earliest, objectedAt: objectedAt))
+    }
+
+    func testEachTeamWithARequestNotObjectedToCountsOnce() {
+        var alerts = CaptainRecoveryAlerts()
+        alerts.learn(from: asking("m-1"), code: "AAA111")
+        alerts.learn(from: asking("m-2"), code: "BBB222")
+        alerts.learn(from: asking("m-3", objectedAt: christmas), code: "CCC333")
+        alerts.learn(from: TeamInfo(), code: "DDD444")
+        XCTAssertEqual(alerts.count, 2)
+        alerts.learn(from: asking("m-4"), code: "AAA111")
+        XCTAssertEqual(alerts.count, 2, "a newer request of the same team doesn't count twice")
+        XCTAssertEqual(alerts.codes(besides: "AAA111"), ["BBB222"])
+        XCTAssertEqual(alerts.codes(besides: "ZZZ999"), ["AAA111", "BBB222"])
+    }
+
+    func testARequestGoesWhenObjectedToHandedOverOrLeftOrGoneFromTheAnswer() {
+        var alerts = CaptainRecoveryAlerts()
+        for code in ["AAA111", "BBB222", "CCC333", "DDD444"] { alerts.learn(from: asking("m-\(code)"), code: code) }
+        alerts.clear("AAA111")
+        XCTAssertEqual(alerts.count, 3)
+        alerts.learn(from: asking("m-BBB222", objectedAt: christmas), code: "BBB222")
+        alerts.learn(from: TeamInfo(), code: "CCC333")
+        XCTAssertEqual(alerts.codes(besides: ""), ["DDD444"])
+        alerts.keep(only: ["EEE555"])
+        XCTAssertEqual(alerts.count, 0)
+    }
+
+    func testTheLineForAnotherTeam() {
+        XCTAssertEqual(CaptainRecoveryAlerts.line(teamName: "Tuesday Rovers"), "Someone asked to take over as captain of Tuesday Rovers.")
+        XCTAssertEqual(CaptainRecoveryAlerts.line(teamName: " "), "Someone asked to take over as captain of another of your teams.")
+        XCTAssertEqual(CaptainRecoveryAlerts.line(teamName: nil), "Someone asked to take over as captain of another of your teams.")
     }
 
     // MARK: A read that began before the objection
