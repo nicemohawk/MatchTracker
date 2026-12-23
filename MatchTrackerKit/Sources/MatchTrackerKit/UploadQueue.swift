@@ -691,11 +691,11 @@ public final class UploadQueue {
         // Endpoint tripped the breaker recently: leave everything queued and try again after the
         // cooldown rather than firing a fresh storm of doomed connections.
         guard breaker.allowsRequest() else { return }
-        for item in dueItems(asOf: Date()) {
+        for due in dueItems(asOf: Date()) {
             // A transport failure mid-flush trips the breaker; stop hammering the rest immediately.
             guard breaker.allowsRequest(), !suspended, !Task.isCancelled else { break }
-            // Dropped since the flush began: its player left the team.
-            guard isQueued(item.id) else { continue }
+            // Dropped since the flush began (its player left the team) or queued again since: what is queued now is sent.
+            guard let item = queuedItem(due.id) else { continue }
             // Said no to since it was queued.
             guard isAllowed(item.kind) else {
                 remove(id: item.id)
@@ -764,6 +764,8 @@ public final class UploadQueue {
                 MatchLog.info("field \(field.id) was refused again under a new uuid: not sent again", category: "upload")
                 continue
             }
+            // Refused again while the batch it was in went round once more: it has its new uuid already, and the pair stays.
+            guard fieldReissues[old] == nil else { continue }
             let new = UUID()
             recordReissue(old, as: new)
             if let renewed = await completeReissue(of: old, as: new) { renewedFields.append(renewed) }
@@ -873,10 +875,10 @@ public final class UploadQueue {
         try? writeFile(storage[index])
     }
 
-    private func isQueued(_ id: UUID) -> Bool {
+    private func queuedItem(_ id: UUID) -> PendingUpload? {
         lock.lock()
         defer { lock.unlock() }
-        return storage.contains { $0.id == id }
+        return storage.first { $0.id == id }
     }
 
     // MARK: - Persistence
@@ -884,6 +886,8 @@ public final class UploadQueue {
     private static let payloadEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        // The same content gives the same bytes, which is how a payload is told from a newer one.
+        encoder.outputFormatting = .sortedKeys
         return encoder
     }()
 
