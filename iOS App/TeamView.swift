@@ -24,6 +24,8 @@ struct TeamView: View {
     @State private var team = TeamModel()
     @State private var path: [TeamDestination] = []
     @State private var selection: TeamDestination? = .leaderboard
+    /// What's open on top of the sidebar's selection.
+    @State private var detailPath: [TeamDestination] = []
     @State private var sheet: TeamSheet?
     @State private var reportDraft: ReportDraft?
 
@@ -51,8 +53,18 @@ struct TeamView: View {
                 }
             }
         }
+        .showsTeamPaywall(teamCode: code)
+        // Turning a large iPhone, or resizing on iPad, swaps the layout: stay on the same page.
+        .onChange(of: horizontalSizeClass) { _, width in
+            if width == .regular {
+                selection = path.first ?? .leaderboard
+                detailPath = Array(path.dropFirst())
+            } else {
+                path = [selection].compactMap { $0 == .leaderboard ? nil : $0 } + detailPath
+            }
+        }
         .onAppear { uploads.refreshDeletionState() }
-        // The badge learns of a request, or its end, when the app comes to the front: the notice on screen follows.
+        // The badge can learn of a request, or its end, from Manage Team or a slow answer: the notice on screen follows.
         .onChange(of: approvals.captainRecoveries) { if !isPending { Task { await team.refreshRoster() } } }
         .task(id: LoadKey(code: code, isPending: isPending)) {
             team.onRoster = { [approvals] in approvals.noteRoster($0, code: $1) }
@@ -78,6 +90,7 @@ struct TeamView: View {
         .onChange(of: code) {
             path = []
             selection = .leaderboard
+            detailPath = []
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, !isPending { Task { await team.load(code: code) } }
@@ -208,7 +221,7 @@ struct TeamView: View {
 
     private var splitView: some View {
         NavigationSplitView {
-            List(selection: $selection) {
+            List(selection: Binding(get: { selection }, set: { selection = $0; detailPath = [] })) {
                 TeamNotFoundSection(teamCode: code)
                 TeamRejoinSection(teamCode: code)
                 TeamListedTwiceSection(teamCode: code)
@@ -238,7 +251,7 @@ struct TeamView: View {
             .navigationBarTitleDisplayMode(.large)
             .toolbar { toolbar }
         } detail: {
-            NavigationStack {
+            NavigationStack(path: $detailPath) {
                 destination(selection ?? .leaderboard)
                     .navigationDestination(for: TeamDestination.self, destination: destination)
             }
