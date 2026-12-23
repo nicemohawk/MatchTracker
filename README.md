@@ -1,48 +1,51 @@
-# MatchTracker iOS + watchOS
+# Match Tracks
 
-MatchTracker records soccer matches on Apple Watch (GPS route + heart rate + events) and
-analyzes them on iPhone (heatmaps, runs, workrate, position), with optional backend upload
-for team-level aggregation. See `docs/ARCHITECTURE.md` for the binding design contract.
+Match Tracks records soccer matches on Apple Watch (GPS route, heart rate, score and events) and shows them on iPhone: heatmaps, runs, positions and season trends. Teams can share matches through a backend, and a captain's team works without a coach.
+
+The product is called Match Tracks. The repository, targets, schemes and bundle ids keep the older name, MatchTracker.
 
 ## Structure
 
 ```
-MatchTracker.xcodeproj          # Xcode 16 project (objectVersion 77, synchronized groups)
-MatchTrackerKit/                # local Swift package: value types + analytics + APIClient
-  Sources/MatchTrackerKit/
-  Tests/MatchTrackerKitTests/
-iOS App/                        # SwiftUI iOS app target "MatchTracker"
-Watch App/                      # SwiftUI watchOS app target "MatchTracker Watch App" (embedded)
-docs/                            # ARCHITECTURE.md, BACKEND_UPGRADE_PROMPT.md, ROADMAP.md
+MatchTracker.xcodeproj    # all targets; folders are synchronized, so new files need no project edit
+MatchTrackerKit/          # Swift package: models, analysis, backend client. Builds and tests on macOS
+iOS App/                  # iPhone and iPad app (scheme "MatchTracker")
+iOS Widgets/              # widgets and the Live Activity
+iOS Shared/               # views and types the app and its widgets share
+Watch App/                # watch app (scheme "MatchTracker Watch App"), embedded in the iOS app
+Watch Widgets/            # complications and Smart Stack
+MatchTracker UITests/, MatchTracker Watch UITests/
+fastlane/                 # test, beta, screenshots and metadata lanes, and the store text
+scripts/                  # ci-local.sh, ci-checks.py and helpers
+docs/                     # architecture, CI, roadmap, release notes, research
 ```
 
-- iOS bundle id: `com.nicemohawk.MatchTracker` (iOS 17+). Watch: `com.nicemohawk.MatchTracker.watchkitapp` (watchOS 10+).
-- The watch app is embedded in the iOS app. Both link the local `MatchTrackerKit` package.
-- `iOS App/` and `Watch App/` are filesystem-synchronized groups: new source files are picked
-  up automatically without editing `project.pbxproj`.
-- No third-party dependencies (URLSession async/await; Alamofire/Locksmith removed).
+- iOS 17 and watchOS 10 or later. Xcode 27 or later; the team builds with 27.2.
+- One third-party dependency: TelemetryDeck, in the iOS app only. It sends nothing until its app ID is configured.
+- User-facing text goes through String Catalogs, one per target and one for the Kit.
 
-## Build & test
+## Build and test
+
+`xcodebuild` and `swift` need full Xcode. If `xcode-select -p` shows the Command Line Tools, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 
 ```bash
-# Kit unit tests (pure Swift, runs on macOS)
-cd MatchTrackerKit && swift test
-
-# iOS app (embeds the watch app)
-xcodebuild -project MatchTracker.xcodeproj -scheme "MatchTracker" \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-
-# watchOS app
-xcodebuild -project MatchTracker.xcodeproj -scheme "MatchTracker Watch App" \
-  -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
+scripts/ci-local.sh                                  # the Mac checks CI runs: Kit tests, both builds, both apps opened
+cd MatchTrackerKit && swift test --filter AgeGate    # a quick, targeted run while working
+python3 scripts/ci-checks.py                         # the checks that need no Xcode
 ```
 
-Then open `MatchTracker.xcodeproj` in Xcode to run on a simulator or device.
+The backend contract tests are skipped unless `MT_BACKEND_URL` points at a local backend.
 
-## Todo
+Never pass `CODE_SIGNING_ALLOWED=NO` when running the app or its UI tests: the unsigned app crashes in CloudKit. Plain builds are fine unsigned.
 
-- Replace MatchTrackerKit algorithm stubs with real implementations (geometry fit, run
-  detection, workrate/position analytics, heatmap binning).
-- Watch match-recording flow (HKWorkoutSession + route/events) and iOS analysis screens.
-- Backend upload wiring (fields + sessions) and team stats.
-- Make use of CLLocation course + speed; store weather metadata on the workout.
+How pull requests are checked, and why nothing runs on GitHub's Macs, is in [docs/CI.md](docs/CI.md).
+
+## Release
+
+`fastlane/README.md` has the lanes. Uploads need `MT_ALLOW_UPLOAD=1` and an App Store Connect API key, passed in the environment and never committed. Changes between releases that remove or lock something are listed in [docs/releases](docs/releases).
+
+## More
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the pieces fit, and the Kit's API.
+- [DESIGN.md](DESIGN.md): the Woven design language.
+- [docs/ROADMAP.md](docs/ROADMAP.md)

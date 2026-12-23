@@ -5,6 +5,23 @@ analyzes them on iPhone (heatmaps, runs, workrate, position) with optional backe
 for team-level aggregation. This document is the **binding contract** for all implementation
 work. Do not change public API signatures defined here without updating this file.
 
+## What has changed since this was written
+
+The sections below are the 2026 design contract. Where they differ from this list, this list is current.
+
+- **Name:** the product is Match Tracks. Code, targets and ids keep MatchTracker.
+- **Targets:** the iOS and watch widget extensions are targets too, and the Live Activity lives in the iOS one.
+- **Dependencies:** TelemetryDeck (iOS app only), behind `Analytics` in the Kit's `AnalyticsSeam.swift`. Nothing is sent without a configured app ID.
+- **Backend:** every call goes through one client in the Kit. The watch and widgets never call it: matches go to the phone over WatchConnectivity.
+- **What is sent:** no route, heart rate or effort score. The upload and API key details below are out of date.
+- **Age:** nothing is sent or registered until the player has said they're 13 or over. Only over or under is stored.
+- **Teams:** made on the server, joined with the captain's approval unless they turn that off. A pending player makes no team reads.
+- **Tiers:** free, Plus and Team. `GatedFeature.requiredTier` in the Kit is the only table.
+- **Safety:** reports and blocks go through the same client; blocks are kept locally too.
+- **Watch reliability:** events are saved as they're logged and the route on every GPS fix. Heart rate, energy and motion are checkpointed every 2 minutes (`MatchCheckpointJournal`). An interrupted match is rebuilt from these when HealthKit can't recover the session.
+- **Sports:** soccer only in 1.0. The multi-sport core stays in the Kit.
+- **Text:** String Catalogs in every target and the Kit.
+
 ## Targets & toolchain
 
 | Target | Tech | Min OS |
