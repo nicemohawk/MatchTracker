@@ -94,7 +94,7 @@ private struct RateEffortSheet: View {
             dismiss()
         } catch {
             failure = (error as? HKError)?.code == .errorAuthorizationDenied
-                ? String(localized: "Turn on Workout Effort for Match Tracks in Health, under Sharing, Apps.")
+                ? String(localized: "Match Tracks needs permission to save Workout Effort. Health in Match Tracks’ settings shows how to allow it.")
                 : error.localizedDescription
         }
     }
