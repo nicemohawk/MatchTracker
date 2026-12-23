@@ -20,7 +20,7 @@ struct FieldsList: View {
         List {
             if fields.hasUnseenLoss {
                 Section {
-                    Text("Some of your saved fields couldn’t be read. A field appears here again when you play a match there.")
+                    Text("Some of your saved fields couldn’t be read. You can add them again here.")
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)

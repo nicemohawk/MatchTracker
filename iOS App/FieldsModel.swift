@@ -40,6 +40,13 @@ final class FieldsModel: ObservableObject {
         hasUnseenLoss = defaults.bool(forKey: Self.lossPendingKey)
     }
 
+    /// On becoming active, while the list isn't complete: it is read again, and the watch hears of it once it is.
+    func reloadWhileIncomplete() {
+        guard !isComplete else { return }
+        reload()
+        if isComplete { onFieldsChanged?() }
+    }
+
     /// The Fields list has been in front of the player.
     func lossNoticeWasSeen() {
         guard hasUnseenLoss else { return }
@@ -56,12 +63,20 @@ final class FieldsModel: ObservableObject {
     /// resolved from its location (sports facility → park/area → street) asynchronously.
     private static let placeholderNames: Set<String> = ["", "New Field", "Match Field"]
 
-    func save(_ field: FieldModel, pushToWatch: Bool = true) {
+    /// - Parameter byPlayer: only what the player does themselves (adding a field, adjusting or renaming one) completes a list
+    ///   that couldn't be read in full; a field from the watch, a correction, an automatic name or an import doesn't.
+    func save(_ field: FieldModel, pushToWatch: Bool = true, byPlayer: Bool = false) {
+        do {
+            try store.save(field, completesTheList: byPlayer)
+        } catch {
+            // Refused (the file can't be read now, or can't be set aside first): nothing changed, so nothing is reported on.
+            MatchLog.error("field not saved: the fields file can't be changed now", category: "fields")
+            return
+        }
         MatchLog.info(String(format: "field saved: %.0f×%.0f m, source %@, observations %d",
                              field.rectangle.lengthMeters, field.rectangle.widthMeters,
                              field.source.rawValue, field.observationCount),
                       category: "fields")
-        try? store.save(field)
         fields = store.fields
         isComplete = store.isComplete
         if pushToWatch { onFieldsChanged?() }
@@ -111,7 +126,10 @@ final class FieldsModel: ObservableObject {
 
     func delete(id: UUID) {
         MatchLog.info("user: deleted field \(id)", category: "fields")
-        try? store.delete(id: id)
+        do { try store.delete(id: id) } catch {
+            MatchLog.error("field not deleted: the fields file can't be changed now", category: "fields")
+            return
+        }
         fields = store.fields
         isComplete = store.isComplete
         onFieldsChanged?()

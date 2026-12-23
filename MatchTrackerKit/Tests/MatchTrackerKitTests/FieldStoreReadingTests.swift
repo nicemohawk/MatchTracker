@@ -92,7 +92,7 @@ final class FieldStoreReadingTests: XCTestCase {
         let (folder, saved, damaged) = try damagedDirectory()
         let store = FieldStore(directory: folder)
         try store.load()
-        try store.save(field("Three"))
+        try store.save(field("Three"), completesTheList: true)
         XCTAssertEqual(try copies(in: folder).map { try Data(contentsOf: $0) }, [damaged])
         XCTAssertTrue(store.isComplete)
         let reopened = FieldStore(directory: folder)
@@ -152,5 +152,48 @@ final class FieldStoreReadingTests: XCTestCase {
         XCTAssertEqual(store.fields.map(\.name), ["Phone"])
         XCTAssertTrue(store.isComplete)
         XCTAssertEqual(try copies(in: folder).map { try Data(contentsOf: $0) }, [damaged])
+    }
+
+    func testEntriesThatAreNotObjectsAreUnreadableAndNeverCrashTheLoad() throws {
+        let folder = directory()
+        let good = field("Good")
+        try FieldStore(directory: folder).save(good)
+        var elements = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL(folder))) as? [Any])
+        elements += [5, NSNull(), "text", [1, 2]]
+        try JSONSerialization.data(withJSONObject: elements).write(to: fileURL(folder))
+        let store = FieldStore(directory: folder)
+        try store.load()
+        XCTAssertEqual(store.fields.map(\.name), ["Good"])
+        XCTAssertEqual(store.unreadableFieldCount, 4)
+        XCTAssertFalse(store.isComplete)
+    }
+
+    func testAnEmptyFileAnObjectAndGarbageAreDamagedWithNothingKept() throws {
+        for content in ["", "{\"fields\": []}", "\u{1}\u{2}garbage"] {
+            let folder = directory()
+            try Data(content.utf8).write(to: fileURL(folder))
+            let store = FieldStore(directory: folder)
+            try store.load()
+            XCTAssertTrue(store.fields.isEmpty, content)
+            XCTAssertEqual(store.unreadableFieldCount, 1, content)
+            XCTAssertFalse(store.isComplete, content)
+        }
+    }
+
+    func testAnAutomaticSaveKeepsTheListIncompleteEvenInANewStoreAndAPlayersSaveCompletesIt() throws {
+        let (folder, _, _) = try damagedDirectory()
+        let store = FieldStore(directory: folder)
+        try store.load()
+        try store.save(field("From the watch"))
+        XCTAssertFalse(store.isComplete)
+        let again = FieldStore(directory: folder)
+        try again.load()
+        XCTAssertEqual(again.unreadableFieldCount, 0, "the file reads now")
+        XCTAssertFalse(again.isComplete, "an automatic save doesn't say the list is whole")
+        try again.save(field("By the player"), completesTheList: true)
+        XCTAssertTrue(again.isComplete)
+        let last = FieldStore(directory: folder)
+        try last.load()
+        XCTAssertTrue(last.isComplete)
     }
 }

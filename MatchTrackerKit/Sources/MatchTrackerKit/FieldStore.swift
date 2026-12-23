@@ -56,9 +56,12 @@ public final class FieldStore {
             return
         }
         // Each field on its own; what doesn't decode is dropped.
+        // Only an object is passed on: anything else is unreadable, and handing it to JSONSerialization would raise.
         let elements = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
         fields = (elements ?? []).compactMap { element in
-            (try? JSONSerialization.data(withJSONObject: element)).flatMap { try? Self.decoder().decode(FieldModel.self, from: $0) }
+            (element as? [String: Any])
+                .flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                .flatMap { try? Self.decoder().decode(FieldModel.self, from: $0) }
         }
         unreadableFieldCount = max(1, (elements?.count ?? 0) - fields.count)
         isDamaged = true
@@ -96,8 +99,11 @@ public final class FieldStore {
         if completesTheList { try? FileManager.default.removeItem(at: incompleteMarkerURL) }
     }
 
-    public func save(_ field: FieldModel) throws {        // insert or replace by id
-        try change(completesTheList: true) { insert(field) }
+    /// Insert or replace by id.
+    /// - Parameter completesTheList: true only for what the player does on the phone. A field saved by itself, such as one the
+    ///   watch recorded or an automatic name, doesn't make an incomplete list complete.
+    public func save(_ field: FieldModel, completesTheList: Bool = false) throws {
+        try change(completesTheList: completesTheList) { insert(field) }
     }
 
     private func insert(_ field: FieldModel) {

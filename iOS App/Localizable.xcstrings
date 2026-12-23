@@ -9415,13 +9415,13 @@
         }
       }
     },
-    "Some of your saved fields couldn’t be read. A field appears here again when you play a match there." : {
+    "Some of your saved fields couldn’t be read. You can add them again here." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Some of your saved fields couldn’t be read. A field appears here again when you play a match there."
+            "value" : "Some of your saved fields couldn’t be read. You can add them again here."
           }
         }
       }

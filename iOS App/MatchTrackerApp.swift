@@ -47,7 +47,7 @@ struct MatchTrackerApp: App {
                     switch phase {
                     case .active:
                         LiveActivityController.shared.appBecameActive()
-                        environment.fields.reload()
+                        environment.fields.reloadWhileIncomplete()
                         Task { await TeamSafetyStore.shared.syncAndRetryOnce() }
                         Task { await AppEnvironment.current?.reconcile() }
                     case .background:
