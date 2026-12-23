@@ -106,4 +106,21 @@ final class RemovedPlayerChoiceTests: XCTestCase {
         XCTAssertTrue(RemovedPlayerChoice.mayChooseForThePlayer(chosen: "", open: nil))
         XCTAssertFalse(RemovedPlayerChoice.mayChooseForThePlayer(chosen: "BLUES2", open: nil))
     }
+
+    func testALeftWaitingTeamIsForgottenSoAnotherLetInLaterIsChosen() {
+        let waiting = RemovedPlayerChoice.afterWaiting(for: "REDS11", chosen: "REDS11", chosenBeforeWaiting: "", aliases: [:])
+        let afterLeaving = RemovedPlayerChoice.afterEnding("REDS11", chosenBeforeWaiting: waiting.chosenBeforeWaiting, aliases: [:])
+        XCTAssertEqual(afterLeaving, "")
+        XCTAssertEqual(RemovedPlayerChoice.afterEnding("REDS11", chosenBeforeWaiting: "REDS11", aliases: ["REDS11": "NEW222"]), "", "its own code")
+        XCTAssertEqual(RemovedPlayerChoice.afterEnding("NEW222", chosenBeforeWaiting: "OLD111", aliases: ["OLD111": "NEW222"]), "", "under another code of the team")
+        XCTAssertEqual(RemovedPlayerChoice.afterEnding("BLUES2", chosenBeforeWaiting: "REDS11", aliases: [:]), "REDS11", "another team ending changes nothing")
+        let letIn = RemovedPlayerChoice.afterLetIn("BLUES2", chosen: "", chosenBeforeWaiting: afterLeaving, open: nil, aliases: [:])
+        XCTAssertEqual(letIn.chosen, "BLUES2")
+    }
+
+    func testTheRememberedTeamIsPutBackOnlyWhenNobodyIsChosen() {
+        let chosenMeanwhile = RemovedPlayerChoice.afterLetIn("REDS11", chosen: "BLUES2", chosenBeforeWaiting: "REDS11", open: nil, aliases: [:])
+        XCTAssertEqual(chosenMeanwhile.chosen, "BLUES2")
+        XCTAssertEqual(chosenMeanwhile.chosenBeforeWaiting, "")
+    }
 }

@@ -235,7 +235,9 @@ final class SettingsStore: ObservableObject {
     func apply(_ outcome: TeamCodeMigration.Outcome) {
         for step in outcome.steps {
             switch step {
-            case .alias(let old, let new): teamAliases[old] = new
+            case .alias(let old, let new):
+                teamAliases[old] = new
+                chosenBeforeWaiting = RemovedPlayerChoice.rekeyed(chosenBeforeWaiting, from: old, to: new)
             case .teamCode(let code): teamCode = code
             case .memberships(let memberships): teamMemberships = memberships
             case .viewedTeam(let code): viewedTeam = code

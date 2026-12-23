@@ -55,7 +55,10 @@ public enum RemovedPlayerChoice {
     /// only when nothing is open, nothing is remembered and nobody is chosen.
     public static func afterLetIn(_ code: String, chosen: String, chosenBeforeWaiting: String, open: OpenTeamChoice?,
                                   aliases: [String: String]) -> (chosen: String, chosenBeforeWaiting: String, open: OpenTeamChoice?) {
-        if same(chosenBeforeWaiting, code, aliases: aliases) { return (code, "", nil) }
+        if same(chosenBeforeWaiting, code, aliases: aliases) {
+            // Put back only when nobody has been chosen since: a choice made meanwhile stands.
+            return chosen.isEmpty ? (code, "", nil) : (chosen, "", open)
+        }
         let mayChoose = chosen.isEmpty && open == nil && chosenBeforeWaiting.isEmpty
         return (mayChoose ? code : chosen, chosenBeforeWaiting, open)
     }
@@ -77,6 +80,11 @@ public enum RemovedPlayerChoice {
     /// The question after the teams changed: it ends when no team is left at all. Only a team that can be chosen is shown.
     public static func afterTeamsChanged(teams: Int, open: OpenTeamChoice?) -> OpenTeamChoice? {
         teams == 0 ? nil : open
+    }
+
+    /// A team that ends for the player in any way, such as one they cancel the request for, is no longer remembered as the chosen one.
+    public static func afterEnding(_ code: String, chosenBeforeWaiting: String, aliases: [String: String]) -> String {
+        same(chosenBeforeWaiting, code, aliases: aliases) ? "" : chosenBeforeWaiting
     }
 
     /// A team that is remembered as the chosen one follows a new code for the team.

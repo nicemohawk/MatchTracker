@@ -662,7 +662,6 @@ extension SettingsStore {
             codes = renamed.enumerated().filter { renamed.firstIndex(of: $0.element) == $0.offset }.map(\.element)
         }
         leftTeams.removeAll { $0 == serverCode }
-        chosenBeforeWaiting = RemovedPlayerChoice.rekeyed(chosenBeforeWaiting, from: code, to: serverCode)
         NotificationCenter.default.post(name: .teamCodeMigrated, object: nil, userInfo: ["oldCode": code, "newCode": serverCode])
         return serverCode
     }
@@ -705,6 +704,8 @@ extension SettingsStore {
         teamMemberships = ending.memberships
         changeConfirmedTeams { $0.removeAll { $0 == code } }
         changeTeamRejoin { $0.forget(code) }
+        // Leaving a team that was waiting ends what was remembered of it: another team let in later is not put in its place.
+        chosenBeforeWaiting = RemovedPlayerChoice.afterEnding(code, chosenBeforeWaiting: chosenBeforeWaiting, aliases: teamAliases)
     }
 
     func turnedAway(_ code: String, because notice: String) {
