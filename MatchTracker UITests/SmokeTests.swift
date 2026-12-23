@@ -24,7 +24,7 @@ final class SmokeTests: XCTestCase {
 
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         let rows = app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Demo Park'"))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "The made-up season should be listed")
+        XCTAssertTrue(find(rows.firstMatch), "The made-up season should be listed")
         rows.firstMatch.tap()
         XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 20), "A row opens its match")
 
@@ -35,7 +35,7 @@ final class SmokeTests: XCTestCase {
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         let scored = app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Won 7 to 0'")).firstMatch
-        XCTAssertTrue(scored.waitForExistence(timeout: 20), "The result outlives the app")
+        XCTAssertTrue(find(scored), "The result outlives the app")
 
         scored.tap()
         app.buttons["More"].tap()
@@ -47,7 +47,7 @@ final class SmokeTests: XCTestCase {
 
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20), "The other matches are still there")
+        XCTAssertTrue(find(rows.firstMatch), "The other matches are still there")
         XCTAssertFalse(scored.exists, "A deleted match stays deleted")
     }
 
@@ -163,6 +163,17 @@ final class SmokeTests: XCTestCase {
     }
 
     // MARK: - Steps
+
+    /// Newer matches, such as those a watch test left in Health, can push a row off the screen, and a list only has the rows on it.
+    private func find(_ row: XCUIElement) -> Bool {
+        if row.waitForExistence(timeout: 20) { return true }
+        // Slowly: a fast swipe can jump past the row, and a row above the screen isn't found.
+        for _ in 0..<30 {
+            app.swipeUp(velocity: .slow)
+            if row.exists { return true }
+        }
+        return false
+    }
 
     private func generateSeason() {
         XCTAssertTrue(openSettings(app: app))
