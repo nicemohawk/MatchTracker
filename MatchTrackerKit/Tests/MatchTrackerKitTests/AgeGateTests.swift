@@ -44,6 +44,21 @@ final class AgeGateTests: XCTestCase {
         }
     }
 
+    func testOnlyUnderThirteenEndsAMatchBeingPlayed() {
+        XCTAssertTrue(AgeStatus.watchRecording(received: .underThirteen, hasRecordedBefore: true).endsRecording)
+        XCTAssertFalse(AgeStatus.watchRecording(received: .thirteenOrOver, hasRecordedBefore: true).endsRecording)
+        XCTAssertFalse(AgeStatus.watchRecording(received: .unanswered, hasRecordedBefore: true).endsRecording)
+        XCTAssertFalse(AgeStatus.watchRecording(received: nil, hasRecordedBefore: false).endsRecording, "a phone that hasn't said yet")
+    }
+
+    func testAPhoneThatAsksAgainDoesntUndoUnderThirteen() {
+        XCTAssertEqual(AgeStatus.kept(.underThirteen, received: .unanswered), .underThirteen)
+        XCTAssertEqual(AgeStatus.kept(.underThirteen, received: .thirteenOrOver), .thirteenOrOver, "a real answer counts")
+        XCTAssertEqual(AgeStatus.kept(.thirteenOrOver, received: .underThirteen), .underThirteen)
+        XCTAssertEqual(AgeStatus.kept(.thirteenOrOver, received: .unanswered), .unanswered)
+        XCTAssertEqual(AgeStatus.kept(nil, received: .unanswered), .unanswered)
+    }
+
     func testAnswersMapToTheStatusSentToTheWatch() {
         XCTAssertEqual(AgeStatus(isThirteenOrOver: nil), .unanswered)
         XCTAssertEqual(AgeStatus(isThirteenOrOver: true).rawValue, "over")

@@ -24,6 +24,9 @@ struct FieldTrainingView: View {
         }
         .navigationTitle("Train Field")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: connectivity.recordingPermission) { _, permission in
+            if permission.endsRecording { dismiss() }
+        }
         // If the player swipes back mid-walk, stop the location updates so no recording is left
         // running in the background.
         .onDisappear {
