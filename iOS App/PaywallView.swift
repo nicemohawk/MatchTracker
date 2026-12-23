@@ -226,7 +226,7 @@ private struct Pitch: View {
 
 /// Shows `feature` as it is when it's unlocked. When it's locked, shows it as a preview of real content, hidden
 /// behind a blur (a solid redaction when Reduce Transparency is on), with one button that opens the paywall.
-/// Nothing is locked before the first match has been recorded.
+/// Nothing is locked before the first match has been recorded with Match Tracks.
 private struct GatedPreview: ViewModifier {
     let feature: GatedFeature
     let teamCode: String?
@@ -302,7 +302,7 @@ private struct PaywallSheet: ViewModifier {
 extension EntitlementStore {
     /// Whether a plain control (an export button, say) should open the paywall in place of its action.
     func isLocked(_ feature: GatedFeature, teamCode: String? = nil, matches: MatchStore) -> Bool {
-        state(of: feature, teamCode: teamCode, hasRecordedMatch: !matches.matches.isEmpty) == .locked
+        state(of: feature, teamCode: teamCode, hasRecordedMatch: matches.hasRecordedMatch) == .locked
     }
 }
 

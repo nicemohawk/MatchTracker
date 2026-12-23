@@ -263,6 +263,11 @@ public enum TrimAdvisor {
     }
 }
 
+extension MatchRecord {
+    /// Holds something only the watch writes.
+    var hasWatchData: Bool { track != nil || motion != nil || reliability != nil }
+}
+
 // MARK: - Duplicate workouts
 
 /// The same match recorded twice: by this app and by another one, or written back by a service it
@@ -282,7 +287,17 @@ public struct WorkoutSpan: Sendable {
 
     public static let ownSourcePrefix = "com.nicemohawk.MatchTracker"
 
-    public var isOurs: Bool { sourceIdentifier.hasPrefix(Self.ownSourcePrefix) }
+    public var isOurs: Bool { Self.isOurs(sourceIdentifier) }
+
+    public static func isOurs(_ sourceIdentifier: String) -> Bool { sourceIdentifier.hasPrefix(ownSourcePrefix) }
+
+    /// Whether a match was recorded with Match Tracks: by its workout's source, which any phone can see, or because
+    /// the record is from the watch, even when it was paired with another app's workout. A record alone doesn't
+    /// tell: importing another app's workout makes one too. `remembered` is from the last saved list, and stands in
+    /// for a workout that isn't there yet.
+    public static func isOurs(source: String?, remembered: Bool?, record: MatchRecord?) -> Bool {
+        record?.hasWatchData == true || (source.map(isOurs) ?? remembered ?? false)
+    }
 
     /// Workouts another source's workout already covers.
     public static func duplicates(among spans: [WorkoutSpan]) -> Set<UUID> {
