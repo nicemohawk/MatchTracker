@@ -403,12 +403,7 @@ final class SettingsStore: ObservableObject {
             #endif
             return defaults.object(forKey: Key.isThirteenOrOver) as? Bool
         }
-        set {
-            defaults.set(newValue, forKey: Key.isThirteenOrOver)
-            // At once, where the answer is stored: what was made for widgets, Siri and Spotlight goes with it.
-            if !AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: newValue) { SystemSurfaces.erase() }
-            bump()
-        }
+        set { defaults.set(newValue, forKey: Key.isThirteenOrOver); bump() }
     }
 
     var isUnderThirteen: Bool { isThirteenOrOver == false }
@@ -426,6 +421,7 @@ final class SettingsStore: ObservableObject {
         // Tells the watch, which stops recording for anyone under 13.
         Task { @MainActor in
             AppEnvironment.current?.settingsChanged()
+            if self.isUnderThirteen { SystemSurfaces.eraseForUnderThirteen() }
             if self.isThirteenOrOver == true { await AppEnvironment.current?.ageAnsweredThirteenOrOver() }
         }
     }

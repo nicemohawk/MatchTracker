@@ -194,12 +194,19 @@ enum SystemSurfaces {
         }
     }
 
-    /// For the privacy deletion path and for an answer of under 13: leaves nothing behind outside the app.
+    /// For an answer of under 13: also the questions about matches and the Live Activity.
+    @MainActor
+    static func eraseForUnderThirteen() {
+        erase()
+        MatchReminders.shared.removeReviewRequests()
+        LiveActivityController.shared.endAll()
+    }
+
+    /// For the privacy deletion path and for an answer of under 13: removes the matches kept for widgets, Siri and Spotlight.
     static func erase() {
         queue.async {
             try? FileManager.default.removeItem(at: WidgetSnapshot.fileURL(in: AppGroup.containerURL))
             WidgetCenter.shared.reloadAllTimelines()
-            MatchReminders.shared.removeReviewRequests()
             afterEarlierSpotlightWork {
                 try? await CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [indexDomain])
                 if #available(iOS 18.0, *) {

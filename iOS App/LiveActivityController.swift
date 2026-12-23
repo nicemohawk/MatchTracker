@@ -61,7 +61,7 @@ final class LiveActivityController {
 
     /// Each update from the watch, after `LiveMatchStore` has taken it in.
     func show(_ state: LiveMatchState?) {
-        guard let state else { return }
+        guard let state, mayShowMatches else { return }
         latest = state
         adoptRunningActivity()
         endPrevious(before: state)
@@ -83,6 +83,7 @@ final class LiveActivityController {
 
     /// The finished record: the last word on the score, and proof the match is over.
     func matchFinished(_ record: MatchRecord) {
+        guard mayShowMatches else { return }
         adoptRunningActivity()
         guard let activity,
               abs(activity.attributes.startDate.timeIntervalSince(record.startDate)) < 180
@@ -100,10 +101,23 @@ final class LiveActivityController {
         finish(with: state)
     }
 
+    /// After an answer of under 13: takes the match off the Lock Screen, a finished one's result too.
+    func endAll() {
+        stopFollowing()
+        latest = nil
+        mirroredSession = nil
+        enqueue {
+            for activity in MatchActivity.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        }
+    }
+
+    private var mayShowMatches: Bool {
+        AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver)
+    }
+
     // MARK: Lifecycle
 
     private func start(_ state: LiveMatchState) {
-        guard AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled, state.startDate > suppressedUntil else { return }
         do {
             let started = try MatchActivity.request(

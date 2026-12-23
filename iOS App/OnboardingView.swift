@@ -248,7 +248,7 @@ struct AgeQuestionSheet: View {
 /// Shown instead of the app to anyone under 13. Plain and final; nothing is collected or sent.
 struct AgeBlockedView: View {
     /// What the blocked screen says, and what Siri says instead of anything about matches.
-    static var message: String { String(localized: "Match Tracks isn’t available for your age yet.") }
+    nonisolated static var message: String { String(localized: "Match Tracks isn’t available for your age yet.") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {

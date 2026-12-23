@@ -54,7 +54,7 @@ struct WatchSettingsView: View {
                 }
             }
 
-            // The team comes from the player's own matches: under 13 nothing of it is shown.
+            // Under 13, the team isn't shown.
             if !connectivity.recordingPermission.endsRecording, let teamCode = connectivity.teamCode, !teamCode.isEmpty {
                 Section {
                     settingLabel(teamCode, systemImage: "person.3.fill", tint: WatchTheme.bench)
