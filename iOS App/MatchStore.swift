@@ -112,6 +112,15 @@ final class MatchStore: ObservableObject {
     var hasRecordedMatch: Bool { matches.contains(where: \.isOurs) }
     /// Ids of matches the player deleted whose workout stays in Health, so they stay out of the list.
     var hiddenMatchIdentifiers: Set<UUID> { hiddenMatchIDs }
+
+    /// Whether the player deleted this match, under the id it has now or the one the watch sent it with.
+    func isDeleted(_ summary: MatchSummary) -> Bool {
+        [summary.id, summary.record?.originalID ?? summary.id].contains(where: isDeleted(id:))
+    }
+
+    func isDeleted(id: UUID) -> Bool {
+        hiddenMatchIDs.contains(id) || AppGroup.deletedMatchRecords.contains(id)
+    }
     @Published private(set) var isLoading = false
     @Published var loadError: String?
     /// True once a full HealthKit refresh has completed at least once this launch. The Matches list
@@ -170,6 +179,8 @@ final class MatchStore: ObservableObject {
 
     /// Invoked with newly seen workout UUIDs so the app can auto-upload them.
     var onNewMatches: (([MatchSummary]) -> Void)?
+    /// Called once a match is deleted, with the match as it was.
+    var onMatchDeleted: ((MatchSummary) -> Void)?
     /// Invoked whenever the list has been read again.
     var onRefreshed: (() -> Void)?
 
@@ -967,6 +978,7 @@ final class MatchStore: ObservableObject {
             hiddenMatchIDs.insert(summary.id)
             Self.writeHiddenMatchIDs(hiddenMatchIDs)
         }
+        onMatchDeleted?(summary)
         try? FileManager.default.removeItem(at: AppGroup.matchRecordURL(for: summary.id))
         changedDuringRefresh?[summary.id] = .some(nil)
         SidelineVideoStore.shared.removeAll(for: summary.id)

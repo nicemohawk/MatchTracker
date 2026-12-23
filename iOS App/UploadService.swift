@@ -188,6 +188,8 @@ final class UploadService: ObservableObject {
                                 },
                                 membershipToken: { Self.membershipToken(of: $0) })
         self.queue = queue
+        // A match deleted while there was no queue, or by an earlier build, goes before anything can flush.
+        queue.discardDeletedMatches { [matches] in matches.isDeleted(id: $0) }
         // A launch after a crash between saving a renamed field and deleting the old one keeps the new one.
         let reissues = queue.fieldReissues
         fields.dropReissuedOriginals(reissues)
@@ -397,6 +399,11 @@ final class UploadService: ObservableObject {
                 sentIDs.remove(at: index)
             }
         }
+        // Loading takes a while, and the player may have deleted a match meanwhile.
+        for (index, summary) in summaries.filter({ sentIDs.contains($0.id) }).enumerated().reversed() where matches.isDeleted(summary) {
+            payloads.remove(at: index)
+            sentIDs.remove(at: index)
+        }
         guard !payloads.isEmpty else { status = String(localized: "Nothing to upload"); return }
         // Loading takes a while: if the player deleted their server data meanwhile, nothing is queued now.
         guard discardCount == discardedAllUploadsCount, deletionCount == ServerDataDeletion.requestCount(in: defaults),
@@ -460,6 +467,14 @@ final class UploadService: ObservableObject {
     func discardUploads(teamCodes: Set<String>) {
         makeQueueIfNeeded()
         queue?.discardMatches(teamCodes: teamCodes)
+        updateCounts()
+    }
+
+    /// A match the player deleted is no longer sent, held for a team or waiting offline, under either of its ids.
+    func discardUploads(of summary: MatchSummary) {
+        makeQueueIfNeeded()
+        queue?.discardMatches(ids: [summary.id, summary.record?.originalID ?? summary.id])
+        waitingForHealth.remove(summary.id)
         updateCounts()
     }
 
