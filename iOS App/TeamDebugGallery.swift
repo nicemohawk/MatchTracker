@@ -17,6 +17,9 @@ struct TeamDebugGallery: View {
     @State private var team = TeamModel()
     @State private var isShowingSheet = true
     @State private var confirmingCaptain: CaptainRequestLink?
+    /// `-WideAfter 20`: the Team screen gets the width of a large iPhone on its side after that many seconds.
+    @State private var isWide = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
         TabView {
@@ -25,6 +28,11 @@ struct TeamDebugGallery: View {
         .tint(Theme.turf)
         .sheet(item: $confirmingCaptain) { ConfirmCaptainView(link: $0) }
         .task { await prepare() }
+        .task {
+            guard let delay = UserDefaults.standard.string(forKey: "WideAfter").flatMap(Double.init) else { return }
+            try? await Task.sleep(for: .seconds(delay))
+            isWide = true
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -45,12 +53,12 @@ struct TeamDebugGallery: View {
         case "join": TeamView().sheet(isPresented: $isShowingSheet) { TeamJoinSheet() }
         case "create": TeamView().sheet(isPresented: $isShowingSheet) { TeamCreateSheet() }
         case "manage": TeamView().sheet(isPresented: $isShowingSheet) { TeamManageSheet(sharedName: "Red Dragons") }
-        default: TeamView()
+        default: TeamView().environment(\.horizontalSizeClass, isWide ? .regular : horizontalSizeClass)
         }
     }
 
     private func stack<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        NavigationStack { content() }
+        NavigationStack { content() }.showsTeamPaywall(teamCode: "K7QM2P")
     }
 
     private func prepare() async {

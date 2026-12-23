@@ -139,6 +139,29 @@ final class SmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Live"].isSelected, "The match did end meanwhile")
     }
 
+    /// A large iPhone turned on its side, or an iPad window resized, gets the other layout.
+    func testTheUnlockPageStaysWhenThePhoneIsTurned() {
+        app.launchArguments += ["-ageStatus", "over", "-MatchTrackerEntitleNone", "-TeamScreen", "home", "-TeamStub", "full", "-WideAfter", "50"]
+        app.launch()
+        handleHealthKitPrompt(app: app)
+        let matches = app.buttons["Team matches"]
+        XCTAssertTrue(app.navigationBars["Red Dragons"].waitForExistence(timeout: 15))
+        XCTAssertTrue(scrollUntilHittable(matches, in: app), "The row is further down the Team screen")
+        let sidebarRow = app.staticTexts["Leaderboard"]
+        XCTAssertFalse(sidebarRow.exists, "Only the wide layout has a sidebar")
+        matches.tap()
+        let unlock = app.buttons["Unlock with Team"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        unlock.tap()
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertFalse(close.waitForNonExistence(timeout: 50), "The layout has changed, and the page is still open")
+        close.tap()
+        XCTAssertTrue(app.navigationBars["Team Matches"].waitForExistence(timeout: 5), "On the same page as before")
+        app.navigationBars["Team Matches"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(sidebarRow.waitForExistence(timeout: 5), "The layout did change meanwhile")
+    }
+
     // MARK: - Steps
 
     private func generateSeason() {

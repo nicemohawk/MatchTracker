@@ -232,11 +232,10 @@ private struct GatedPreview: ViewModifier {
     let feature: GatedFeature
     let teamCode: String?
     let lockedNote: LocalizedStringKey?
-    /// Set by a screen that shows the paywall itself, because this view can go while somebody is buying.
-    let screenPaywall: Binding<Bool>?
     @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var matches: MatchStore
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.teamPaywall) private var teamPaywall
     @State private var showingPaywall = false
 
     private var isLocked: Bool {
@@ -270,7 +269,7 @@ private struct GatedPreview: ViewModifier {
 
     private var unlockButton: some View {
         Button {
-            if let screenPaywall { screenPaywall.wrappedValue = true } else { showingPaywall = true }
+            if feature.requiredTier == .team, let teamPaywall { teamPaywall.wrappedValue = true } else { showingPaywall = true }
         } label: {
             Label(feature.requiredTier == .team ? "Unlock with Team" : "Unlock with Plus", systemImage: "lock.fill")
                 .font(.headline)
@@ -293,16 +292,38 @@ private struct Obscured: ViewModifier {
 
 extension View {
     /// Locks `feature` behind a preview and one unlock button, unless the person has what it needs.
-    /// `lockedNote` says what happens to work of theirs that's behind the lock. A view that can go by itself, such as
-    /// a live list, passes `screenPaywall`, and its screen shows the paywall.
-    func gated(_ feature: GatedFeature, teamCode: String? = nil, lockedNote: LocalizedStringKey? = nil,
-               screenPaywall: Binding<Bool>? = nil) -> some View {
-        modifier(GatedPreview(feature: feature, teamCode: teamCode, lockedNote: lockedNote, screenPaywall: screenPaywall))
+    /// `lockedNote` says what happens to work of theirs that's behind the lock.
+    func gated(_ feature: GatedFeature, teamCode: String? = nil, lockedNote: LocalizedStringKey? = nil) -> some View {
+        modifier(GatedPreview(feature: feature, teamCode: teamCode, lockedNote: lockedNote))
     }
 
     /// Opens the paywall for `tier`.
     func paywall(isPresented: Binding<Bool>, tier: EntitlementTier, teamCode: String? = nil) -> some View {
         modifier(PaywallSheet(isPresented: isPresented, tier: tier, teamCode: teamCode))
+    }
+
+    /// Shows Team's paywall for every screen inside, which open it with `teamPaywall`. Those screens can go while
+    /// somebody is buying: a match ends, or the phone is turned.
+    func showsTeamPaywall(teamCode: String) -> some View { modifier(TeamPaywallHost(teamCode: teamCode)) }
+}
+
+extension EnvironmentValues {
+    /// Opens Team's paywall, where a screen further out shows it.
+    @Entry var teamPaywall: Binding<Bool>?
+}
+
+private struct TeamPaywallHost: ViewModifier {
+    let teamCode: String
+    @Environment(EntitlementStore.self) private var entitlements
+    @State private var isPresented = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.teamPaywall, $isPresented)
+            .paywall(isPresented: $isPresented, tier: .team, teamCode: teamCode)
+            // Somebody else may have paid meanwhile: ask when the paywall opens, and close it if there is nothing left to buy.
+            .onChange(of: isPresented) { if isPresented { Task { await entitlements.refreshTeamCoverage(teamCode: teamCode) } } }
+            .onChange(of: entitlements.hasTeamFeatures(for: teamCode)) { _, hasTeam in if hasTeam { isPresented = false } }
     }
 }
 
