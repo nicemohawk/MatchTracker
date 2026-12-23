@@ -25,6 +25,8 @@ struct MatchTrackerWatchApp: App {
         // Made before the settings were primed, so it read an empty history and would have held an
         // existing player at the setup message.
         ConnectivityManager.shared.recordingPermission = AppGroupStorage.recordingPermission
+        // A watch that was told "under 13" before this version still has the last match on its complications.
+        if !AgeStatus.mayShowMatchesOutsideTheApp(received: AppGroupStorage.ageStatus) { ConnectivityManager.reloadComplications() }
     }
 
     var body: some Scene {

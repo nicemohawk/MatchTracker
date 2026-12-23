@@ -14,20 +14,29 @@ enum WidgetStorage {
     static let containerURL = FileManager.default
         .containerURL(forSecurityApplicationGroupIdentifier: AppGroup.identifier)
 
+    /// What the phone last said about the player's age, kept in the same app group. Under 13, nothing of the player's own
+    /// matches is shown: read here, where everything is read, so a match that ends because of the answer can't bring it back.
+    static var mayShowMatches: Bool {
+        AgeStatus.mayShowMatchesOutsideTheApp(
+            received: UserDefaults(suiteName: AppGroup.identifier)?.string(forKey: "ageStatus").flatMap(AgeStatus.init(rawValue:)))
+    }
+
     static var lastMatch: LastMatchSnapshot? {
         KitColors.refresh()
+        guard mayShowMatches else { return nil }
         return containerURL.flatMap(LastMatchSnapshot.load)
     }
 
     /// The format a tap on Start will begin, guessed exactly as the app guesses it.
     static func likelyFormat(on date: Date) -> MatchFormat {
-        UserDefaults(suiteName: AppGroup.identifier)?.data(forKey: "formatHistory")
+        guard mayShowMatches else { return .match }
+        return UserDefaults(suiteName: AppGroup.identifier)?.data(forKey: "formatHistory")
             .flatMap { try? JSONDecoder().decode(FormatHistory.self, from: $0) }?
             .predicted(on: date) ?? .match
     }
 
     static var fields: [FieldModel] {
-        guard let containerURL else { return [] }
+        guard mayShowMatches, let containerURL else { return [] }
         let store = FieldStore(directory: containerURL)
         try? store.load()
         return store.fields

@@ -59,6 +59,17 @@ final class MatchReminders: NSObject {
         return status == .provisional || status == .notDetermined
     }
 
+    /// The questions about matches that are waiting or already shown: an answer of under 13 takes them away.
+    func removeReviewRequests() {
+        Task {
+            let prefix = Self.identifierPrefix
+            let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
+            center.removePendingNotificationRequests(withIdentifiers: pending)
+            let delivered = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+            center.removeDeliveredNotifications(withIdentifiers: delivered)
+        }
+    }
+
     /// - Returns: Whether they said yes.
     func askToRemind() async -> Bool {
         (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
@@ -79,7 +90,8 @@ final class MatchReminders: NSObject {
         AppGroup.defaults.set(Array(asked.suffix(50)), forKey: Self.promptedKey)
     }
 
-    private static func identifier(for startDate: Date) -> String { "review-\(Int(startDate.timeIntervalSince1970))" }
+    private static let identifierPrefix = "review-"
+    private static func identifier(for startDate: Date) -> String { "\(identifierPrefix)\(Int(startDate.timeIntervalSince1970))" }
 
     /// What's worth asking about a match, or nil when it's all been said.
     private struct Question {

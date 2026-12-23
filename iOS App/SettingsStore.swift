@@ -421,6 +421,7 @@ final class SettingsStore: ObservableObject {
         // Tells the watch, which stops recording for anyone under 13.
         Task { @MainActor in
             AppEnvironment.current?.settingsChanged()
+            if self.isUnderThirteen { SystemSurfaces.eraseForUnderThirteen() }
             if self.isThirteenOrOver == true { await AppEnvironment.current?.ageAnsweredThirteenOrOver() }
         }
     }
