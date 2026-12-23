@@ -853,13 +853,13 @@
         }
       }
     },
-    "Match Tracks needs permission to record workouts. Allow it under Health in the Watch app." : {
+    "Match Tracks needs permission to record. See Settings, then Health, in Match Tracks on your iPhone." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Match Tracks needs permission to record workouts. Allow it under Health in the Watch app."
+            "value" : "Match Tracks needs permission to record. See Settings, then Health, in Match Tracks on your iPhone."
           }
         }
       }
