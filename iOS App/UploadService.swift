@@ -217,6 +217,9 @@ final class UploadService: ObservableObject {
         let idBefore = DeviceRegistration.credentials.deviceID
         let marksBefore = settings.teamRejoin
         await serverDeletion?.stopWaiting { await DeviceRegistration.registrar.startAsNewDevice(insteadOf: $0) }
+        // What was announced before the player asked to delete is never sent. Matches played during the wait were not
+        // offered either, as before the list existed.
+        matchesToOffer = []
         // Giving up on a deletion is not a new phone: only what this change marked goes. Nothing goes when the id stayed.
         if TeamRejoin.clearsMarksAfterStoppingWaiting(idBefore: idBefore, idAfter: DeviceRegistration.credentials.deviceID) {
             settings.changeTeamRejoin { $0.undoMarks(addedSince: marksBefore) }
@@ -326,9 +329,11 @@ final class UploadService: ObservableObject {
     func autoUpload(_ summaries: [MatchSummary]) {
         guard DeviceRegistration.isSendingPermitted, !isHoldingForServerDeletion else { return }
         // Only a team can see matches, so without one they stay on the phone.
-        let pending = summaries.filter { !uploadedIDs.contains($0.id) && teamCode(for: $0) != nil }
+        // One that an upload is being made for is left to it: the age answer must not send a match twice.
+        let candidates = summaries.filter { !beingOffered.contains($0.id) }
+        let pending = candidates.filter { !uploadedIDs.contains($0.id) && teamCode(for: $0) != nil }
         // Done with: sent already, or for no team.
-        matchesToOffer.subtract(summaries.map(\.id).filter { id in !pending.contains { $0.id == id } })
+        matchesToOffer.subtract(candidates.map(\.id).filter { id in !pending.contains { $0.id == id } })
         guard !pending.isEmpty else { return }
         beingOffered.formUnion(pending.map(\.id))
         Task {
@@ -346,6 +351,11 @@ final class UploadService: ObservableObject {
     private var matchesToOffer: Set<UUID> {
         get { Set((defaults.stringArray(forKey: "matchesWaitingForHealth") ?? []).compactMap(UUID.init(uuidString:))) }
         set { if newValue != matchesToOffer { defaults.set(newValue.map(\.uuidString), forKey: "matchesWaitingForHealth") } }
+    }
+
+    /// A match the phone moved to its workout's id is still to be offered, under the new id.
+    func matchMoved(from oldID: UUID, to newID: UUID) {
+        matchesToOffer = MatchesToOffer.moving(matchesToOffer, from: oldID, to: newID)
     }
 
     /// Written down before a match is announced as new, so it is still offered if nothing came of it this time.
@@ -398,6 +408,7 @@ final class UploadService: ObservableObject {
 
         var payloads: [MatchPayload] = []
         var sentIDs: [UUID] = []
+        var missingRoute: [UUID] = []
         for summary in summaries {
             let detail = matches.detailModel(for: summary)
             await detail.load()
@@ -405,13 +416,18 @@ final class UploadService: ObservableObject {
             // `matchesToOffer`, so it is tried again after the next refresh; one that wasn't is not tried again by itself.
             guard detail.state == .loaded else { continue }
             guard await !matches.isMissingRoute(detail) else {
-                matchesToOffer.insert(summary.id)
+                missingRoute.append(summary.id)
                 continue
             }
             payloads.append(buildPayload(summary: summary, detail: detail))
             sentIDs.append(summary.id)
         }
 
+        // Kept to be offered again, unless the player asked for their server data to go while the details loaded:
+        // that cleared the list for good.
+        if discardCount == discardedAllUploadsCount, deletionCount == ServerDataDeletion.requestCount(in: defaults), !isHoldingForServerDeletion {
+            matchesToOffer.formUnion(missingRoute)
+        }
         // Loading takes a while, and the player may have left the team meanwhile.
         for (index, summary) in summaries.filter({ sentIDs.contains($0.id) }).enumerated().reversed() {
             payloads[index].teamCode = teamCode(for: summary)
@@ -496,8 +512,9 @@ final class UploadService: ObservableObject {
     /// A match the player deleted is no longer sent, held for a team or waiting offline, under either of its ids.
     func discardUploads(of summary: MatchSummary) {
         makeQueueIfNeeded()
-        queue?.discardMatches(ids: [summary.id, summary.record?.originalID ?? summary.id])
-        matchesToOffer.remove(summary.id)
+        let ids = [summary.id, summary.record?.originalID ?? summary.id]
+        queue?.discardMatches(ids: Set(ids))
+        matchesToOffer.subtract(ids)
         updateCounts()
     }
 

@@ -156,6 +156,7 @@ final class AppEnvironment: ObservableObject {
         matches.onNewMatches = { [weak uploads] summaries in
             uploads?.autoUpload(summaries)
         }
+        matches.onMatchMoved = { [weak uploads] oldID, newID in uploads?.matchMoved(from: oldID, to: newID) }
         matches.onMatchDeleted = { [weak uploads] summary in uploads?.discardUploads(of: summary) }
         matches.onRefreshed = { [weak uploads] in uploads?.sendMatchesReadableAgain() }
         connectivity.onMatchRecordReceived = { [weak matches] record in

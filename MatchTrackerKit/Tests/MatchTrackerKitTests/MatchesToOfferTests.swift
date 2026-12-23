@@ -20,4 +20,9 @@ final class MatchesToOfferTests: XCTestCase {
         let waiting: Set = [first, second]
         XCTAssertEqual(MatchesToOffer.stillToOffer(waiting: waiting, sent: [], deleted: [], notForATeam: []), waiting)
     }
+
+    func testAMatchThatMovesToItsWorkoutsIdIsStillOfferedUnderTheNewOne() {
+        XCTAssertEqual(MatchesToOffer.moving([first, second], from: first, to: third), [second, third])
+        XCTAssertEqual(MatchesToOffer.moving([second], from: first, to: third), [second], "not on the list: nothing is added")
+    }
 }
