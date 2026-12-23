@@ -308,7 +308,7 @@ struct SettingsView: View {
             if let exportMessage {
                 Text(exportMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
             }
-            Text("Every match on this iPhone with its score, events and notes, and what our server has. It leaves out team codes, other people’s names and ids that our server holds, map locations, heart rate and purchase records; write to us if you want those. What you or your coach typed is kept as it is. Routes and heart rate are in Apple Health, except for a match your watch had to recover. Match Tracks can’t read this file back in yet.")
+            Text("Every match on this iPhone with its score, events and notes, and what our server has. It leaves out team codes, other people’s names and ids that our server holds, map locations, heart rate and purchase records. Write to us if you want your own map locations, heart rate or purchase records. What you or your coach typed is kept as it is. Routes and heart rate are in Apple Health, except for a match your watch had to recover. Match Tracks can’t read this file back in yet.")
                 .font(.footnote).foregroundStyle(Theme.secondaryLabel)
             Button(role: .destructive) {
                 // What is held is asked again first, for two seconds at most; the dialog shows what there is, and deleting is never held up.
