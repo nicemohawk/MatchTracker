@@ -209,6 +209,9 @@ public struct TeamStats: Codable, Sendable {
     public var teamName: String?
     public var players: [Player]
 
+    /// Whether anybody has shared a match with the team.
+    public var hasMatches: Bool { players.contains { $0.matchesPlayed > 0 } }
+
     public init(teamCode: String, teamName: String? = nil, players: [Player]) {
         self.teamCode = teamCode
         self.teamName = teamName

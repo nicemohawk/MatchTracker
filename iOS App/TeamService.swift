@@ -8,6 +8,12 @@ import MatchTrackerKit
 @MainActor
 enum TeamService {
     static func stats(code: String, since: Date? = nil) async throws -> TeamStats {
+        let stats = try await fetchStats(code: code, since: since)
+        noteMatches?({ $0.note(stats, for: code) })
+        return stats
+    }
+
+    private static func fetchStats(code: String, since: Date?) async throws -> TeamStats {
         #if DEBUG
         if let stub = TeamStub.current { return try await stub.stats(code: code, since: since) }
         #endif
@@ -61,6 +67,12 @@ enum TeamService {
     }
 
     static func events(code: String, sinceHours: Int) async throws -> [TeamEvent] {
+        let events = try await fetchEvents(code: code, sinceHours: sinceHours)
+        noteMatches?({ $0.note(events, for: code) })
+        return events
+    }
+
+    private static func fetchEvents(code: String, sinceHours: Int) async throws -> [TeamEvent] {
         #if DEBUG
         if let stub = TeamStub.current { return try await stub.events() }
         #endif
@@ -77,6 +89,8 @@ enum TeamService {
 
     /// Hears that a team's Team features are off, so its screens show the lock rather than an error.
     @MainActor static var onTeamLocked: ((String) -> Void)?
+    /// Takes what an answer says about which teams have matches.
+    static var noteMatches: (((inout TeamsWithMatches) -> Void) -> Void)?
 
     /// The server answered `402 team_subscription_required` for this team.
     static func teamIsLocked(_ code: String) {

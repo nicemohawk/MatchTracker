@@ -226,10 +226,12 @@ private struct Pitch: View {
 
 /// Shows `feature` as it is when it's unlocked. When it's locked, shows it as a preview of real content, hidden
 /// behind a blur (a solid redaction when Reduce Transparency is on), with one button that opens the paywall.
-/// Nothing is locked before the first match has been recorded with Match Tracks.
+/// Nothing is locked before the player's first match recorded with Match Tracks, or the team's first shared match for
+/// a team's features.
 private struct GatedPreview: ViewModifier {
     let feature: GatedFeature
     let teamCode: String?
+    let lockedNote: LocalizedStringKey?
     @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var matches: MatchStore
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -245,7 +247,19 @@ private struct GatedPreview: ViewModifier {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .modifier(Obscured(isSolid: reduceTransparency))
-                .overlay { unlockButton }
+                .overlay {
+                    VStack(spacing: 12) {
+                        unlockButton
+                        if let lockedNote {
+                            Text(lockedNote)
+                                .font(.subheadline)
+                                .multilineTextAlignment(.center)
+                                .padding(12)
+                                .background(Theme.surface, in: .rect(cornerRadius: 12))
+                        }
+                    }
+                    .padding()
+                }
                 .paywall(isPresented: $showingPaywall, tier: feature.requiredTier, teamCode: teamCode)
         } else {
             content
@@ -260,7 +274,6 @@ private struct GatedPreview: ViewModifier {
                 .font(.headline)
         }
         .buttonStyle(.prominentAction)
-        .padding()
     }
 }
 
@@ -278,8 +291,9 @@ private struct Obscured: ViewModifier {
 
 extension View {
     /// Locks `feature` behind a preview and one unlock button, unless the person has what it needs.
-    func gated(_ feature: GatedFeature, teamCode: String? = nil) -> some View {
-        modifier(GatedPreview(feature: feature, teamCode: teamCode))
+    /// `lockedNote` says what happens to work of theirs that's behind the lock.
+    func gated(_ feature: GatedFeature, teamCode: String? = nil, lockedNote: LocalizedStringKey? = nil) -> some View {
+        modifier(GatedPreview(feature: feature, teamCode: teamCode, lockedNote: lockedNote))
     }
 
     /// Opens the paywall for `tier`.
