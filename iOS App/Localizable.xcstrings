@@ -111,13 +111,13 @@
         }
       }
     },
-    "%@ Ask for a new invite, or leave it in Manage Team. The code here is %@." : {
+    "%@ Ask for a new invite, or leave it in Manage Team. The invite code here is %@." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%@ Ask for a new invite, or leave it in Manage Team. The code here is %@."
+            "value" : "%@ Ask for a new invite, or leave it in Manage Team. The invite code here is %@."
           }
         }
       }
@@ -199,13 +199,13 @@
         }
       }
     },
-    "%@ Matches you've already shared stay with the team, and it carries on without you. You can rejoin with the code." : {
+    "%@ Matches you've already shared stop showing in the team's season. The team carries on without you. You can rejoin with the code." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%@ Matches you've already shared stay with the team, and it carries on without you. You can rejoin with the code."
+            "value" : "%@ Matches you've already shared stop showing in the team's season. The team carries on without you. You can rejoin with the code."
           }
         }
       }
@@ -324,9 +324,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%@, %lld minutes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@, %lld minute"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@, %lld minutes"
+                }
+              }
+            }
           }
         }
       }
@@ -456,9 +468,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%@. %lld minutes in total. Match by match, oldest first: %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@. %lld minute in total. Match by match, oldest first: %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@. %lld minutes in total. Match by match, oldest first: %@"
+                }
+              }
+            }
           }
         }
       }
@@ -631,6 +655,144 @@
         }
       }
     },
+    "%lld matches are waiting for a team you're no longer on." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld match is waiting for a team you're no longer on."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld matches are waiting for a team you're no longer on."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld matches are waiting for your team to let you back in." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld match is waiting for your team to let you back in."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld matches are waiting for your team to let you back in."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld matches waiting to be sent won't be sent. They stay in your match history." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld match waiting to be sent won't be sent. It stays in your match history."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld matches waiting to be sent won't be sent. They stay in your match history."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld matches were sent without your team, so your teammates can't see them." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld match was sent without your team, so your teammates can't see it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld matches were sent without your team, so your teammates can't see them."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld matches will be sent when Match Tracks has checked your team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld match will be sent when Match Tracks has checked your team."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld matches will be sent when Match Tracks has checked your team."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld matches will be sent when your captain approves you." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld match will be sent when your captain approves you."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld matches will be sent when your captain approves you."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld min" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -657,9 +819,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%lld minutes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld minute"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld minutes"
+                }
+              }
+            }
           }
         }
       }
@@ -724,9 +898,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%lld runs an hour"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld run an hour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld runs an hour"
+                }
+              }
+            }
           }
         }
       }
@@ -735,9 +921,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%lld runs, %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld run, %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld runs, %@"
+                }
+              }
+            }
           }
         }
       }
@@ -746,9 +944,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%lld runs. %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld run. %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld runs. %@"
+                }
+              }
+            }
           }
         }
       }
@@ -977,6 +1187,17 @@
         }
       }
     },
+    "1. Open the Settings app and tap Privacy & Security." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "1. Open the Settings app and tap Privacy & Security."
+          }
+        }
+      }
+    },
     "2. Tap Apps, then Match Tracks." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -984,6 +1205,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "2. Tap Apps, then Match Tracks."
+          }
+        }
+      }
+    },
+    "2. Tap Health, then Match Tracks." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "2. Tap Health, then Match Tracks."
           }
         }
       }
@@ -999,13 +1231,24 @@
         }
       }
     },
-    "3. Tap Turn On All." : {
+    "3. Tap Change Access and turn everything on." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "3. Tap Turn On All."
+            "value" : "3. Tap Change Access and turn everything on."
+          }
+        }
+      }
+    },
+    "3. Turn everything on." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "3. Turn everything on."
           }
         }
       }
@@ -1032,13 +1275,13 @@
         }
       }
     },
-    "A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team." : {
+    "A team that asks for guardian consent can't stop asking." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "A shared match's route, average heart rate and effort also go to the Match Tracks server, which uses the route to map fields. They aren't shown to your team."
+            "value" : "A team that asks for guardian consent can't stop asking."
           }
         }
       }
@@ -1323,9 +1566,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "All %lld runs"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld run"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "All %lld runs"
+                }
+              }
+            }
           }
         }
       }
@@ -1462,13 +1717,13 @@
         }
       }
     },
-    "Anyone who joins sees the team right away, with or without a watch. Players appear after their first match. Your team code is %@." : {
+    "Anyone who joins sees the team right away, with or without a watch. Players appear after their first match. Your invite code is %@." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Anyone who joins sees the team right away, with or without a watch. Players appear after their first match. Your team code is %@."
+            "value" : "Anyone who joins sees the team right away, with or without a watch. Players appear after their first match. Your invite code is %@."
           }
         }
       }
@@ -1491,17 +1746,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Anyone with the code can join and see the team, so send it to people you play with."
-          }
-        }
-      }
-    },
-    "Anyone with the team code can join and see all of this, so only send it to people you play with. For a child, initials or a nickname are enough." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Anyone with the team code can join and see all of this, so only send it to people you play with. For a child, initials or a nickname are enough."
           }
         }
       }
@@ -1782,6 +2026,39 @@
         }
       }
     },
+    "Blocked by you" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Blocked by you"
+          }
+        }
+      }
+    },
+    "Blocked People" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Blocked People"
+          }
+        }
+      }
+    },
+    "Blocked player" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Blocked player"
+          }
+        }
+      }
+    },
     "Bottom" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1982,17 +2259,6 @@
         }
       }
     },
-    "Captain, no matches yet" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Captain, no matches yet"
-          }
-        }
-      }
-    },
     "Change" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -2110,6 +2376,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Check the rules"
+          }
+        }
+      }
+    },
+    "Checking your subscriptions" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Checking your subscriptions"
           }
         }
       }
@@ -2246,17 +2523,6 @@
         }
       }
     },
-    "Code %@" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Code %@"
-          }
-        }
-      }
-    },
     "Color" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -2330,6 +2596,61 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Contact Support"
+          }
+        }
+      }
+    },
+    "Contact Us" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Contact Us"
+          }
+        }
+      }
+    },
+    "Contact us about moving the subscription" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Contact us about moving the subscription"
+          }
+        }
+      }
+    },
+    "Contact us about rejoining the team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Contact us about rejoining the team"
+          }
+        }
+      }
+    },
+    "Contact us before switching phones as captain" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Contact us before switching phones as captain"
+          }
+        }
+      }
+    },
+    "Contact us before you switch phones." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Contact us before you switch phones."
           }
         }
       }
@@ -2818,13 +3139,13 @@
         }
       }
     },
-    "Deletion requested. You’re no longer on any team." : {
+    "Deleting your data unlinks your Plus subscription from our server. The subscription itself isn't cancelled." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Deletion requested. You’re no longer on any team."
+            "value" : "Deleting your data unlinks your Plus subscription from our server. The subscription itself isn't cancelled."
           }
         }
       }
@@ -2979,6 +3300,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Distance sprinting"
+          }
+        }
+      }
+    },
+    "Don't Send" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Don't Send"
+          }
+        }
+      }
+    },
+    "Don't send these matches?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Don't send these matches?"
           }
         }
       }
@@ -3370,6 +3713,17 @@
         }
       }
     },
+    "Family Sharing isn't supported for this subscription." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Family Sharing isn't supported for this subscription."
+          }
+        }
+      }
+    },
     "Farthest" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -3612,13 +3966,13 @@
         }
       }
     },
-    "For someone without Match Tracks. The name stays on this device." : {
+    "For someone without Match Tracks. The name isn't sent to your team." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "For someone without Match Tracks. The name stays on this device."
+            "value" : "For someone without Match Tracks. The name isn't sent to your team."
           }
         }
       }
@@ -3833,6 +4187,17 @@
         }
       }
     },
+    "Getting a New Phone?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Getting a New Phone?"
+          }
+        }
+      }
+    },
     "Getting there and going home are left out." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -3954,17 +4319,6 @@
         }
       }
     },
-    "Goals, cards, flags and notes you log" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Goals, cards, flags and notes you log"
-          }
-        }
-      }
-    },
     "Going back to %@. Start with a history." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -3983,6 +4337,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Going home is left out."
+          }
+        }
+      }
+    },
+    "Got It" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Got It"
           }
         }
       }
@@ -4152,6 +4517,17 @@
         }
       }
     },
+    "Health shares your data with Match Tracks from %@ on, so older matches may be missing. To share all of it, open the Settings app, tap Privacy & Security, Health, Match Tracks, then Change Access." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Health shares your data with Match Tracks from %@ on, so older matches may be missing. To share all of it, open the Settings app, tap Privacy & Security, Health, Match Tracks, then Change Access."
+          }
+        }
+      }
+    },
     "Heart rate" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -4170,6 +4546,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Heart rate %lld"
+          }
+        }
+      }
+    },
+    "Heart rate or effort" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Heart rate or effort"
           }
         }
       }
@@ -4394,6 +4781,50 @@
         }
       }
     },
+    "If matches are missing or can’t be saved" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If matches are missing or can’t be saved"
+          }
+        }
+      }
+    },
+    "If the old phone still has the app: leaving the team there removes those matches from the team's season." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If the old phone still has the app: leaving the team there removes those matches from the team's season."
+          }
+        }
+      }
+    },
+    "If you pay for a subscription" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If you pay for a subscription"
+          }
+        }
+      }
+    },
+    "If you're the captain" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If you're the captain"
+          }
+        }
+      }
+    },
     "Import" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -4557,6 +4988,39 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Invite a Teammate"
+          }
+        }
+      }
+    },
+    "Invite code" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite code"
+          }
+        }
+      }
+    },
+    "Invite code %@" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite code %@"
+          }
+        }
+      }
+    },
+    "Invite code or invite message" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invite code or invite message"
           }
         }
       }
@@ -4748,6 +5212,17 @@
         }
       }
     },
+    "Join the team with the invite code. If your team approves new players, your captain lets you in." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Join the team with the invite code. If your team approves new players, your captain lets you in."
+          }
+        }
+      }
+    },
     "Joining" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -4799,6 +5274,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Keep the moments from the sideline."
+          }
+        }
+      }
+    },
+    "Keep this phone's entry" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Keep this phone's entry"
           }
         }
       }
@@ -5001,13 +5487,24 @@
         }
       }
     },
-    "Leaving stops sharing. Delete My Server Data in Settings removes what you've already shared." : {
+    "Leave the team on this phone" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Leaving stops sharing. Delete My Server Data in Settings removes what you've already shared."
+            "value" : "Leave the team on this phone"
+          }
+        }
+      }
+    },
+    "Leaving stops sharing, and what you've already shared stops showing in the team's season. Delete My Server Data in Settings removes it from our server." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Leaving stops sharing, and what you've already shared stops showing in the team's season. Delete My Server Data in Settings removes it from our server."
           }
         }
       }
@@ -5085,17 +5582,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Live match. %@. %@."
-          }
-        }
-      }
-    },
-    "Live positions. " : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Live positions. "
           }
         }
       }
@@ -5386,6 +5872,17 @@
         }
       }
     },
+    "Match Not Available" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Not Available"
+          }
+        }
+      }
+    },
     "Match replay" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5441,6 +5938,39 @@
         }
       }
     },
+    "Match Tracks couldn't read the blocks saved on this iPhone. The blocks our server has still work." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks couldn't read the blocks saved on this iPhone. The blocks our server has still work."
+          }
+        }
+      }
+    },
+    "Match Tracks couldn't read your saved blocks." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks couldn't read your saved blocks."
+          }
+        }
+      }
+    },
+    "Match Tracks couldn't set up teams on this device. Your matches are safe. Tap Try Again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks couldn't set up teams on this device. Your matches are safe. Tap Try Again."
+          }
+        }
+      }
+    },
     "Match Tracks couldn’t load the subscription from the App Store. Try again in a moment." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5463,6 +5993,17 @@
         }
       }
     },
+    "Match Tracks couldn’t read your workouts from Health. You can import them later from Settings." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks couldn’t read your workouts from Health. You can import them later from Settings."
+          }
+        }
+      }
+    },
     "Match Tracks found this outline in satellite imagery." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5481,6 +6022,39 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Match Tracks hasn’t been set up with Health yet. It reads your soccer workouts, routes, distance, energy and heart rate, and saves the matches you record."
+          }
+        }
+      }
+    },
+    "Match Tracks is waiting for our server to confirm that your data is deleted. Consent can be recorded after that." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks is waiting for our server to confirm that your data is deleted. Consent can be recorded after that."
+          }
+        }
+      }
+    },
+    "Match Tracks is waiting for our server to confirm that your data is deleted. Export will be available again after that." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks is waiting for our server to confirm that your data is deleted. Export will be available again after that."
+          }
+        }
+      }
+    },
+    "Match Tracks is waiting for our server to confirm that your data is deleted. Teams will be available again after that." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks is waiting for our server to confirm that your data is deleted. Teams will be available again after that."
           }
         }
       }
@@ -5514,6 +6088,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Match Tracks matches"
+          }
+        }
+      }
+    },
+    "Match Tracks needs permission to save Workout Effort. Health in Match Tracks’ settings shows how to allow it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match Tracks needs permission to save Workout Effort. Health in Match Tracks’ settings shows how to allow it."
           }
         }
       }
@@ -5584,6 +6169,17 @@
         }
       }
     },
+    "Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them."
+          }
+        }
+      }
+    },
     "Matches found" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5628,17 +6224,6 @@
         }
       }
     },
-    "Matches stay on your devices unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines and names, so other players don’t have to draw them." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Matches stay on your devices unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines and names, so other players don’t have to draw them."
-          }
-        }
-      }
-    },
     "Matches you record from now on are shared with this team. Ones you've already played stay yours." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -5646,17 +6231,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Matches you record from now on are shared with this team. Ones you've already played stay yours."
-          }
-        }
-      }
-    },
-    "MatchTracker couldn’t read your workouts from Health. You can import them later from Settings." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "MatchTracker couldn’t read your workouts from Health. You can import them later from Settings."
           }
         }
       }
@@ -6200,6 +6774,17 @@
         }
       }
     },
+    "No one is blocked" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No one is blocked"
+          }
+        }
+      }
+    },
     "No past matches turned up in Health, so your first one starts here. If you expected some, check Health in Settings." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -6222,13 +6807,13 @@
         }
       }
     },
-    "No team has that code. Check it with whoever sent it." : {
+    "No team found for that code. Ask your captain for the current invite code." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "No team has that code. Check it with whoever sent it."
+            "value" : "No team found for that code. Ask your captain for the current invite code."
           }
         }
       }
@@ -6453,6 +7038,17 @@
         }
       }
     },
+    "Not shared until you share it. Drop one player on another to swap." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not shared until you share it. Drop one player on another to swap."
+          }
+        }
+      }
+    },
     "Not square yet. Put each corner on a corner of the field." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -6585,13 +7181,13 @@
         }
       }
     },
-    "Nothing was imported. Make sure Match Tracks can read your workouts in the Health app." : {
+    "Nothing was imported. Check Health in Match Tracks’ settings, then try again." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Nothing was imported. Make sure Match Tracks can read your workouts in the Health app."
+            "value" : "Nothing was imported. Check Health in Match Tracks’ settings, then try again."
           }
         }
       }
@@ -6662,6 +7258,17 @@
         }
       }
     },
+    "On teams that require approval, the captain decides who joins. Open teams let in anyone with the invite code. Everyone on the team sees all of this. For a child, initials or a nickname are enough." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "On teams that require approval, the captain decides who joins. Open teams let in anyone with the invite code. Everyone on the team sees all of this. For a child, initials or a nickname are enough."
+          }
+        }
+      }
+    },
     "On the bench" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -6669,6 +7276,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "On the bench"
+          }
+        }
+      }
+    },
+    "On the new phone" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "On the new phone"
           }
         }
       }
@@ -6691,6 +7309,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "On the pitch"
+          }
+        }
+      }
+    },
+    "On this phone" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "On this phone"
           }
         }
       }
@@ -6761,13 +7390,24 @@
         }
       }
     },
-    "Only on this device until you share it. Drop one player on another to swap." : {
+    "Only the captain or a coach can add notes." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Only on this device until you share it. Drop one player on another to swap."
+            "value" : "Only the captain or a coach can add notes."
+          }
+        }
+      }
+    },
+    "Only the team's owner can do that." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only the team's owner can do that."
           }
         }
       }
@@ -6856,6 +7496,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Open Strava's upload page, sign in and choose that file."
+          }
+        }
+      }
+    },
+    "Opened from a link. Check the code with your captain." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Opened from a link. Check the code with your captain."
           }
         }
       }
@@ -7495,6 +8146,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Recent results, oldest first: "
+          }
+        }
+      }
+    },
+    "Recommended until the season ends. The squad shows you twice, and your season so far stays in the team's totals." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Recommended until the season ends. The squad shows you twice, and your season so far stays in the team's totals."
           }
         }
       }
@@ -8258,6 +8920,17 @@
         }
       }
     },
+    "Share this pitch’s outline so teammates and nearby players get it automatically?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Share this pitch’s outline so teammates and nearby players get it automatically?"
+          }
+        }
+      }
+    },
     "Shared picture" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8632,6 +9305,17 @@
         }
       }
     },
+    "Start Again" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start Again"
+          }
+        }
+      }
+    },
     "Start at kickoff" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8709,6 +9393,17 @@
         }
       }
     },
+    "Start this team again?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start this team again?"
+          }
+        }
+      }
+    },
     "Start with 7 days free. Cancel any time." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8731,6 +9426,17 @@
         }
       }
     },
+    "Stay on the Team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stay on the Team"
+          }
+        }
+      }
+    },
     "Sticker" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -8738,6 +9444,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Sticker"
+          }
+        }
+      }
+    },
+    "Still on %@?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Still on %@?"
+          }
+        }
+      }
+    },
+    "Still on this team?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Still on this team?"
           }
         }
       }
@@ -8793,6 +9521,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Stop Using Calendar"
+          }
+        }
+      }
+    },
+    "Stop Waiting" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stop Waiting"
+          }
+        }
+      }
+    },
+    "Stop waiting?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Stop waiting?"
           }
         }
       }
@@ -9018,17 +9768,6 @@
         }
       }
     },
-    "Tap Turn On All" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Tap Turn On All"
-          }
-        }
-      }
-    },
     "Team" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9047,39 +9786,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Team %@"
-          }
-        }
-      }
-    },
-    "Team code" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Team code"
-          }
-        }
-      }
-    },
-    "Team code %@" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Team code %@"
-          }
-        }
-      }
-    },
-    "Team code or invite message" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Team code or invite message"
           }
         }
       }
@@ -9238,6 +9944,17 @@
         }
       }
     },
+    "Teams are paused" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Teams are paused"
+          }
+        }
+      }
+    },
     "Teams aren't available on this device" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9256,6 +9973,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Teams aren't available on this device."
+          }
+        }
+      }
+    },
+    "Teams aren't available until you've answered the age question in Settings." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Teams aren't available until you've answered the age question in Settings."
           }
         }
       }
@@ -9348,17 +10076,6 @@
         }
       }
     },
-    "That team isn't taking requests any more." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "That team isn't taking requests any more."
-          }
-        }
-      }
-    },
     "That Team subscription has ended. Renew it, then try again." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9421,6 +10138,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "The clip couldn’t be cut from its video."
+          }
+        }
+      }
+    },
+    "The date and start time of each match, and every event in it: the goals, cards, flags and notes you log, and the substitutions, half time, start and end the app detects" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The date and start time of each match, and every event in it: the goals, cards, flags and notes you log, and the substitutions, half time, start and end the app detects"
+          }
+        }
+      }
+    },
+    "The deletion isn’t confirmed. Your data may still be on our server. Contact us and we’ll delete it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The deletion isn’t confirmed. Your data may still be on our server. Contact us and we’ll delete it."
           }
         }
       }
@@ -9491,6 +10230,117 @@
         }
       }
     },
+    "The server has deleted what this iPhone uploaded, including %lld team events. Your matches stay on this iPhone, and you’re no longer on any team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The server has deleted what this iPhone uploaded, including %lld team event. Your matches stay on this iPhone, and you’re no longer on any team."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The server has deleted what this iPhone uploaded, including %lld team events. Your matches stay on this iPhone, and you’re no longer on any team."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "The server has deleted what this iPhone uploaded. Your matches stay on this iPhone, and you’re no longer on any team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server has deleted what this iPhone uploaded. Your matches stay on this iPhone, and you’re no longer on any team."
+          }
+        }
+      }
+    },
+    "The server hasn’t confirmed the deletion yet, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away, nothing new will be sent, and Match Tracks will keep trying." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server hasn’t confirmed the deletion yet, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away, nothing new will be sent, and Match Tracks will keep trying."
+          }
+        }
+      }
+    },
+    "The server hasn’t confirmed the deletion, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away and nothing new will be sent. If this doesn’t change, write to us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server hasn’t confirmed the deletion, so nothing is known to be deleted there. Uploads waiting on this iPhone were thrown away and nothing new will be sent. If this doesn’t change, write to us."
+          }
+        }
+      }
+    },
+    "The server refused %lld of %lld matches" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server refused %lld of %lld matches"
+          }
+        }
+      }
+    },
+    "The server refused %lld uploads. They stay on this phone." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server refused %lld uploads. They stay on this phone."
+          }
+        }
+      }
+    },
+    "The server refused 1 upload. It stays on this phone." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server refused 1 upload. It stays on this phone."
+          }
+        }
+      }
+    },
+    "The team service couldn't use that. Check it, update Match Tracks if it's out of date, and try again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The team service couldn't use that. Check it, update Match Tracks if it's out of date, and try again."
+          }
+        }
+      }
+    },
+    "The team service is busy. Try again in a few minutes." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The team service is busy. Try again in a few minutes."
+          }
+        }
+      }
+    },
     "The team service isn't answering. Your own matches are safe." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9498,6 +10348,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "The team service isn't answering. Your own matches are safe."
+          }
+        }
+      }
+    },
+    "The team service turned down your request to join. Open the team and tap Try Again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The team service turned down your request to join. Open the team and tap Try Again."
           }
         }
       }
@@ -9521,6 +10382,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Them"
+          }
+        }
+      }
+    },
+    "them" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "them"
           }
         }
       }
@@ -9569,6 +10441,17 @@
         }
       }
     },
+    "They stay in your match history on this iPhone." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "They stay in your match history on this iPhone."
+          }
+        }
+      }
+    },
     "This device can't record movies right now." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9591,6 +10474,17 @@
         }
       }
     },
+    "This export holds what our server has for this iPhone. A full copy of your matches is coming in an update; until then, don't delete the app." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This export holds what our server has for this iPhone. A full copy of your matches is coming in an update; until then, don't delete the app."
+          }
+        }
+      }
+    },
     "This footage needs a match to attach to. Once your watch logs a match, record again and pick it here." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9598,6 +10492,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "This footage needs a match to attach to. Once your watch logs a match, record again and pick it here."
+          }
+        }
+      }
+    },
+    "This iPhone can no longer reach our server, so the deletion can’t be sent from here. Write to us and we’ll delete your data." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This iPhone can no longer reach our server, so the deletion can’t be sent from here. Write to us and we’ll delete your data."
+          }
+        }
+      }
+    },
+    "This makes a new team with a new invite code. Your teammates will need the new code." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This makes a new team with a new invite code. Your teammates will need the new code."
           }
         }
       }
@@ -9646,6 +10562,50 @@
         }
       }
     },
+    "This phone is new to your team and hasn't rejoined yet." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This phone is new to your team and hasn't rejoined yet."
+          }
+        }
+      }
+    },
+    "This phone is new to your team. Ask your captain to approve you again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This phone is new to your team. Ask your captain to approve you again."
+          }
+        }
+      }
+    },
+    "This phone is new to your team. If you're the captain and still have your old phone, approve this one there. If not, contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This phone is new to your team. If you're the captain and still have your old phone, approve this one there. If not, contact us."
+          }
+        }
+      }
+    },
+    "this player" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "this player"
+          }
+        }
+      }
+    },
     "This recording kept going after you stopped playing." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9657,6 +10617,17 @@
         }
       }
     },
+    "This subscription is linked to another phone. If that's your old phone, contact us and we'll move it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This subscription is linked to another phone. If that's your old phone, contact us and we'll move it."
+          }
+        }
+      }
+    },
     "This team doesn't have Team, so it can't take notes." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9664,6 +10635,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "This team doesn't have Team, so it can't take notes."
+          }
+        }
+      }
+    },
+    "This team has been closed." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This team has been closed."
           }
         }
       }
@@ -9719,6 +10701,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Timeout"
+          }
+        }
+      }
+    },
+    "To manage your subscription from your new phone, contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "To manage your subscription from your new phone, contact us."
           }
         }
       }
@@ -9855,13 +10848,13 @@
         }
       }
     },
-    "Turn on Workout Effort for Match Tracks in Health, under Sharing, Apps." : {
+    "Turn everything on" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Turn on Workout Effort for Match Tracks in Health, under Sharing, Apps."
+            "value" : "Turn everything on"
           }
         }
       }
@@ -9910,6 +10903,17 @@
         }
       }
     },
+    "Unblock %@?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unblock %@?"
+          }
+        }
+      }
+    },
     "Undo" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -9939,6 +10943,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "unknown"
+          }
+        }
+      }
+    },
+    "Unknown team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unknown team"
           }
         }
       }
@@ -9983,6 +10998,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Up"
+          }
+        }
+      }
+    },
+    "Update Match Tracks to use teams." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Update Match Tracks to use teams."
           }
         }
       }
@@ -10220,6 +11246,72 @@
         }
       }
     },
+    "We couldn't find this team with that invite code. Ask your captain for the current invite code, or contact support." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn't find this team with that invite code. Ask your captain for the current invite code, or contact support."
+          }
+        }
+      }
+    },
+    "We couldn't find this team with that invite code. Ask your captain for the current invite code." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn't find this team with that invite code. Ask your captain for the current invite code."
+          }
+        }
+      }
+    },
+    "We couldn't find this team with that invite code. If nobody has joined it yet, you can start it again. Otherwise, contact support." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn't find this team with that invite code. If nobody has joined it yet, you can start it again. Otherwise, contact support."
+          }
+        }
+      }
+    },
+    "We couldn't find this team. Ask for a new invite." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn't find this team. Ask for a new invite."
+          }
+        }
+      }
+    },
+    "We couldn’t confirm that your data is deleted. Write to us and we’ll delete it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn’t confirm that your data is deleted. Write to us and we’ll delete it."
+          }
+        }
+      }
+    },
+    "We couldn’t reach this iPhone’s earlier data. Contact us and we’ll help." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn’t reach this iPhone’s earlier data. Contact us and we’ll help."
+          }
+        }
+      }
+    },
     "We keep score" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -10381,17 +11473,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Where you played"
-          }
-        }
-      }
-    },
-    "Where you usually play on the pitch" : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Where you usually play on the pitch"
           }
         }
       }
@@ -10693,13 +11774,13 @@
         }
       }
     },
-    "You can close this. The import keeps going while MatchTracker is open." : {
+    "You can close this. The import keeps going while Match Tracks is open." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "You can close this. The import keeps going while MatchTracker is open."
+            "value" : "You can close this. The import keeps going while Match Tracks is open."
           }
         }
       }
@@ -10726,17 +11807,6 @@
         }
       }
     },
-    "You don't see their names or matches in this team on this iPhone." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You don't see their names or matches in this team on this iPhone."
-          }
-        }
-      }
-    },
     "You haven't recorded a match yet." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -10744,6 +11814,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "You haven't recorded a match yet."
+          }
+        }
+      }
+    },
+    "You left this team on this phone, but you're still on it. The earlier version may have suggested leaving by mistake." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You left this team on this phone, but you're still on it. The earlier version may have suggested leaving by mistake."
           }
         }
       }
@@ -10767,6 +11848,39 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "You pay for %@'s plan. Deleting your data ends the team's plan access. Move the subscription first: contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You pay for %@'s plan. Deleting your data ends the team's plan access. Move the subscription first: contact us."
+          }
+        }
+      }
+    },
+    "You pay for a Team plan that isn't on a team yet. Deleting your data unlinks it. The subscription itself isn't cancelled." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You pay for a Team plan that isn't on a team yet. Deleting your data unlinks it. The subscription itself isn't cancelled."
+          }
+        }
+      }
+    },
+    "You pay for the plans of %@. Deleting your data ends those teams' plan access. Move the subscriptions first: contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You pay for the plans of %@. Deleting your data ends those teams' plan access. Move the subscriptions first: contact us."
           }
         }
       }
@@ -10804,13 +11918,46 @@
         }
       }
     },
-    "You won't see their name or matches in your teams on this iPhone. They aren't told." : {
+    "You were taken off this team." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "You won't see their name or matches in your teams on this iPhone. They aren't told."
+            "value" : "You were taken off this team."
+          }
+        }
+      }
+    },
+    "You won't see %@ on this team. They aren't told." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You won't see %@ on this team. They aren't told."
+          }
+        }
+      }
+    },
+    "You won't see them on this team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You won't see them on this team."
+          }
+        }
+      }
+    },
+    "You'll see %@ again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll see %@ again."
           }
         }
       }
@@ -10822,6 +11969,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "You're joining %@."
+          }
+        }
+      }
+    },
+    "You're listed once. Leaving removes this phone's past matches from the team's season." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're listed once. Leaving removes this phone's past matches from the team's season."
           }
         }
       }
@@ -10848,6 +12006,17 @@
         }
       }
     },
+    "You're the captain." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're the captain."
+          }
+        }
+      }
+    },
     "You're the captain. The invite is ready to send as soon as the team is." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -10866,6 +12035,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "You've blocked %@."
+          }
+        }
+      }
+    },
+    "You've reached today's report limit. Try again later, or contact support." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You've reached today's report limit. Try again later, or contact support."
           }
         }
       }
@@ -10899,6 +12079,39 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Your assist"
+          }
+        }
+      }
+    },
+    "Your average position on the pitch in each match, for the team's formation. It's a spot on the pitch, not a place on a map" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your average position on the pitch in each match, for the team's formation. It's a spot on the pitch, not a place on a map"
+          }
+        }
+      }
+    },
+    "Your data may still be on our server until we’ve heard from you. Match Tracks can use teams again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your data may still be on our server until we’ve heard from you. Match Tracks can use teams again."
+          }
+        }
+      }
+    },
+    "Your earlier request to delete server data was not confirmed. Contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your earlier request to delete server data was not confirmed. Contact us."
           }
         }
       }
@@ -10969,24 +12182,24 @@
         }
       }
     },
-    "Your matches stay on your devices unless you join a team, which then sees the ones you record." : {
+    "Your matches aren't sent to us unless you join a team, which then sees the ones you record." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your matches stay on your devices unless you join a team, which then sees the ones you record."
+            "value" : "Your matches aren't sent to us unless you join a team, which then sees the ones you record."
           }
         }
       }
     },
-    "Your matches, fields and live updates are removed from the Match Tracks server. You leave your teams. What’s on this iPhone stays." : {
+    "Your matches, fields and live updates are deleted from our live systems right away. Copies may remain in backups for a limited time. You leave your teams. What’s on this iPhone stays." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your matches, fields and live updates are removed from the Match Tracks server. You leave your teams. What’s on this iPhone stays."
+            "value" : "Your matches, fields and live updates are deleted from our live systems right away. Copies may remain in backups for a limited time. You leave your teams. What’s on this iPhone stays."
           }
         }
       }
@@ -11101,6 +12314,17 @@
         }
       }
     },
+    "Your route is never sent to our server. Heart rate and effort are never sent." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your route is never sent to our server. Heart rate and effort are never sent."
+          }
+        }
+      }
+    },
     "Your strength is covering ground" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -11156,6 +12380,28 @@
         }
       }
     },
+    "Your subscription is linked to your previous phone. Contact us and we'll move it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your subscription is linked to your previous phone. Contact us and we'll move it."
+          }
+        }
+      }
+    },
+    "Your subscription is now linked to this phone." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your subscription is now linked to this phone."
+          }
+        }
+      }
+    },
     "Your team" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -11163,6 +12409,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Your team"
+          }
+        }
+      }
+    },
+    "your team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "your team"
           }
         }
       }
@@ -11189,6 +12446,28 @@
         }
       }
     },
+    "Your team keeps its plan. To manage the subscription from your new phone, contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your team keeps its plan. To manage the subscription from your new phone, contact us."
+          }
+        }
+      }
+    },
+    "Your team may show you twice for now: your old phone's entry keeps your season so far. We suggest leaving it until the season ends." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your team may show you twice for now: your old phone's entry keeps your season so far. We suggest leaving it until the season ends."
+          }
+        }
+      }
+    },
     "Your team sees" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -11211,24 +12490,24 @@
         }
       }
     },
-    "Your team's code changed" : {
+    "Your team's invite code changed" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your team's code changed"
+            "value" : "Your team's invite code changed"
           }
         }
       }
     },
-    "Your team's code changed to %@. Send the new invite to your teammates." : {
+    "Your team's invite code changed to %@. Send the new invite to your teammates." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your team's code changed to %@. Send the new invite to your teammates."
+            "value" : "Your team's invite code changed to %@. Send the new invite to your teammates."
           }
         }
       }
@@ -11251,6 +12530,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Your teams"
+          }
+        }
+      }
+    },
+    "your teams" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "your teams"
           }
         }
       }
