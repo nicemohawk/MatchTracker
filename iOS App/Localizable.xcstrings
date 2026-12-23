@@ -5278,13 +5278,13 @@
         }
       }
     },
-    "It will be removed from Match Tracks and, when possible, from Apple Health." : {
+    "It will be removed from Match Tracks and, when possible, from Apple Health. If it was already shared, your team keeps its copy." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "It will be removed from Match Tracks and, when possible, from Apple Health."
+            "value" : "It will be removed from Match Tracks and, when possible, from Apple Health. If it was already shared, your team keeps its copy."
           }
         }
       }

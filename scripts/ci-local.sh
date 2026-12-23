@@ -189,7 +189,7 @@ if [ -f MatchTrackerKit/Package.swift ]; then
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
         ran_tests "Phone smoke tests"
         step "Watch smoke tests" xcodebuild test -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
-            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -parallel-testing-enabled NO \
+            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -only-testing:"MatchTracker Watch UITests/UnderThirteenTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900
         ran_tests "Watch smoke tests"
     fi

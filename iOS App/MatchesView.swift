@@ -52,7 +52,7 @@ struct MatchesView: View {
                 Task { _ = await matches.delete(summary) }
             }
         } message: { _ in
-            Text("It will be removed from Match Tracks and, when possible, from Apple Health.")
+            Text("It will be removed from Match Tracks and, when possible, from Apple Health. If it was already shared, your team keeps its copy.")
         }
     }
 

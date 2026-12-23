@@ -63,7 +63,7 @@ struct MatchDetailView: View {
                 }
             }
         } message: {
-            Text("It will be removed from Match Tracks and, when possible, from Apple Health.")
+            Text("It will be removed from Match Tracks and, when possible, from Apple Health. If it was already shared, your team keeps its copy.")
         }
         .task {
             model.attach(store.detailModel(for: summary))
