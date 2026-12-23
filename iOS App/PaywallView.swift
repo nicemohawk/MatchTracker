@@ -232,6 +232,8 @@ private struct GatedPreview: ViewModifier {
     let feature: GatedFeature
     let teamCode: String?
     let lockedNote: LocalizedStringKey?
+    /// Set by a screen that shows the paywall itself, because this view can go while somebody is buying.
+    let screenPaywall: Binding<Bool>?
     @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var matches: MatchStore
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -268,7 +270,7 @@ private struct GatedPreview: ViewModifier {
 
     private var unlockButton: some View {
         Button {
-            showingPaywall = true
+            if let screenPaywall { screenPaywall.wrappedValue = true } else { showingPaywall = true }
         } label: {
             Label(feature.requiredTier == .team ? "Unlock with Team" : "Unlock with Plus", systemImage: "lock.fill")
                 .font(.headline)
@@ -291,9 +293,11 @@ private struct Obscured: ViewModifier {
 
 extension View {
     /// Locks `feature` behind a preview and one unlock button, unless the person has what it needs.
-    /// `lockedNote` says what happens to work of theirs that's behind the lock.
-    func gated(_ feature: GatedFeature, teamCode: String? = nil, lockedNote: LocalizedStringKey? = nil) -> some View {
-        modifier(GatedPreview(feature: feature, teamCode: teamCode, lockedNote: lockedNote))
+    /// `lockedNote` says what happens to work of theirs that's behind the lock. A view that can go by itself, such as
+    /// a live list, passes `screenPaywall`, and its screen shows the paywall.
+    func gated(_ feature: GatedFeature, teamCode: String? = nil, lockedNote: LocalizedStringKey? = nil,
+               screenPaywall: Binding<Bool>? = nil) -> some View {
+        modifier(GatedPreview(feature: feature, teamCode: teamCode, lockedNote: lockedNote, screenPaywall: screenPaywall))
     }
 
     /// Opens the paywall for `tier`.

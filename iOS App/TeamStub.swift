@@ -17,6 +17,8 @@ final class TeamStub {
 
     private enum Scenario: String { case full, new, quiet, error, live, solo, pair, offline, removed }
     private let scenario: Scenario
+    /// `-LiveEndsAfter 20`: with `live`, everybody's match ends that many seconds after the start.
+    private let liveEnds = (UserDefaults.standard.object(forKey: "LiveEndsAfter") as? String).flatMap(Double.init).map { Date().addingTimeInterval($0) } ?? .distantFuture
     /// Who captains the stub's roster: named by `-Captain`, until somebody is made captain. Nil: the stub has no roster, as before.
     private let captainName = UserDefaults.standard.string(forKey: "Captain") ?? (TeamStub.confirmMode == "captain" ? "Sam Rivera" : nil)
     private var captainID: String?
@@ -130,7 +132,7 @@ final class TeamStub {
 
     func livePlayers() async throws -> [LivePlayerStatus] {
         try await respond()
-        guard scenario == .live else { return [] }
+        guard scenario == .live, Date() < liveEnds else { return [] }
         return names.enumerated().map { index, name in
             LivePlayerStatus(playerName: name, updatedAt: Date().addingTimeInterval(index == 9 ? -140 : -3),
                              distanceMeters: 3_100 + Double(index * 260), onPitch: index < 10, stale: index == 9)

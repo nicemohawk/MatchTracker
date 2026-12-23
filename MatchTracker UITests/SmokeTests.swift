@@ -122,6 +122,23 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["Start a Team"].waitForExistence(timeout: 5), "A link only asks; it never joins by itself")
     }
 
+    /// The live list goes when the match ends. The page somebody is buying on doesn't.
+    func testTheUnlockPageStaysWhenTheMatchEnds() {
+        app.launchArguments += ["-ageStatus", "over", "-MatchTrackerEntitleNone", "-TeamScreen", "matches", "-TeamStub", "live", "-LiveEndsAfter", "45"]
+        app.launch()
+        handleHealthKitPrompt(app: app)
+        let unlock = app.buttons["Unlock with Team"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 15), "The live list is locked")
+        XCTAssertTrue(app.buttons["Live"].isSelected)
+        unlock.tap()
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertFalse(close.waitForNonExistence(timeout: 60), "The match has ended, and the page is still open")
+        close.tap()
+        XCTAssertTrue(app.buttons["Minutes"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Live"].isSelected, "The match did end meanwhile")
+    }
+
     // MARK: - Steps
 
     private func generateSeason() {

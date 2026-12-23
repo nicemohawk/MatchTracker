@@ -10,8 +10,10 @@ struct TeamMatchesView: View {
     let teamCode: String
 
     @Environment(LiveMatchStore.self) private var liveMatches
+    @Environment(EntitlementStore.self) private var entitlements
     @State private var model: TeamMatchesModel
     @State private var chosenPane: Pane?
+    @State private var showingPaywall = false
 
     enum Pane: String, CaseIterable { case live = "Live", minutes = "Minutes", events = "Events" }
 
@@ -30,10 +32,10 @@ struct TeamMatchesView: View {
         Group {
             switch pane {
             // Locks its list only: with nobody on it, it says itself that it needs Team.
-            case .live: TeamLivePane(model: model)
-            case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode)
+            case .live: TeamLivePane(model: model, showingPaywall: $showingPaywall)
+            case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode, screenPaywall: $showingPaywall)
             // Events are free; only the notes on them are Team.
-            case .events: TeamEventsPane(model: model)
+            case .events: TeamEventsPane(model: model, showingPaywall: $showingPaywall)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -48,6 +50,11 @@ struct TeamMatchesView: View {
         .canvasBackground()
         .navigationTitle("Team Matches")
         .navigationBarTitleDisplayMode(.inline)
+        // Out here because a match that starts or ends changes the pane, and mustn't close the paywall mid-purchase.
+        .paywall(isPresented: $showingPaywall, tier: .team, teamCode: teamCode)
+        // Somebody else may have paid meanwhile: ask when the paywall opens, and close it if there is nothing left to buy.
+        .onChange(of: showingPaywall) { if showingPaywall { Task { await entitlements.refreshTeamCoverage(teamCode: teamCode) } } }
+        .onChange(of: entitlements.hasTeamFeatures(for: teamCode)) { _, hasTeam in if hasTeam { showingPaywall = false } }
         .task { await model.loadHistory() }
         .task { await model.follow(liveMatches) }
     }
@@ -57,13 +64,10 @@ struct TeamMatchesView: View {
 
 private struct TeamLivePane: View {
     let model: TeamMatchesModel
-    @State private var showingPaywall = false
+    @Binding var showingPaywall: Bool
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Out here so that a refresh can't take it away mid-purchase.
-            .paywall(isPresented: $showingPaywall, tier: .team, teamCode: model.teamCode)
+        content.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder private var content: some View {
@@ -97,7 +101,7 @@ private struct TeamLivePane: View {
             List { Group { playerSections }.listRowBackground(Theme.surface) }
                 .contentMargins(.top, 8, for: .scrollContent)
                 .readableFormWidth()
-                .gated(.liveMatch, teamCode: model.teamCode)
+                .gated(.liveMatch, teamCode: model.teamCode, screenPaywall: $showingPaywall)
         }
     }
 
@@ -292,6 +296,7 @@ private struct TeamMinutesRow: View {
 
 private struct TeamEventsPane: View {
     let model: TeamMatchesModel
+    @Binding var showingPaywall: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(EntitlementStore.self) private var entitlements
@@ -299,7 +304,6 @@ private struct TeamEventsPane: View {
     @State private var labeling: TeamEvent?
     @State private var draft = ""
     @State private var player: String?
-    @State private var showingPaywall = false
 
     var body: some View {
         switch model.historyPhase {
@@ -365,7 +369,6 @@ private struct TeamEventsPane: View {
                 }
             }
             .refreshable { await model.loadHistory() }
-            .paywall(isPresented: $showingPaywall, tier: .team, teamCode: model.teamCode)
             .alert("Note", isPresented: Binding(get: { labeling != nil }, set: { if !$0 { labeling = nil } }),
                    presenting: labeling) { event in
                 TextField("Great finish", text: $draft)
