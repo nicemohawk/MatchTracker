@@ -192,6 +192,7 @@ struct TeamView: View {
     private var home: some View {
         List {
             Group {
+                RemovedPlayerChoiceSection()
                 TeamNotFoundSection(teamCode: code)
                 TeamRejoinSection(teamCode: code)
                 TeamListedTwiceSection(teamCode: code)
@@ -222,6 +223,7 @@ struct TeamView: View {
     private var splitView: some View {
         NavigationSplitView {
             List(selection: Binding(get: { selection }, set: { selection = $0; detailPath = [] })) {
+                RemovedPlayerChoiceSection()
                 TeamNotFoundSection(teamCode: code)
                 TeamRejoinSection(teamCode: code)
                 TeamListedTwiceSection(teamCode: code)
@@ -628,7 +630,13 @@ extension SettingsStore {
         endedTeams.removeAll { $0 == key || $0 == invite.code }
         ServerDataDeletion.endAwaitingTeamUse(in: AppGroup.defaults)
         TeamService.joinPlan.joinedAgain(key)
-        if isFirst, status == .active { teamCode = key }
+        // Joining a team is a choice when the question left by a removal is open: that team is chosen. A request that is
+        // still pending answers nothing.
+        let joined = RemovedPlayerChoice.afterJoining(key, isActive: status == .active, isFirstTeam: isFirst, chosen: teamCode,
+                                                      chosenBeforeWaiting: chosenBeforeWaiting, open: openTeamChoice)
+        if joined.chosen != teamCode { teamCode = joined.chosen }
+        chosenBeforeWaiting = joined.chosenBeforeWaiting
+        if joined.open != openTeamChoice { openTeamChoice = joined.open }
         leftTeams.removeAll { $0 == key || $0 == invite.code }
         teamsLeftInEarlierBuild.removeAll { $0 == key || $0 == invite.code }
         viewedTeam = key
@@ -667,7 +675,10 @@ extension SettingsStore {
             // Matches played while waiting stay the team's; the date is when the request was made.
             $0.joinedAt = $0.joinedAt ?? Date()
         }
-        if teamCode.isEmpty { teamCode = code }
+        let letIn = RemovedPlayerChoice.afterLetIn(code, chosen: teamCode, chosenBeforeWaiting: chosenBeforeWaiting, open: openTeamChoice, aliases: teamAliases)
+        if letIn.chosen != teamCode { teamCode = letIn.chosen }
+        chosenBeforeWaiting = letIn.chosenBeforeWaiting
+        if letIn.open != openTeamChoice { openTeamChoice = letIn.open }
         changeConfirmedTeams { if !$0.contains(code) { $0.append(code) } }
         AnalyticsCenter.shared.record(.memberJoined)
     }
@@ -676,7 +687,11 @@ extension SettingsStore {
     func waitForCaptain(_ code: String) {
         updateTeam(code) { $0.status = .pending }
         changeConfirmedTeams { $0.removeAll { $0 == code } }
-        if teamCode == code { teamCode = teamMemberships.first { !$0.isPending && $0.code != code }?.code ?? "" }
+        // Not another team the player didn't choose: nobody, and `letIn` puts this one back. If it is declined meanwhile,
+        // it is remembered that it was the chosen one.
+        let waiting = RemovedPlayerChoice.afterWaiting(for: code, chosen: teamCode, chosenBeforeWaiting: chosenBeforeWaiting, aliases: teamAliases)
+        if waiting.chosen != teamCode { teamCode = waiting.chosen }
+        chosenBeforeWaiting = waiting.chosenBeforeWaiting
     }
 
     /// The captain said no, or the team is gone: forget the request, and say why once.
@@ -689,11 +704,20 @@ extension SettingsStore {
         teamMemberships = ending.memberships
         changeConfirmedTeams { $0.removeAll { $0 == code } }
         changeTeamRejoin { $0.forget(code) }
+        // Leaving a team that was waiting ends what was remembered of it: another team let in later is not put in its place.
+        chosenBeforeWaiting = RemovedPlayerChoice.afterEnding(code, chosenBeforeWaiting: chosenBeforeWaiting, aliases: teamAliases)
     }
 
     func turnedAway(_ code: String, because notice: String) {
         let name = teamName(code, sharedName: nil)
+        // New matches stop going to this team before it goes, and not to another team the player didn't choose.
+        let outcome = RemovedPlayerChoice.afterRemoval(of: code, named: name, chosen: teamCode, chosenBeforeWaiting: chosenBeforeWaiting,
+                                                       aliases: teamAliases, otherTeams: teamMemberships.filter { $0.code != code }.count,
+                                                       open: openTeamChoice)
+        teamCode = outcome.chosen
+        chosenBeforeWaiting = outcome.chosenBeforeWaiting
         end(code)
+        openTeamChoice = outcome.open
         TeamCache.remove(code)
         joinNotice = name.map { "\($0): \(notice)" } ?? notice
     }
@@ -749,7 +773,7 @@ extension AppEnvironment {
         settings.changeConfirmedTeams { if !$0.contains(row.teamCode) { $0.append(row.teamCode) } }
         if question.leftAs.caseInsensitiveCompare(row.teamCode) != .orderedSame { settings.teamAliases[question.leftAs] = row.teamCode }
         // Left alone when there's already a team that new matches go to: the existing choice decides between two.
-        if settings.teamCode.isEmpty { settings.teamCode = row.teamCode }
+        if RemovedPlayerChoice.mayChooseForThePlayer(chosen: settings.teamCode, open: settings.openTeamChoice, chosenBeforeWaiting: settings.chosenBeforeWaiting) { settings.teamCode = row.teamCode }
         if settings.viewedTeam.isEmpty { settings.viewedTeam = row.teamCode }
         uploads.requeueMatches(team: row, leftAs: question.leftAs)
         settingsChanged()

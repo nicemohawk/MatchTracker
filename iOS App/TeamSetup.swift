@@ -659,7 +659,7 @@ struct TeamManageSheet: View {
             Picker("Share new matches with", selection: Binding(
                 get: { settings.teamCode },
                 set: {
-                    settings.teamCode = $0
+                    settings.chooseTeam($0)
                     environment.settingsChanged()
                 })) {
                 ForEach(settings.teamMemberships.filter { !$0.isPending }) { Text(title($0)).tag($0.code) }

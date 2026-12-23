@@ -40,6 +40,8 @@ final class SettingsStore: ObservableObject {
         static let confirmedTeams = "confirmedTeams"
         static let teamRejoin = "teamRejoin"
         static let leftTeamNames = "leftTeamNames"
+        static let openTeamChoice = "openTeamChoice"
+        static let chosenBeforeWaiting = "chosenBeforeWaiting"
         static let leftTeams = "leftTeams"
         static let consentGuardianName = "consentGuardianName"
         static let consentAcknowledgedAt = "consentAcknowledgedAt"
@@ -91,6 +93,30 @@ final class SettingsStore: ObservableObject {
 
     /// When sharing last moved to another team, or to nobody.
     var teamChosenAt: Date? { storedTeamCode.chosenAt }
+
+    /// The question left open when the server took the player off the team new matches went to. Nothing chooses a team
+    /// for the player until they answer it.
+    var openTeamChoice: OpenTeamChoice? {
+        get { defaults.data(forKey: Key.openTeamChoice).flatMap { try? JSONDecoder().decode(OpenTeamChoice.self, from: $0) } }
+        set {
+            if let newValue { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.openTeamChoice) } else { defaults.removeObject(forKey: Key.openTeamChoice) }
+            bump()
+        }
+    }
+
+    /// The team new matches went to when it went back to waiting for its captain: if it is then declined, the question is asked.
+    /// A code, kept here only, never shown.
+    var chosenBeforeWaiting: String {
+        get { defaults.string(forKey: Key.chosenBeforeWaiting) ?? "" }
+        set { defaults.set(newValue, forKey: Key.chosenBeforeWaiting); bump() }
+    }
+
+    /// The player chose where new matches go (a team, or nobody with an empty code): that answers an open question.
+    func chooseTeam(_ code: String) {
+        openTeamChoice = nil
+        chosenBeforeWaiting = ""
+        teamCode = code
+    }
 
     /// The last few choices with their dates, oldest first.
     var teamChoices: [TeamChoice] { storedTeamCode.choices }
@@ -198,6 +224,9 @@ final class SettingsStore: ObservableObject {
             if let code = TeamSharing.fallbackCode(chosen: teamCode, among: newValue.map(\.code)) {
                 share(with: code)
             }
+            if openTeamChoice != nil, RemovedPlayerChoice.afterTeamsChanged(teams: newValue.count, open: openTeamChoice) == nil {
+                openTeamChoice = nil
+            }
             bump()
         }
     }
@@ -206,7 +235,9 @@ final class SettingsStore: ObservableObject {
     func apply(_ outcome: TeamCodeMigration.Outcome) {
         for step in outcome.steps {
             switch step {
-            case .alias(let old, let new): teamAliases[old] = new
+            case .alias(let old, let new):
+                teamAliases[old] = new
+                chosenBeforeWaiting = RemovedPlayerChoice.rekeyed(chosenBeforeWaiting, from: old, to: new)
             case .teamCode(let code): teamCode = code
             case .memberships(let memberships): teamMemberships = memberships
             case .viewedTeam(let code): viewedTeam = code

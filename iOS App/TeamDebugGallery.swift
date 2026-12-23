@@ -9,7 +9,7 @@ import MatchTrackerKit
 /// Team screens on their own for screenshots: `-TeamScreen home|squad|player|formation|matches|whosin|compare|fixtures|next|join|invited|create|ready|manage|privacy`,
 /// with `-TeamStub` for the data, `-SeedFixtures YES` to put matches in a calendar, `-NoTeam YES`,
 /// `-Captain somebody`, `-Coach YES`, `-TwoTeams YES`, `-NoTeamName YES` for a code typed by hand,
-/// `-ConfirmCaptain ask|notamember|captain|objected` for a teammate opening a captain's link (see `TeamStub`), `-TeamPane Live|Minutes|Events`, `-Pending YES` for a team still waiting on its captain (with `-CaptainRequest nobody|confirmed|past|objected` for the "I Was This Team's Captain" button and its screen), `-Requests YES` for a captain with two people waiting.
+/// `-ConfirmCaptain ask|notamember|captain|objected` for a teammate opening a captain's link (see `TeamStub`), `-TeamPane Live|Minutes|Events`, `-Pending YES` for a team still waiting on its captain (with `-CaptainRequest nobody|confirmed|past|objected` for the "I Was This Team's Captain" button and its screen), `-Requests YES` for a captain with two people waiting, `-RemovedFrom "Red Dragons"` for the question after being taken off a team (`""` for a team without a name).
 struct TeamDebugGallery: View {
     static let screen = UserDefaults.standard.string(forKey: "TeamScreen")
 
@@ -85,6 +85,8 @@ struct TeamDebugGallery: View {
                 settings.viewedTeam = "K7QM2P"
             }
         }
+        // The question left when the server took the player off the team their matches went to (with `-TwoTeams YES` to have a team to choose).
+        if let name = arguments.string(forKey: "RemovedFrom") { settings.openTeamChoice = OpenTeamChoice(teamName: name.isEmpty ? nil : name) }
         if let mode = arguments.string(forKey: "ConfirmCaptain") {
             confirmingCaptain = CaptainRequestLink(teamCode: mode == "notamember" ? "OTHER1" : "K7QM2P", memberID: "member-new")
         }

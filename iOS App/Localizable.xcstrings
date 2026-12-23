@@ -13051,6 +13051,28 @@
         }
       }
     },
+    "You're no longer on %@. Choose a team for your next matches." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're no longer on %@. Choose a team for your next matches."
+          }
+        }
+      }
+    },
+    "You're no longer on that team. Choose a team for your next matches." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're no longer on that team. Choose a team for your next matches."
+          }
+        }
+      }
+    },
     "You’re ready" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
