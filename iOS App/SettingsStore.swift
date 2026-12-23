@@ -360,6 +360,7 @@ final class SettingsStore: ObservableObject {
             let arguments = ProcessInfo.processInfo.arguments
             // Tests of what waits for the answer start with the question open, and answer it themselves.
             if arguments.contains("-leaveAgeUnanswered") { return defaults.object(forKey: Key.isThirteenOrOver) as? Bool }
+            if let answer = arguments.firstIndex(of: "-isThirteenOrOver"), arguments.dropFirst(answer + 1).first == "NO" { return false }
             if ["-hasOnboarded", "-isThirteenOrOver"].contains(where: {
                 arguments.firstIndex(of: $0).map { arguments.indices.contains($0 + 1) && arguments[$0 + 1] == "YES" } ?? false
             }) { return true }

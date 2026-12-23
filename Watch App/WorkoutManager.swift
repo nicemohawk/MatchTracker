@@ -603,7 +603,7 @@ final class WorkoutManager: NSObject {
     func appBecameActive() {
         switch phase {
         case .idle:
-            routeRecorder.warmUp()
+            if AppGroupStorage.recordingPermission == .allowed { routeRecorder.warmUp() }
         case .countdown, .active:
             kickoffIfCountdownElapsed(trigger: "app became active")
             routeRecorder.appBecameActive()
@@ -1446,8 +1446,9 @@ final class WorkoutManager: NSObject {
             if belongsToInterruptedMatch(recovered) {
                 restore(recovered)
             } else {
-                settle(recovered)
+                // In this order: the workout takes its end and its route from the finished record.
                 salvageInterruptedMatch()
+                settle(recovered)
             }
         } else if let interrupted = interruptedMatch(), isResumable(interrupted) {
             // The session is gone (or HealthKit isn't answering), but the match isn't.
@@ -1474,7 +1475,7 @@ final class WorkoutManager: NSObject {
 
     /// Whether a recovered session is the match on disk, still being played.
     private func belongsToInterruptedMatch(_ recovered: HKWorkoutSession) -> Bool {
-        guard recovered.state == .running || recovered.state == .paused,
+        guard !AppGroupStorage.recordingPermission.endsRecording, recovered.state == .running || recovered.state == .paused,
               let interrupted = interruptedMatch(), !interrupted.hasEnded else { return false }
         return abs(interrupted.record.startDate.timeIntervalSince(recovered.startDate ?? Date())) < 180
     }
@@ -1526,7 +1527,7 @@ final class WorkoutManager: NSObject {
     }
 
     private func isResumable(_ match: InterruptedMatch) -> Bool {
-        !match.hasEnded && Date().timeIntervalSince(match.lastSeen) < resumableInterval
+        !match.hasEnded && !AppGroupStorage.recordingPermission.endsRecording && Date().timeIntervalSince(match.lastSeen) < resumableInterval
     }
 
     /// The match on disk that was never finished, with its route and when it was last known alive.
