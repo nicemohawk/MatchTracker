@@ -106,6 +106,8 @@ public struct MatchRecord: Codable, Identifiable, Sendable {
     public var endDate: Date?
     public var fieldID: UUID?
     public var events: [MatchEvent]
+    /// The team the player was sharing with when the match began, as the watch knew it. Empty for nobody, nil when the
+    /// watch had never heard. A change during the match isn't in it.
     public var teamCode: String?
     public var sportID: String?             // nil == soccer (SportProfile.id)
     public var headings: [HeadingSample]?   // optional device-heading samples for track fusion
