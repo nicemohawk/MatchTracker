@@ -127,6 +127,9 @@ final class WorkoutManager: NSObject {
 
     @ObservationIgnored private var matchID = UUID()
     @ObservationIgnored private var matchStartDate = Date()
+    /// The team the player was sharing with when this match began, kept for the match: a change during play
+    /// belongs to the next one. Nil when the phone had never said, empty for nobody.
+    @ObservationIgnored private var matchTeamCode: String?
     @ObservationIgnored private(set) var fieldID: UUID?
 
     // MARK: HealthKit / location plumbing
@@ -306,6 +309,7 @@ final class WorkoutManager: NSObject {
         detectedField = field
         keepsScore = WatchSettings.refereeMode || WatchSettings.keepsScore(format)
         resetForNewMatch(field: field)
+        matchTeamCode = AppGroupStorage.teamCode
         batteryAtStart = WatchBattery.percent
         let start = Date()
         WatchSettings.recordFormat(format, on: start)
@@ -978,7 +982,7 @@ final class WorkoutManager: NSObject {
             motion: motionRecorder.trace, context: matchContext,
             session: session, builder: builder, elapsed: elapsed,
             distanceMeters: distanceMeters, score: score,
-            sportID: WatchSettings.sportProfile.id, teamCode: AppGroupStorage.teamCode,
+            sportID: WatchSettings.sportProfile.id, teamCode: matchTeamCode,
             rejectedSubOuts: rejectedSubOuts > 0 ? rejectedSubOuts : nil, keepsScore: keepsScore,
             reliability: reliability, recoveredHeartRates: recoveredThisMatch ? heartRates : nil,
             recoveredEnergy: recoveredThisMatch && activeCalories > 0 ? activeCalories : nil)
@@ -1254,6 +1258,7 @@ final class WorkoutManager: NSObject {
         elapsedAtPause = 0
         pauses = []
         pauseStarted = nil
+        matchTeamCode = nil
         onPitch = true
         autoSubDetector = nil
         indoorSubDetector = nil
@@ -1266,6 +1271,7 @@ final class WorkoutManager: NSObject {
 
     private func resetForNewMatch(field: FieldModel?) {
         matchID = UUID()
+        matchTeamCode = nil
         fieldID = isIndoor ? nil : field?.id
         startFailure = nil
         sessionState = .notStarted
@@ -1320,10 +1326,11 @@ final class WorkoutManager: NSObject {
 
     private func persistInProgress() {
         // Snapshot the observable state here (cheap); build, encode and write on the serial
-        // persist queue (ordered, so a later snapshot can never be clobbered). `teamCode` reads
-        // shared preferences, which is a system round-trip and belongs off the event path with
-        // the rest of it — this runs after every logged event, match start and match end included.
+        // persist queue (ordered, so a later snapshot can never be clobbered). The record is built
+        // there too, off the event path: this runs after every logged event, match start and match
+        // end included.
         let id = matchID
+        let team = matchTeamCode
         let start = matchStartDate
         let field = fieldID
         let loggedEvents = events
@@ -1337,7 +1344,7 @@ final class WorkoutManager: NSObject {
                 endDate: nil,
                 fieldID: field,
                 events: loggedEvents,
-                teamCode: AppGroupStorage.teamCode
+                teamCode: team
             )
             record.format = format
             record.rejectedSubOuts = rejected
@@ -1554,6 +1561,7 @@ final class WorkoutManager: NSObject {
         lowBatteryModeDeclined = AppGroupStorage.defaults.string(forKey: Self.lowBatteryDeclinedMatchKey) == matchID.uuidString
         matchStartDate = saved?.startDate ?? sessionStart
         fieldID = saved?.fieldID
+        matchTeamCode = saved?.teamCode
         events = saved?.events ?? []
         rejectedSubOuts = saved?.rejectedSubOuts ?? 0
         keepsScore = saved?.keepsScore ?? true
