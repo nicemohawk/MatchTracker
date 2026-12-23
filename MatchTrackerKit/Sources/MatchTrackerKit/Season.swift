@@ -57,6 +57,43 @@ public struct MatchDigest: Codable, Identifiable, Equatable, Sendable {
         hasRoute = false
     }
 
+    /// Whether `fuller` followed a route or knew a distance that this had to do without.
+    public func isMissingRoute(of fuller: MatchDigest) -> Bool {
+        (fuller.hasRoute && !hasRoute) || (fuller.distanceMeters != nil && distanceMeters == nil)
+    }
+
+    /// This digest with what couldn't be measured this time taken from an earlier one of the same match.
+    func filledIn(from earlier: MatchDigest) -> MatchDigest {
+        if isMissingRoute(of: earlier) {
+            // The earlier numbers go together, minutes and all; only what the player wrote down is newer.
+            var digest = earlier
+            digest.version = version
+            digest.opponent = opponent
+            digest.goalsUs = goalsUs
+            digest.goalsThem = goalsThem
+            digest.myGoals = myGoals
+            digest.myAssists = myAssists
+            digest.games = games
+            if let fieldID, fieldID != earlier.fieldID { (digest.fieldID, digest.fieldName) = (fieldID, fieldName) }
+            return digest
+        }
+        // Another stretch of the match has another heart rate. Dates come back from disk in whole seconds.
+        guard averageHeartRate == nil, earlier.averageHeartRate != nil,
+              abs(startDate.timeIntervalSince(earlier.startDate)) < 1,
+              abs(endDate.timeIntervalSince(earlier.endDate)) < 1 else { return self }
+        var digest = self
+        digest.averageHeartRate = earlier.averageHeartRate
+        digest.effort = earlier.effort
+        if !hasRoute {
+            digest.secondsOnPitch = earlier.secondsOnPitch
+            digest.strip = earlier.strip
+            digest.stintCount = earlier.stintCount
+            digest.longestStintSeconds = earlier.longestStintSeconds
+            digest.recoveryBPM = earlier.recoveryBPM
+        }
+        return digest
+    }
+
     public enum Result: String, Codable, Sendable { case won, drawn, lost }
 
     /// More won than lost, over several games.

@@ -41,6 +41,12 @@ struct HomeView: View {
                 if let summary = matches.matches.first(where: { $0.id == id }) {
                     MatchDetailView(summary: summary)
                         .zoomDestination(id: id, in: transition)
+                } else if matches.didCompleteInitialLoad {
+                    ContentUnavailableView {
+                        Label("Match Not Available", systemImage: "heart.slash")
+                    } description: {
+                        if let from = matches.matchesReadableFrom { LimitedHealthNote(from: from) }
+                    }
                 }
             }
             .navigationDestination(for: Destination.self) { destination in
