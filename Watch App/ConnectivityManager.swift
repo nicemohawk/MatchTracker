@@ -110,7 +110,8 @@ final class ConnectivityManager: NSObject {
 
     func activate() {
         #if DEBUG
-        simulatePhoneAnswerIfAsked()
+        // Without the real phone, which may have answered already.
+        guard Self.simulatedPhoneAnswer == nil else { return simulatePhoneAnswerIfAsked() }
         #endif
         guard WCSession.isSupported() else { return }
         let session = WCSession.default

@@ -1,10 +1,10 @@
 #!/bin/bash
 # The Mac checks: the same steps on a developer's Mac, an agent's session and the self-hosted runner.
 #
-#   scripts/ci-local.sh            Linux checks, Kit tests, iOS and watch builds, and the phone app opened on this
-#                                  repo's own simulator
+#   scripts/ci-local.sh            Linux checks, Kit tests, iOS and watch builds, and both apps opened on this
+#                                  repo's own simulators
 #   scripts/ci-local.sh --quick    Linux checks and Kit tests only: run before every push
-#   scripts/ci-local.sh --ui       also the phone smoke and watch UI tests, on this repo's own simulators
+#   scripts/ci-local.sh --ui       also the phone and watch smoke tests, on this repo's own simulators
 #
 # Exits non-zero if any step fails. Ends with a summary block to paste into the pull request.
 set -uo pipefail
@@ -13,8 +13,7 @@ cd "$(dirname "$0")/.."
 ROOT=$(pwd)
 # xcode-select on the mini points at the Command Line Tools; never rely on it.
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-DERIVED="$ROOT/build/ci-local/DerivedData"
-# The UI tests need a signed app: never let them pick up an unsigned build.
+# Signed for the simulator: the UI tests need that, so never build unsigned into it.
 DERIVED_SIGNED="$ROOT/build/ci-local/DerivedData-signed"
 LOGS="$ROOT/build/ci-local/logs"
 # No single step may run longer than this, so a hang can't eat the whole job.
@@ -65,12 +64,16 @@ cleanup() {
     fi
     # Kept for the next run, because a new simulator's first boot is slow and heavy: take the app
     # off and shut it down, never erase or delete it. Only this repo's own devices.
+    # A cancelled job has about ten seconds before the runner kills everything, so then it only shuts
+    # them down, both at once.
+    local shutdowns=()
     for device in "$PHONE_ID" "$WATCH_ID"; do
         [ -n "$device" ] || continue
-        # A cancelled job has about ten seconds before the runner kills everything.
         $CANCELLED || for app in $(app_ids); do xcrun simctl uninstall "$device" "$app" >/dev/null 2>&1; done
-        xcrun simctl shutdown "$device" >/dev/null 2>&1
+        xcrun simctl shutdown "$device" >/dev/null 2>&1 &
+        shutdowns+=($!)
     done
+    [ ${#shutdowns[@]} = 0 ] || wait "${shutdowns[@]}"
     [ -n "$SIMULATOR_LOCK" ] && rm -rf "$SIMULATOR_LOCK"
 }
 app_ids() { # The app and its UI test runners, on either device.
@@ -111,6 +114,10 @@ detail() { # The test count, where the step ran tests.
     counts=$(grep -Eo "Executed [0-9]+ tests?, with [0-9]+ tests? skipped and [0-9]+ failures?|Executed [0-9]+ tests?, with [0-9]+ failures?" "$1" | tail -1)
     [ -n "$counts" ] && echo ": $counts"
 }
+ran_tests() { # step name: xcodebuild also succeeds when it finds no test to run.
+    grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" "$LOGS/$(echo "$1" | tr ' A-Z' '-a-z').log" ||
+        { SUMMARY+=("FAIL  $1: none ran, or some were skipped"); FAILED=1; }
+}
 simulator() { # name, device type: this repo's long-lived device, made only the first time.
     local id
     id=$(xcrun simctl list devices available | sed -nE "s/^ *$1 \(([0-9A-F-]{36})\).*/\1/p" | head -1)
@@ -129,6 +136,9 @@ lock_simulators() { # One run at a time: the first to finish would shut them dow
     echo $$ >"$lock/pid"
     SIMULATOR_LOCK=$lock
 }
+boot_simulators() { # Before the tests, or xcodebuild boots the phone during the watch's and they sync apps under it.
+    xcrun simctl bootstatus "$PHONE_ID" -b && xcrun simctl bootstatus "$WATCH_ID" -b
+}
 pair_simulators() { # Together, even if the watch is still paired with a phone that's gone.
     local pairs pair
     pairs=$(xcrun simctl list pairs)
@@ -145,25 +155,30 @@ if [ -f MatchTrackerKit/Package.swift ]; then
     if $RUN_BUILDS; then
         lock_simulators
         PHONE_ID=$(simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro") || exit 1
-        if $RUN_UI; then
-            WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
-            pair_simulators
-        fi
+        WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
+        pair_simulators
+        step "Boot simulators" boot_simulators
+        IOS_BUILT=false
         # Signed for the simulator (the default, which needs no certificate): an unsigned app crashes in CloudKit.
         if step "iOS build" xcodebuild build-for-testing -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO; then
+            IOS_BUILT=true
             # A build and the Kit tests can both be green on an app that crashes when it opens.
             # In series: parallel testing clones simulators this script wouldn't know to shut down.
             step "Launch tests" xcodebuild test-without-building -scheme MatchTracker -destination "id=$PHONE_ID" \
                 -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/LaunchTests" -parallel-testing-enabled NO \
                 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
-            # xcodebuild also succeeds when it finds no test to run.
-            grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" "$LOGS/launch-tests.log" ||
-                { SUMMARY+=("FAIL  Launch tests: none ran, or some were skipped"); FAILED=1; }
+            ran_tests "Launch tests"
         fi
-        # Unsigned: it isn't run here.
-        step "Watch build" xcodebuild build -scheme "MatchTracker Watch App" -destination "generic/platform=watchOS Simulator" -jobs "$BUILD_JOBS" \
-            -derivedDataPath "$DERIVED" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
+        # Opened only with the phone app on the paired phone: without it, watchOS takes the watch app off.
+        if step "Watch build" xcodebuild build-for-testing -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
+            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO &&
+            $IOS_BUILT; then
+            step "Watch launch tests" xcodebuild test-without-building -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" \
+                -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchLaunchTests" -parallel-testing-enabled NO \
+                -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
+            ran_tests "Watch launch tests"
+        fi
     else
         SUMMARY+=("skip  iOS and watch builds: --quick")
     fi
@@ -172,9 +187,11 @@ if [ -f MatchTrackerKit/Package.swift ]; then
         step "Phone smoke tests" xcodebuild test -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/SmokeTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
-        step "Watch UI tests" xcodebuild test -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
-            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests" -parallel-testing-enabled NO \
+        ran_tests "Phone smoke tests"
+        step "Watch smoke tests" xcodebuild test -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
+            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900
+        ran_tests "Watch smoke tests"
     fi
 elif [ -d "iOS App" ] || grep -q "iOS Widgets" MatchTracker.xcodeproj/project.pbxproj 2>/dev/null; then
     SUMMARY+=("FAIL  The app is here but MatchTrackerKit isn't: nothing was built")
