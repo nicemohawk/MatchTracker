@@ -613,7 +613,7 @@ private struct DisclosureRow: View {
 // MARK: - Health
 
 /// What MatchTracker can honestly say about Health access, and how to change it.
-private struct HealthAccessView: View {
+struct HealthAccessView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var matches: MatchStore
     @Environment(\.openURL) private var openURL
@@ -647,11 +647,17 @@ private struct HealthAccessView: View {
                 }
                 if matches.matchesReadableFrom == nil {
                     Section("If matches are missing") {
-                        Text("1. Open the Health app and tap your picture.")
-                        Text("2. Tap Apps, then Match Tracks.")
-                        Text("3. Tap Turn On All.")
-                        Button("Open Health") {
-                            if let url = URL(string: "x-apple-health://") { openURL(url) }
+                        if #available(iOS 27, *) {
+                            Text("1. Open the Settings app and tap Privacy & Security.")
+                            Text("2. Tap Health, then Match Tracks.")
+                            Text("3. Tap Change Access and turn everything on.")
+                        } else {
+                            Text("1. Open the Health app and tap your picture.")
+                            Text("2. Tap Apps, then Match Tracks.")
+                            Text("3. Turn everything on.")
+                            Button("Open Health") {
+                                if let url = URL(string: "x-apple-health://") { openURL(url) }
+                            }
                         }
                     }
                 }

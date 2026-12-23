@@ -36,11 +36,9 @@ struct TeamView: View {
         Group {
             if code.isEmpty {
                 NavigationStack {
-                    ViewThatFits(in: .vertical) {
-                        noTeam
-                        ScrollView { noTeam }
-                    }
-                    .navigationTitle("Team")
+                    noTeam
+                        .scrollsWhenTall()
+                        .navigationTitle("Team")
                 }
             } else if let waiting = settings.team(code), waiting.isPending {
                 PendingTeamView(membership: waiting)

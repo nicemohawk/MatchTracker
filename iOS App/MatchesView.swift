@@ -307,8 +307,8 @@ private struct FilterMenu: View {
 
 /// Health never says whether reading was refused, so an empty list always offers the way to check.
 struct NoMatchesView: View {
-    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var matches: MatchStore
+    @State private var isShowingHealth = false
 
     var body: some View {
         ContentUnavailableView {
@@ -319,9 +319,16 @@ struct NoMatchesView: View {
         } actions: {
             StartOnWatchButton()
             if matches.matchesReadableFrom == nil {
-                Button("Not Seeing Your Matches?") {
-                    if let url = URL(string: "x-apple-health://") { openURL(url) }
-                }
+                Button("Not Seeing Your Matches?") { isShowingHealth = true }
+            }
+        }
+        .scrollsWhenTall()
+        .sheet(isPresented: $isShowingHealth) {
+            NavigationStack {
+                HealthAccessView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { isShowingHealth = false } }
+                    }
             }
         }
     }
