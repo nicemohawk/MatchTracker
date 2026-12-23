@@ -93,7 +93,7 @@ final class ConnectivityManager: NSObject {
 
     #if DEBUG
     /// `-simulatePhoneAgeAnswer over|under`: starts as a watch the phone hasn't answered for, then a few seconds
-    /// after launch hands over what the phone sends when the player answers the age question.
+    /// after launch (`-phoneAnswersAfter 90`) hands over what the phone sends when the player answers the age question.
     static var simulatedPhoneAnswer: String? {
         let arguments = ProcessInfo.processInfo.arguments
         return arguments.firstIndex(of: "-simulatePhoneAgeAnswer").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
@@ -102,7 +102,7 @@ final class ConnectivityManager: NSObject {
     private func simulatePhoneAnswerIfAsked() {
         guard let answer = Self.simulatedPhoneAnswer else { return }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(15))
+            try? await Task.sleep(for: .seconds(UserDefaults.standard.string(forKey: "phoneAnswersAfter").flatMap(Double.init) ?? 15))
             apply(context: [ContextKey.ageStatus: answer])
         }
     }
@@ -242,6 +242,10 @@ final class ConnectivityManager: NSObject {
             if let ageStatus {
                 AppGroupStorage.ageStatus = .kept(AppGroupStorage.ageStatus, received: ageStatus)
                 self.recordingPermission = AppGroupStorage.recordingPermission
+                if self.recordingPermission.endsRecording {
+                    WorkoutManager.shared.routeRecorder.coolDown()
+                    Task { await WorkoutManager.shared.endMatch() }
+                }
             }
             if let teamCode {
                 AppGroupStorage.teamCode = teamCode
