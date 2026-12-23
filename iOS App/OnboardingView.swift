@@ -27,6 +27,15 @@ struct OnboardingView: View {
     private static let top = "top"
 
     var body: some View {
+        // Instead of the pages, not over them: VoiceOver and a keyboard would still reach a page underneath.
+        if settings.isUnderThirteen {
+            AgeBlockedView().background(Theme.background.ignoresSafeArea())
+        } else {
+            pages
+        }
+    }
+
+    private var pages: some View {
         ScrollViewReader { scroll in
             ScrollView {
                 Group {
@@ -56,11 +65,6 @@ struct OnboardingView: View {
             Theme.background.frame(height: 1).background(Theme.background.ignoresSafeArea(edges: .top))
         }
         .bottomActionBar { actions }
-        .overlay {
-            if settings.isUnderThirteen {
-                AgeBlockedView().background(Theme.background.ignoresSafeArea())
-            }
-        }
         .background(Theme.background.ignoresSafeArea())
         .tint(Theme.turf)
         .sensoryFeedback(.selection, trigger: step)
