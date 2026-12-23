@@ -357,7 +357,7 @@ final class UploadService: ObservableObject {
 
     /// A match the phone moved to its workout's id is still to be offered, under the new id.
     func matchMoved(from oldID: UUID, to newID: UUID) {
-        matchesToOffer = MatchesToOffer.moving(matchesToOffer, from: oldID, to: newID)
+        matchesToOffer = MatchesToOffer.moving(matchesToOffer, from: oldID, to: newID, heldByAnUpload: uploadsLoadingDetails > 0)
         if uploadsLoadingDetails > 0 { idsMovedWhileLoading.insert(oldID) }
     }
 

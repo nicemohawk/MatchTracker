@@ -21,9 +21,10 @@ public enum MatchesToOffer {
         ids.filter { !movedAway.contains($0) }
     }
 
-    /// The list after a match moved to another id: the entry goes with it.
-    public static func moving(_ waiting: Set<UUID>, from oldID: UUID, to newID: UUID) -> Set<UUID> {
-        guard waiting.contains(oldID) else { return waiting }
+    /// The list after a match moved to another id: the entry goes with it. A match that was not on the list, but that an
+    /// upload in progress held under its old id, is put on it under the new id: that upload no longer sends it.
+    public static func moving(_ waiting: Set<UUID>, from oldID: UUID, to newID: UUID, heldByAnUpload: Bool = false) -> Set<UUID> {
+        guard waiting.contains(oldID) || heldByAnUpload else { return waiting }
         return waiting.subtracting([oldID]).union([newID])
     }
 }

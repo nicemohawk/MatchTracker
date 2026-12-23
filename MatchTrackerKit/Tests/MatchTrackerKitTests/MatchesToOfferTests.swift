@@ -35,4 +35,11 @@ final class MatchesToOfferTests: XCTestCase {
         XCTAssertEqual(waiting, [workoutID], "it is offered under the new id at the next refresh")
         XCTAssertEqual(MatchesToOffer.stillTheSameMatch([watchID, other], movedAway: []), [watchID, other], "nothing moved: nothing left out")
     }
+
+    func testAMatchNotOnTheListThatAnUploadHeldIsOfferedUnderItsNewId() {
+        let watchID = UUID(), workoutID = UUID(), other = UUID()
+        // An older match, from Upload All or the age answer: nothing announced it.
+        XCTAssertEqual(MatchesToOffer.moving([other], from: watchID, to: workoutID, heldByAnUpload: true), [other, workoutID])
+        XCTAssertEqual(MatchesToOffer.moving([other], from: watchID, to: workoutID, heldByAnUpload: false), [other], "no upload held it: nothing is added")
+    }
 }
