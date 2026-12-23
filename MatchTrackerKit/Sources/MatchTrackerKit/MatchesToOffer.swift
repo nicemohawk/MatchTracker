@@ -2,7 +2,7 @@ import Foundation
 
 /// The matches still to be offered to the upload: the ones announced as new from the watch, and the ones an upload found Health
 /// had stopped sharing the route of. An id stays until the match is marked as sent (queued), deleted, or goes to no team.
-/// A refresh never puts an older match on the list; only an upload that couldn't read its route does.
+/// A refresh never puts an older match on the list; only an upload does: one that couldn't read its route, or one that held it when it moved.
 public enum MatchesToOffer {
     /// What stays on the list after the matches were looked at.
     /// - Parameters:
@@ -21,10 +21,13 @@ public enum MatchesToOffer {
         ids.filter { !movedAway.contains($0) }
     }
 
-    /// The list after a match moved to another id: the entry goes with it. A match that was not on the list, but that an
-    /// upload in progress held under its old id, is put on it under the new id: that upload no longer sends it.
-    public static func moving(_ waiting: Set<UUID>, from oldID: UUID, to newID: UUID, heldByAnUpload: Bool = false) -> Set<UUID> {
-        guard waiting.contains(oldID) || heldByAnUpload else { return waiting }
+    /// The list after a match moved to another id: the entry goes with it. A match that was not on the list, but that a running
+    /// upload held under its old id and has not sent, is put on it under the new id: that upload no longer sends it.
+    /// - Parameters:
+    ///   - held: the ids the running uploads hold.
+    ///   - sent: the ids marked as sent.
+    public static func moving(_ waiting: Set<UUID>, from oldID: UUID, to newID: UUID, held: Set<UUID> = [], sent: Set<UUID> = []) -> Set<UUID> {
+        guard waiting.contains(oldID) || (held.contains(oldID) && !sent.contains(oldID)) else { return waiting }
         return waiting.subtracting([oldID]).union([newID])
     }
 }

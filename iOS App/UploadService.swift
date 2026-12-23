@@ -220,6 +220,7 @@ final class UploadService: ObservableObject {
         // What was announced before the player asked to delete is never sent. Matches played during the wait were not
         // offered either, as before the list existed.
         matchesToOffer = []
+        idsHeldByUploads = []
         // Giving up on a deletion is not a new phone: only what this change marked goes. Nothing goes when the id stayed.
         if TeamRejoin.clearsMarksAfterStoppingWaiting(idBefore: idBefore, idAfter: DeviceRegistration.credentials.deviceID) {
             settings.changeTeamRejoin { $0.undoMarks(addedSince: marksBefore) }
@@ -245,6 +246,7 @@ final class UploadService: ObservableObject {
         // The server has erased this id: nothing may bring it back, so the next ask makes a new one.
         DeviceRegistration.credentials.forgetIdentity()
         matchesToOffer = []
+        idsHeldByUploads = []
         pendingUploadCount = 0
         refusedUploadCount = 0
         settings.confirmedTeams = []
@@ -357,7 +359,7 @@ final class UploadService: ObservableObject {
 
     /// A match the phone moved to its workout's id is still to be offered, under the new id.
     func matchMoved(from oldID: UUID, to newID: UUID) {
-        matchesToOffer = MatchesToOffer.moving(matchesToOffer, from: oldID, to: newID, heldByAnUpload: uploadsLoadingDetails > 0)
+        matchesToOffer = MatchesToOffer.moving(matchesToOffer, from: oldID, to: newID, held: idsHeldByUploads, sent: uploadedIDs)
         if uploadsLoadingDetails > 0 { idsMovedWhileLoading.insert(oldID) }
     }
 
@@ -365,6 +367,8 @@ final class UploadService: ObservableObject {
     /// with the old id doesn't send it, the entry under the new id is offered at the next refresh.
     private var uploadsLoadingDetails = 0
     private var idsMovedWhileLoading: Set<UUID> = []
+    /// The ids the running uploads hold, from when they begin loading until none is running.
+    private var idsHeldByUploads: Set<UUID> = []
 
     /// Written down before a match is announced as new, so it is still offered if nothing came of it this time.
     func rememberToOffer(_ summaries: [MatchSummary]) {
@@ -418,6 +422,7 @@ final class UploadService: ObservableObject {
         var sentIDs: [UUID] = []
         var missingRoute: [UUID] = []
         uploadsLoadingDetails += 1
+        idsHeldByUploads.formUnion(summaries.map(\.id))
         for summary in summaries {
             let detail = matches.detailModel(for: summary)
             await detail.load()
@@ -434,7 +439,10 @@ final class UploadService: ObservableObject {
 
         uploadsLoadingDetails -= 1
         let movedWhileLoading = idsMovedWhileLoading
-        if uploadsLoadingDetails == 0 { idsMovedWhileLoading = [] }
+        if uploadsLoadingDetails == 0 {
+            idsMovedWhileLoading = []
+            idsHeldByUploads = []
+        }
         missingRoute = MatchesToOffer.stillTheSameMatch(missingRoute, movedAway: movedWhileLoading).filter { !matches.isDeleted(id: $0) }
         // Kept to be offered again, unless the player asked for their server data to go while the details loaded:
         // that cleared the list for good.
