@@ -29,6 +29,13 @@ public enum AgeStatus: String, Sendable {
     /// only once the player has said 13 or over. Under 13, and before the question is answered, none of it starts.
     public static func maySetUp(isThirteenOrOver: Bool?) -> Bool { isThirteenOrOver == true }
 
+    /// Whether matches, the team and what comes from them may be shown outside the app: in widgets, Siri, Spotlight and on the
+    /// watch. Only "under 13" says no. Before the answer it is yes, because an updating player keeps their widgets until they answer.
+    public static func mayShowMatchesOutsideTheApp(isThirteenOrOver: Bool?) -> Bool { isThirteenOrOver != false }
+
+    /// The same, from what the phone told the watch.
+    public static func mayShowMatchesOutsideTheApp(received: AgeStatus?) -> Bool { received != .underThirteen }
+
     /// Whether Apple's Health request may come up on its own: after the answer, and after onboarding has explained
     /// why. Onboarding's own Health page asks for itself, so the age page never brings the request up early.
     public static func mayAskForHealthUnprompted(hasOnboarded: Bool, isThirteenOrOver: Bool?) -> Bool {

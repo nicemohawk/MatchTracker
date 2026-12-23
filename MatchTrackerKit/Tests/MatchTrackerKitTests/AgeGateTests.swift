@@ -72,4 +72,22 @@ final class MapAgeGateTests: XCTestCase {
         XCTAssertFalse(AgeStatus.mayLoadMaps(isThirteenOrOver: false))
         XCTAssertFalse(AgeStatus.mayLoadMaps(isThirteenOrOver: nil))
     }
+
+    func testMatchesMayBeShownOutsideTheAppUnlessTheAnswerIsUnder() {
+        XCTAssertTrue(AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: true))
+        XCTAssertTrue(AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: nil), "an updating player keeps their widgets until they answer")
+        XCTAssertFalse(AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: false))
+    }
+
+    func testTheWatchFollowsWhatThePhoneSaid() {
+        XCTAssertTrue(AgeStatus.mayShowMatchesOutsideTheApp(received: .thirteenOrOver))
+        XCTAssertTrue(AgeStatus.mayShowMatchesOutsideTheApp(received: .unanswered))
+        XCTAssertTrue(AgeStatus.mayShowMatchesOutsideTheApp(received: nil), "the phone has never said anything")
+        XCTAssertFalse(AgeStatus.mayShowMatchesOutsideTheApp(received: .underThirteen))
+        // Both ends agree for every answer.
+        for answer in [true, false, nil] as [Bool?] {
+            XCTAssertEqual(AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: answer),
+                           AgeStatus.mayShowMatchesOutsideTheApp(received: AgeStatus(isThirteenOrOver: answer)))
+        }
+    }
 }

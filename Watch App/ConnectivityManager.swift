@@ -213,6 +213,12 @@ final class ConnectivityManager: NSObject {
 
     // MARK: - Inbound context
 
+    /// Has the complications, and the places and times the Smart Stack was given, read again after an answer about age.
+    static func reloadComplications() {
+        WidgetCenter.shared.reloadAllTimelines()
+        if #available(watchOS 11.0, *) { WidgetCenter.shared.invalidateRelevance(ofKind: "StartMatchWidget") }
+    }
+
     /// Called on WCSession's background queue: the JSON decode (the expensive part of a mirror)
     /// stays here, and only the store/UI updates hop to main.
     private func apply(context: [String: Any]) {
@@ -240,7 +246,12 @@ final class ConnectivityManager: NSObject {
                 self.replaceStoredFields(with: decodedFields)
             }
             if let ageStatus {
-                AppGroupStorage.ageStatus = .kept(AppGroupStorage.ageStatus, received: ageStatus)
+                let before = AppGroupStorage.ageStatus
+                AppGroupStorage.ageStatus = .kept(before, received: ageStatus)
+                // Complications read the answer where they read everything else: they change when it does.
+                if AgeStatus.mayShowMatchesOutsideTheApp(received: before) != AgeStatus.mayShowMatchesOutsideTheApp(received: AppGroupStorage.ageStatus) {
+                    Self.reloadComplications()
+                }
                 self.recordingPermission = AppGroupStorage.recordingPermission
                 if self.recordingPermission.endsRecording {
                     WorkoutManager.shared.routeRecorder.coolDown()

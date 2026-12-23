@@ -132,6 +132,8 @@ final class AppEnvironment: ObservableObject {
             deviceTag: "phone")
         // Before anything reads the device id: a new identity forgets the confirmed teams this marks.
         TeamService.markKnownTeams()
+        // A phone that answered "under 13" before this build still has what it made for widgets, Siri and Spotlight.
+        if !AgeStatus.mayShowMatchesOutsideTheApp(isThirteenOrOver: settings.isThirteenOrOver) { SystemSurfaces.eraseForUnderThirteen() }
         let fields = FieldsModel()
         let matches = MatchStore(fields: fields)
         let uploads = UploadService(settings: settings, fields: fields, matches: matches)
