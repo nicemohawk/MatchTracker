@@ -121,6 +121,12 @@ final class TeamNotFoundTests: XCTestCase {
         XCTAssertEqual(keys, [key.uuidString, key.uuidString], "a lost answer is asked again with the same key")
     }
 
+    func testAskingAgainGivesTheNewRequestsReference() async {
+        RoutedURLProtocol.reset { _, _ in .init(status: 202, body: #"{"pending":true,"team_code":"KEY111","join_code":"JOIN22","member_id":"member-8"}"#) }
+        let answer = await PendingRequest.askAgain(joinCode: "JOIN22", client: client())
+        guard case .stillWaiting(memberID: "member-8") = answer else { return XCTFail("\(answer)") }
+    }
+
     func testAskingAgainAboutAWaitingRequestAnswersNotFoundWithoutTurningItAway() async {
         RoutedURLProtocol.reset { _, _ in .init(status: 404, body: #"{"reason":"team_not_found"}"#) }
         let answer = await PendingRequest.askAgain(joinCode: "JOIN22", client: client())

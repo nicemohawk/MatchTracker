@@ -184,7 +184,9 @@ struct PendingTeamView: View {
     @EnvironmentObject private var uploads: UploadService
     @EnvironmentObject private var settings: SettingsStore
     @State private var isChecking = false
+    @State private var isAskingAsCaptain = false
 
+    private var hasCaptainRequestButton: Bool { CaptainRequest.isAvailable(for: membership) }
     private var title: String { membership.name ?? String(localized: "Team \(membership.codeToShare)") }
 
     var body: some View {
@@ -194,7 +196,7 @@ struct PendingTeamView: View {
             } description: {
                 VStack(spacing: 8) {
                     if settings.needsRejoining(membership.code) {
-                        TeamRejoinNoteView(membership: membership, alignment: .center)
+                        TeamRejoinNoteView(membership: membership, alignment: .center, hasCaptainRequestButton: hasCaptainRequestButton)
                     } else {
                         Text("\(membership.captainName ?? String(localized: "The captain")) needs to let you in. They'll see your request next time they open Match Tracks.")
                     }
@@ -212,6 +214,10 @@ struct PendingTeamView: View {
                     }
                     .buttonStyle(.prominentAction)
                     .disabled(isChecking)
+                    if hasCaptainRequestButton {
+                        Button("I Was This Team's Captain") { isAskingAsCaptain = true }
+                            .buttonStyle(.bordered)
+                    }
                     Button("Cancel Request", role: .destructive) { environment.leaveTeam(membership.code) }
                         .buttonStyle(.bordered)
                 }
@@ -221,6 +227,7 @@ struct PendingTeamView: View {
             .scrollsWhenTall()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $isAskingAsCaptain) { CaptainRequestView(teamCode: membership.code) }
         }
     }
 

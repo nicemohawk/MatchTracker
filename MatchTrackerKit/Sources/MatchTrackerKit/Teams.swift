@@ -42,12 +42,25 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
     public var isKnownToServer: Bool?
     /// The reference of this phone's request to join, when the team has asked for one and has said what it is.
     public var requestMemberID: String?
+    /// When a teammate has confirmed who this player is: the first moment anyone can act on that. Nil until then.
+    public var requestEarliestActionAt: Date?
+    /// The team's captain has said the request isn't theirs.
+    public var requestObjected: Bool?
 
     public var isPending: Bool { status == .pending }
 
+    /// A request under another member id is a new one, so what was known about the last one goes. Nil: no request.
+    public mutating func startRequest(memberID: String?) {
+        guard memberID == nil || memberID != requestMemberID else { return }
+        requestMemberID = memberID
+        requestEarliestActionAt = nil
+        requestObjected = nil
+    }
+
     public init(code: String, joinCode: String? = nil, name: String? = nil, displayInitialsOnly: Bool = false, captainName: String? = nil,
                 isCoach: Bool = false, joinedAt: Date? = nil, status: MembershipStatus = .active, startedHere: Bool? = nil,
-                isKnownToServer: Bool? = nil, requestMemberID: String? = nil) {
+                isKnownToServer: Bool? = nil, requestMemberID: String? = nil,
+                requestEarliestActionAt: Date? = nil, requestObjected: Bool? = nil) {
         self.code = code
         self.joinCode = joinCode
         self.isKnownToServer = isKnownToServer
@@ -59,6 +72,8 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         self.status = status
         self.startedHere = startedHere
         self.requestMemberID = requestMemberID
+        self.requestEarliestActionAt = requestEarliestActionAt
+        self.requestObjected = requestObjected
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -73,6 +88,8 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         case status
         case startedHere = "started_here"
         case requestMemberID = "request_member_id"
+        case requestEarliestActionAt = "request_earliest_action_at"
+        case requestObjected = "request_objected"
     }
 
     public init(from decoder: Decoder) throws {
@@ -88,6 +105,8 @@ public struct TeamMembership: Codable, Hashable, Sendable, Identifiable {
         status = try container.decodeIfPresent(MembershipStatus.self, forKey: .status) ?? .active
         startedHere = try container.decodeIfPresent(Bool.self, forKey: .startedHere)
         requestMemberID = try container.decodeIfPresent(String.self, forKey: .requestMemberID)
+        requestEarliestActionAt = try container.decodeIfPresent(Date.self, forKey: .requestEarliestActionAt)
+        requestObjected = try container.decodeIfPresent(Bool.self, forKey: .requestObjected)
     }
 }
 
@@ -120,7 +139,11 @@ extension TeamMembership {
         merged.status = status == .active || other.status == .active ? .active : status
         merged.startedHere = (startedHere == true || other.startedHere == true) ? true : (startedHere ?? other.startedHere)
         merged.isKnownToServer = (isKnownToServer == true || other.isKnownToServer == true) ? true : (isKnownToServer ?? other.isKnownToServer)
-        merged.requestMemberID = other.requestMemberID ?? requestMemberID
+        // These three belong to one request, so they come from the same side.
+        let request = other.requestMemberID == nil ? self : other
+        merged.requestMemberID = request.requestMemberID
+        merged.requestEarliestActionAt = request.requestEarliestActionAt
+        merged.requestObjected = request.requestObjected
         return merged
     }
 }
@@ -174,9 +197,14 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
     public var retryAfter: TimeInterval?
     /// The reference of a waiting request, when the server says what it is.
     public var memberID: String?
+    /// A waiting request: when a teammate has confirmed it, the first moment anyone can act on that. Nil until then, and after an objection.
+    public var earliestActionAt: Date?
+    /// A waiting request: the team's captain said it isn't theirs.
+    public var objected: Bool?
 
     public init(teamCode: String, joinCode: String? = nil, teamName: String? = nil, status: MembershipStatus = .active,
-                requestedAt: Date? = nil, retryAfter: TimeInterval? = nil, memberID: String? = nil) {
+                requestedAt: Date? = nil, retryAfter: TimeInterval? = nil, memberID: String? = nil,
+                earliestActionAt: Date? = nil, objected: Bool? = nil) {
         self.teamCode = teamCode
         self.joinCode = joinCode
         self.teamName = teamName
@@ -184,6 +212,8 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
         self.requestedAt = requestedAt
         self.retryAfter = retryAfter
         self.memberID = memberID
+        self.earliestActionAt = earliestActionAt
+        self.objected = objected
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -194,6 +224,8 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
         case requestedAt = "requested_at"
         case retryAfter = "retry_after"
         case memberID = "member_id"
+        case earliestActionAt = "earliest_action_at"
+        case objected
     }
 
     public init(from decoder: Decoder) throws {
@@ -206,7 +238,10 @@ public struct DeviceTeam: Decodable, Equatable, Sendable {
         status = rawStatus.map { MembershipStatus(rawValue: $0) ?? .pending } ?? .active
         requestedAt = try container.decodeIfPresent(Date.self, forKey: .requestedAt)
         retryAfter = try container.decodeIfPresent(TimeInterval.self, forKey: .retryAfter)
-        memberID = try container.decodeIfPresent(String.self, forKey: .memberID)
+        // A value of the wrong type costs the value, never the row.
+        memberID = (try? container.decodeIfPresent(String.self, forKey: .memberID)) ?? nil
+        earliestActionAt = (try? container.decodeIfPresent(Date.self, forKey: .earliestActionAt)) ?? nil
+        objected = (try? container.decodeIfPresent(Bool.self, forKey: .objected)) ?? nil
     }
 }
 

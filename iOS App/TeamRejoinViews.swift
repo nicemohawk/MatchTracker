@@ -17,17 +17,27 @@ extension TeamRejoinNote {
     }
 }
 
+extension TeamRejoinNote {
+    /// The same note on a screen whose "I Was This Team's Captain" button is where to write to us.
+    var textWithCaptainRequestButton: String {
+        guard self == .captainOrContactUs else { return text }
+        return String(localized: "This phone is new to your team. If you're its captain, approve this phone on your old one. If you no longer have the old one, tap I Was This Team's Captain.")
+    }
+}
+
 /// What a team that has to be joined again says, with a way to write to us for someone who may be its captain.
 struct TeamRejoinNoteView: View {
     @EnvironmentObject private var settings: SettingsStore
     let membership: TeamMembership
     var alignment: HorizontalAlignment = .leading
+    /// The screen has a button for a captain to ask for the team back, which replaces the link to write to us.
+    var hasCaptainRequestButton = false
 
     var body: some View {
         let note = TeamRejoinNote.note(for: membership, playerName: settings.playerName)
         VStack(alignment: alignment, spacing: 8) {
-            Text(note.text)
-            if note.offersContact {
+            Text(hasCaptainRequestButton ? note.textWithCaptainRequestButton : note.text)
+            if note.offersContact && !hasCaptainRequestButton {
                 Link("Contact Us", destination: TeamRejoinHelpEmail.url(for: membership, among: settings.teamsForEmail))
                     .accessibilityLabel("Contact us about rejoining the team")
             }

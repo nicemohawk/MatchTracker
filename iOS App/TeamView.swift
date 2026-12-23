@@ -611,7 +611,7 @@ extension SettingsStore {
         guard team(code)?.isPending == true else { return }
         updateTeam(code) {
             $0.status = .active
-            $0.requestMemberID = nil
+            $0.startRequest(memberID: nil)
             // Matches played while waiting stay the team's; the date is when the request was made.
             $0.joinedAt = $0.joinedAt ?? Date()
         }

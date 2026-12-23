@@ -110,7 +110,8 @@ public enum TeamStartAgain {
 /// What came of asking again about a request to join that was still waiting.
 public enum PendingRequestAnswer: Sendable {
     case letIn
-    case stillWaiting
+    /// The request's reference, when the server says what it is: a new one if the last request had run out.
+    case stillWaiting(memberID: String?)
     /// The captain said no, or the team isn't taking requests: the request ends, and it is said once.
     case declined
     /// The server has no team with that invite code. The request, its matches and its queued uploads
@@ -125,7 +126,7 @@ public enum PendingRequest {
             let result = try await client.perform { try await $0.joinTeam(code: joinCode) }
             switch result.outcome {
             case .joined: return .letIn
-            case .pending: return .stillWaiting
+            case .pending: return .stillWaiting(memberID: result.memberID)
             }
         } catch APIError.joinDeclinedRecently {
             return .declined
