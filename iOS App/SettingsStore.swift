@@ -40,6 +40,7 @@ final class SettingsStore: ObservableObject {
         static let confirmedTeams = "confirmedTeams"
         static let teamRejoin = "teamRejoin"
         static let leftTeamNames = "leftTeamNames"
+        static let openTeamChoice = "openTeamChoice"
         static let leftTeams = "leftTeams"
         static let consentGuardianName = "consentGuardianName"
         static let consentAcknowledgedAt = "consentAcknowledgedAt"
@@ -91,6 +92,22 @@ final class SettingsStore: ObservableObject {
 
     /// When sharing last moved to another team, or to nobody.
     var teamChosenAt: Date? { storedTeamCode.chosenAt }
+
+    /// The question left open when the server took the player off the team new matches went to. Nothing chooses a team
+    /// for the player until they answer it.
+    var openTeamChoice: OpenTeamChoice? {
+        get { defaults.data(forKey: Key.openTeamChoice).flatMap { try? JSONDecoder().decode(OpenTeamChoice.self, from: $0) } }
+        set {
+            if let newValue { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.openTeamChoice) } else { defaults.removeObject(forKey: Key.openTeamChoice) }
+            bump()
+        }
+    }
+
+    /// The player chose where new matches go (a team, or nobody with an empty code): that answers an open question.
+    func chooseTeam(_ code: String) {
+        openTeamChoice = nil
+        teamCode = code
+    }
 
     /// The last few choices with their dates, oldest first.
     var teamChoices: [TeamChoice] { storedTeamCode.choices }
@@ -197,6 +214,9 @@ final class SettingsStore: ObservableObject {
             // Keep the legacy default-team code in sync for the watch + uploads.
             if let code = TeamSharing.fallbackCode(chosen: teamCode, among: newValue.map(\.code)) {
                 share(with: code)
+            }
+            if openTeamChoice != nil, RemovedPlayerChoice.afterTeamsChanged(teamsLeft: newValue.filter { !$0.isPending }.count, open: openTeamChoice) == nil {
+                openTeamChoice = nil
             }
             bump()
         }

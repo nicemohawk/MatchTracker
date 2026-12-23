@@ -248,6 +248,7 @@ final class UploadService: ObservableObject {
         pendingUploadCount = 0
         refusedUploadCount = 0
         settings.confirmedTeams = []
+        settings.openTeamChoice = nil
         settings.changeTeamRejoin { $0.forgetAll() }
         settings.leftTeamNames.forgetAll()
         NotificationCenter.default.post(name: .serverIdentityForgotten, object: nil)
