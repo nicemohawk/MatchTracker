@@ -1,5 +1,7 @@
 # Privacy policy: paragraphs to change or add
 
+**Draft, not reviewed by counsel.**
+
 Draft wording for the policy at nicemohawk.com/matchtracker. Nothing here is published. Replace or
 add the sections below, and check each statement against the app before it goes live.
 
