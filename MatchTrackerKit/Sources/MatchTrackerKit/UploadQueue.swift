@@ -728,10 +728,11 @@ public final class UploadQueue {
                         var marked = item
                         marked.untaggedTimes = item.untaggedUnder == token ? item.untaggedTimes + 1 : 1
                         marked.untaggedUnder = token
-                        update(marked)
+                        // Queued again while it was on its way: the newer one is not what the server stored, and is sent next.
+                        guard update(marked, ifStillSent: item) else { continue }
                         // The first time under a membership it is joined again and sent once more; after that it waits for a new one.
                         if marked.untaggedTimes == 1 { didComeBackUntagged(code) }
-                        if teamState(code) == .active { postpone(id: item.id) }
+                        if teamState(code) == .active { postpone(id: item.id, whileSending: item.payloadJSON) }
                         continue
                     }
                 case .fields:
@@ -740,14 +741,15 @@ public final class UploadQueue {
                     renewedFields = await newUUIDs(for: result.rejectedFields)
                 }
                 breaker.recordSuccess()
-                remove(id: item.id)
+                // An item queued again with other content while this was on its way keeps the newer content.
+                removeAfterSend(item)
                 // After the batch is gone, because they are queued as the next one.
                 if !renewedFields.isEmpty { try? enqueue(fields: renewedFields) }
             } catch {
                 // Cut short (a background task ran out of time): not the server's doing, so no backoff.
                 if Task.isCancelled { break }
                 breaker.recordFailure(transportLevel: CircuitBreaker.isTransportFailure(error))
-                recordFailure(id: item.id, error: error)
+                recordFailure(id: item.id, error: error, whileSending: item.payloadJSON)
             }
         }
     }
@@ -863,10 +865,10 @@ public final class UploadQueue {
 
     /// Not tried again at once, for a match the server keeps storing without its team although this
     /// device believes it is a member.
-    private func postpone(id: UUID) {
+    private func postpone(id: UUID, whileSending sent: Data) {
         lock.lock()
         defer { lock.unlock() }
-        guard let index = storage.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = storage.firstIndex(where: { $0.id == id }), storage[index].payloadJSON == sent else { return }
         storage[index].nextAttempt = Date().addingTimeInterval(3600)
         try? writeFile(storage[index])
     }
@@ -929,10 +931,42 @@ public final class UploadQueue {
         try? FileManager.default.removeItem(at: fileURL(for: id))
     }
 
-    private func recordFailure(id: UUID, error: Error) {
+    /// Takes a sent item off the queue, unless it was queued again with other content meanwhile: that stays, due at once,
+    /// and the running flush goes round again to send it.
+    private func removeAfterSend(_ sent: PendingUpload) {
         lock.lock()
         defer { lock.unlock() }
-        guard let index = storage.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = storage.firstIndex(where: { $0.id == sent.id }) else { return }
+        guard storage[index].payloadJSON == sent.payloadJSON else {
+            storage[index].nextAttempt = Date(timeIntervalSince1970: 0)
+            try? writeFile(storage[index])
+            flushWasRequestedAgain = true
+            return
+        }
+        storage.remove(at: index)
+        try? FileManager.default.removeItem(at: fileURL(for: sent.id))
+    }
+
+    /// Like `update`, but only while the queue still holds the payload that was sent.
+    /// - Returns: whether it did.
+    private func update(_ upload: PendingUpload, ifStillSent sent: PendingUpload) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let index = storage.firstIndex(where: { $0.id == upload.id }) else { return false }
+        guard storage[index].payloadJSON == sent.payloadJSON else {
+            flushWasRequestedAgain = true
+            return false
+        }
+        storage[index] = upload
+        try? writeFile(upload)
+        return true
+    }
+
+    /// - Parameter sent: the payload that was on its way. A failure says nothing about newer content queued meanwhile.
+    private func recordFailure(id: UUID, error: Error, whileSending sent: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let index = storage.firstIndex(where: { $0.id == id }), storage[index].payloadJSON == sent else { return }
         var item = storage[index]
         let now = Date()
         // Registration is stopped, or this device can't be used: nothing was sent, and nothing is held against the upload.
