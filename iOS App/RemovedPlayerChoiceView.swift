@@ -7,31 +7,58 @@ import MatchTrackerKit
 /// At the top of a team's screen while the server has taken the player off the team their new matches went to:
 /// one tap answers where new matches go from now on.
 struct RemovedPlayerChoiceSection: View {
+    /// False above a screen that isn't a list, such as the one of a team still waiting for its captain.
+    var isInList = true
+
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var environment: AppEnvironment
 
     var body: some View {
         // Kept stored while the only other team is waiting for its captain, and shown once there is a team to choose.
         if let open = settings.openTeamChoice, !teamsToChoose.isEmpty {
-            Section {
-                Text(message(for: open))
-                // Nothing is ticked yet: a tap on the ticked row would do nothing, and Nobody is an answer too.
-                Picker("Share new matches with", selection: Binding<String?>(
-                    get: { nil },
-                    set: {
-                        settings.chooseTeam($0 ?? "")
-                        environment.settingsChanged()
-                    })) {
-                    // Teams still waiting for a captain are not offered.
-                    ForEach(teamsToChoose) { Text(title($0)).tag(String?.some($0.code)) }
-                    Text("Nobody").tag(String?.some(""))
+            if isInList {
+                Section {
+                    Text(message(for: open))
+                    choices
                 }
-                .pickerStyle(.inline)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(message(for: open)).fixedSize(horizontal: false, vertical: true)
+                    choices
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+                .background(Theme.surface, in: .rect(cornerRadius: 24))
+                .padding(.horizontal)
             }
         }
     }
 
+    /// Buttons, not a picker: nothing is chosen yet, and Nobody is an answer too. Teams still waiting for a captain aren't offered.
+    @ViewBuilder
+    private var choices: some View {
+        ForEach(teamsToChoose) { team in
+            answer(Text(title(team)), code: team.code)
+        }
+        answer(Text("Nobody"), code: "")
+    }
+
+    /// The whole row takes the tap, and it looks like a button in the sidebar too.
+    private func answer(_ title: Text, code: String) -> some View {
+        Button { choose(code) } label: {
+            title
+                .foregroundStyle(.tint)
+                .frame(maxWidth: .infinity, minHeight: isInList ? nil : 44, alignment: .leading)
+                .contentShape(.rect)
+        }
+    }
+
     private var teamsToChoose: [TeamMembership] { settings.teamMemberships.filter { !$0.isPending } }
+
+    private func choose(_ code: String) {
+        settings.chooseTeam(code)
+        environment.settingsChanged()
+    }
 
     private func message(for open: OpenTeamChoice) -> String {
         if let name = open.teamName {
@@ -43,17 +70,5 @@ struct RemovedPlayerChoiceSection: View {
     private func title(_ membership: TeamMembership) -> String {
         if let name = membership.name, !name.isEmpty { return name }
         return String(localized: "Team \(membership.codeToShare)")
-    }
-}
-
-/// The same question above a screen that isn't a list, such as the one of a team still waiting for its captain.
-struct RemovedPlayerChoiceBanner: View {
-    @EnvironmentObject private var settings: SettingsStore
-
-    var body: some View {
-        if settings.openTeamChoice != nil, settings.teamMemberships.contains(where: { !$0.isPending }) {
-            List { RemovedPlayerChoiceSection() }
-                .frame(maxHeight: 340)
-        }
     }
 }

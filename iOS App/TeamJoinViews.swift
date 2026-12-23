@@ -215,43 +215,45 @@ struct PendingTeamView: View {
 
     var body: some View {
         NavigationStack {
-            ContentUnavailableView {
-                Label { Text("Waiting for your captain") } icon: { ClothSwatch() }
-            } description: {
-                VStack(spacing: 8) {
-                    if settings.needsRejoining(membership.code) {
-                        TeamRejoinNoteView(membership: membership, alignment: .center, hasCaptainRequestButton: hasCaptainRequestButton)
-                    } else {
-                        Text("\(membership.captainName ?? String(localized: "The captain")) needs to let you in. They'll see your request next time they open Match Tracks.")
-                    }
-                    Text("Invite code \(membership.codeToShare)").monospaced()
-                    if let held = uploads.heldMessage(for: membership) { HeldMatchesNote(message: held) }
-                    // A captain of another team has a badge on the Team tab, and this screen is where they land.
-                    CaptainRecoveryElsewhereSection(viewedTeam: membership.code, isInList: false)
-                }
-            } actions: {
-                VStack(spacing: 12) {
-                    Button { check() } label: {
-                        if isChecking {
-                            ProgressView().frame(minWidth: 200)
+            VStack(spacing: 0) {
+                RemovedPlayerChoiceSection(isInList: false)
+                ContentUnavailableView {
+                    Label { Text("Waiting for your captain") } icon: { ClothSwatch() }
+                } description: {
+                    VStack(spacing: 8) {
+                        if settings.needsRejoining(membership.code) {
+                            TeamRejoinNoteView(membership: membership, alignment: .center, hasCaptainRequestButton: hasCaptainRequestButton)
                         } else {
-                            Text("Check Again").frame(minWidth: 200)
+                            Text("\(membership.captainName ?? String(localized: "The captain")) needs to let you in. They'll see your request next time they open Match Tracks.")
                         }
+                        Text("Invite code \(membership.codeToShare)").monospaced()
+                        if let held = uploads.heldMessage(for: membership) { HeldMatchesNote(message: held) }
+                        // A captain of another team has a badge on the Team tab, and this screen is where they land.
+                        CaptainRecoveryElsewhereSection(viewedTeam: membership.code, isInList: false)
                     }
-                    .buttonStyle(.prominentAction)
-                    .disabled(isChecking)
-                    if hasCaptainRequestButton {
-                        Button("I Was This Team's Captain") { isAskingAsCaptain = true }
+                } actions: {
+                    VStack(spacing: 12) {
+                        Button { check() } label: {
+                            if isChecking {
+                                ProgressView().frame(minWidth: 200)
+                            } else {
+                                Text("Check Again").frame(minWidth: 200)
+                            }
+                        }
+                        .buttonStyle(.prominentAction)
+                        .disabled(isChecking)
+                        if hasCaptainRequestButton {
+                            Button("I Was This Team's Captain") { isAskingAsCaptain = true }
+                                .buttonStyle(.bordered)
+                        }
+                        Button("Cancel Request", role: .destructive) { environment.leaveTeam(membership.code) }
                             .buttonStyle(.bordered)
                     }
-                    Button("Cancel Request", role: .destructive) { environment.leaveTeam(membership.code) }
-                        .buttonStyle(.bordered)
+                    .controlSize(.large)
                 }
-                .controlSize(.large)
             }
             .canvasBackground()
             .scrollsWhenTall()
-            .safeAreaInset(edge: .top) { RemovedPlayerChoiceBanner() }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $isAskingAsCaptain) { CaptainRequestView(teamCode: membership.code) }
