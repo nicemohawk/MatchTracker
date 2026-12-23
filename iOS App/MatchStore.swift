@@ -254,14 +254,17 @@ final class MatchStore: ObservableObject {
         #endif
 
         do {
-            try await healthKit.requestAuthorization()
+            // Before the player has said 13 or over nothing is asked of Health or read from it: the list is the records
+            // on this phone, and the full list appears when the answer comes (`ageAnsweredThirteenOrOver`).
+            let mayUseHealth = AgeStatus.maySetUp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver)
+            if mayUseHealth { try await healthKit.requestAuthorization() }
             #if DEBUG
             let workoutsStart = Date()
             #endif
             // First paint never waits on this: the cold-cache rows are already on screen. This is the
             // only unavoidably-async phase — one anchored workout-list query. Per-workout route / HR
             // probes stay deferred to row appearance (MatchRow.loadBadge), never batched up-front here.
-            var workouts = try await healthKit.fetchMatchWorkouts()
+            var workouts = mayUseHealth ? try await healthKit.fetchMatchWorkouts() : []
             #if DEBUG
             mark("fetchMatchWorkouts (\(workouts.count))", workoutsStart)
             let recordsStart = Date()
@@ -498,6 +501,7 @@ final class MatchStore: ObservableObject {
     /// Compute whatever digests are missing or out of date, in the background: newest first, one at
     /// a time. A phone that locks partway stops it; unlocking or the next refresh resumes it.
     private func fillDigests() {
+        guard AgeStatus.maySetUp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         guard digestFillTask == nil else {
             needsAnotherDigestFill = true
             return
@@ -515,6 +519,9 @@ final class MatchStore: ObservableObject {
 
     private func runDigestFill() async {
         await digestLoadTask?.value
+        // A digest made while Health is still to be allowed has no heart rate and would be kept. The refresh
+        // that asks fills them.
+        guard !(await healthKit.hasUnansweredPermissions()) else { return }
         let stale = await staleDigests()
         guard !stale.isEmpty else { return }
         MatchLog.info("digests: \(stale.count) to compute", category: "matchstore")

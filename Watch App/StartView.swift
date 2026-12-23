@@ -75,7 +75,8 @@ struct StartView: View {
         }
         .onAppear {
             WatchBattery.startMonitoring()
-            workoutManager.routeRecorder.warmUp()
+            // Each time the screen comes back; the answer arriving while it is open starts it below.
+            if connectivity.recordingPermission == .allowed { workoutManager.routeRecorder.warmUp() }
         }
         .sheet(isPresented: Binding(get: { formatAwaitingBatteryAnswer != nil },
                                     set: { if !$0 { formatAwaitingBatteryAnswer = nil } })) {
@@ -88,7 +89,10 @@ struct StartView: View {
                 }
             }
         }
-        .task(id: connectivity.fieldsRevision) {
+        // Location is touched only once recording is allowed: at once if it already is, otherwise when the phone says so.
+        .task(id: StartScreenMoment(isAllowed: connectivity.recordingPermission == .allowed, fieldsRevision: connectivity.fieldsRevision)) {
+            guard connectivity.recordingPermission == .allowed else { return }
+            workoutManager.routeRecorder.warmUp()
             fieldDetector.detect()
         }
     }
@@ -284,4 +288,10 @@ extension MatchFormat {
         case .indoor: return "house"
         }
     }
+}
+
+/// What the start screen's location work depends on.
+private struct StartScreenMoment: Equatable {
+    let isAllowed: Bool
+    let fieldsRevision: Int
 }

@@ -172,7 +172,28 @@ final class AppEnvironment: ObservableObject {
         }
         joinApprovals.onTeamInfo = { [weak entitlements] info, code in entitlements?.record(info, for: code) }
         AppEnvironment.current = self
+        #if DEBUG
+        seedFinishedMatchIfAsked()
+        #endif
     }
+
+    #if DEBUG
+    /// `-seedFinishedMatch YES`: a match from the watch with no score, that ended a few minutes ago, arrives a few
+    /// seconds after launch: what a match played while the age question is still open looks like.
+    private func seedFinishedMatchIfAsked() {
+        guard ProcessInfo.processInfo.arguments.contains("-seedFinishedMatch") else { return }
+        let end = Date().addingTimeInterval(-120)
+        let record = MatchRecord(id: UUID(), startDate: end.addingTimeInterval(-45 * 60), endDate: end, fieldID: nil,
+                                 events: [], teamCode: nil)
+        let encoder = MatchTrackerJSON.encoder()
+        guard let data = try? encoder.encode(record) else { return }
+        try? data.write(to: AppGroup.matchRecordURL(for: record.id), options: .atomic)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            self?.connectivity.onMatchRecordReceived?(record)
+        }
+    }
+    #endif
 
     func bootstrap() async {
         // All of these send nothing until the player has said they're 13 or over.
@@ -216,12 +237,16 @@ final class AppEnvironment: ObservableObject {
     /// registers, fields get their names, and matches, fields and a subscription from before the
     /// answer are sent.
     func ageAnsweredThirteenOrOver() async {
+        // Nothing here waits for the network or for Apple's Health sheet, so first come the things the player is waiting
+        // for: a plan they already pay for, and the question about a match that is already on this phone.
+        async let store: Void = entitlements.startLoading()
+        for summary in matches.matches { if let record = summary.record { MatchReminders.shared.matchArrived(record) } }
         fields.nameUnnamedFields()
         await uploads.registerDevice()
         await reconcile()
         uploads.autoUpload(matches.matches)
         await uploads.uploadFields()
-        await entitlements.refreshEntitlements()
+        await store
     }
 
     /// Re-push settings-derived context to the watch (team/player changes).

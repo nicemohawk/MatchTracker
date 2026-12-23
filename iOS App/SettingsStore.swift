@@ -57,6 +57,10 @@ final class SettingsStore: ObservableObject {
     init(defaults: UserDefaults? = nil) {
         let defaults = defaults ?? UserDefaults(suiteName: AppGroup.identifier) ?? .standard
         self.defaults = defaults
+        #if DEBUG
+        // A test of what waits for the answer starts with the question open, whatever an earlier run answered.
+        if ProcessInfo.processInfo.arguments.contains("-leaveAgeUnanswered") { defaults.removeObject(forKey: Key.isThirteenOrOver) }
+        #endif
         confirmed = ConfirmedTeams(read: { defaults.stringArray(forKey: Key.confirmedTeams) ?? [] },
                                    write: { defaults.set($0, forKey: Key.confirmedTeams) })
         rejoin = TeamRejoinHolder(read: { defaults.data(forKey: Key.teamRejoin).flatMap { try? JSONDecoder().decode(TeamRejoinState.self, from: $0) } ?? TeamRejoinState() },
@@ -354,6 +358,8 @@ final class SettingsStore: ObservableObject {
             #if DEBUG
             // Screenshot and UI tests skip onboarding, and so the question.
             let arguments = ProcessInfo.processInfo.arguments
+            // Tests of what waits for the answer start with the question open, and answer it themselves.
+            if arguments.contains("-leaveAgeUnanswered") { return defaults.object(forKey: Key.isThirteenOrOver) as? Bool }
             if ["-hasOnboarded", "-isThirteenOrOver"].contains(where: {
                 arguments.firstIndex(of: $0).map { arguments.indices.contains($0 + 1) && arguments[$0 + 1] == "YES" } ?? false
             }) { return true }

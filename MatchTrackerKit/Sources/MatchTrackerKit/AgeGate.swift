@@ -20,6 +20,16 @@ public enum AgeStatus: String, Sendable {
     /// that goes to a server. Under 13 the whole app is the blocked screen, so this changes nothing a player sees.
     public static func mayLoadMaps(isThirteenOrOver: Bool?) -> Bool { isThirteenOrOver == true }
 
+    /// Whether the phone may ask iOS for anything, read Health, load from the App Store or ask about a match:
+    /// only once the player has said 13 or over. Under 13, and before the question is answered, none of it starts.
+    public static func maySetUp(isThirteenOrOver: Bool?) -> Bool { isThirteenOrOver == true }
+
+    /// Whether Apple's Health request may come up on its own: after the answer, and after onboarding has explained
+    /// why. Onboarding's own Health page asks for itself, so the age page never brings the request up early.
+    public static func mayAskForHealthUnprompted(hasOnboarded: Bool, isThirteenOrOver: Bool?) -> Bool {
+        hasOnboarded && maySetUp(isThirteenOrOver: isThirteenOrOver)
+    }
+
     /// Whether the watch may record, and if not, which of two things it says.
     ///
     /// Recording needs the phone to have said "over". The one exception is a watch that has recorded
@@ -56,5 +66,17 @@ public enum AgeGate {
     public static func isThirteenOrOver(birthMonth: Int, birthYear: Int, currentMonth: Int, currentYear: Int) -> Bool {
         let years = currentYear - birthYear
         return years > 13 || (years == 13 && birthMonth <= currentMonth)
+    }
+}
+
+/// What loads from the App Store, and when: nothing before the answer, both products and purchases after it.
+public enum StoreLoading {
+    /// - Returns: whether anything was loaded.
+    @discardableResult
+    public static func start(isThirteenOrOver: Bool?, loadProducts: () async -> Void, refreshPurchases: () async -> Void) async -> Bool {
+        guard AgeStatus.maySetUp(isThirteenOrOver: isThirteenOrOver) else { return false }
+        await loadProducts()
+        await refreshPurchases()
+        return true
     }
 }

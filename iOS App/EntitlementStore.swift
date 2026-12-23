@@ -70,6 +70,8 @@ final class EntitlementStore {
     #if DEBUG
     private static var debugTier: EntitlementTier? {
         let arguments = ProcessInfo.processInfo.arguments
+        // Tests of what waits for the age answer read what the store really holds.
+        if arguments.contains("-leaveAgeUnanswered") { return nil }
         if arguments.contains("-MatchTrackerEntitleNone") { return EntitlementTier.free }
         if arguments.contains("-MatchTrackerEntitleTeam") { return .team }
         if arguments.contains("-MatchTrackerEntitlePlus") { return .plus }
@@ -107,10 +109,15 @@ final class EntitlementStore {
                 await self?.refreshEntitlements()
             }
         }
-        Task {
-            await loadProducts()
-            await refreshEntitlements()
-        }
+        // Nothing is loaded from the App Store until the player has said they're 13 or over: now, if they have, otherwise
+        // when they answer (`startLoading()` again). The listener above runs from launch either way.
+        Task { await startLoading() }
+    }
+
+    /// Products and purchases, once the player has said 13 or over. Safe to call again.
+    func startLoading() async {
+        await StoreLoading.start(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver,
+                                 loadProducts: { await loadProducts() }, refreshPurchases: { await refreshEntitlements() })
     }
 
     deinit {
@@ -145,6 +152,7 @@ final class EntitlementStore {
     // MARK: Products
 
     func loadProducts() async {
+        guard AgeStatus.maySetUp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         do {
             let products = try await Product.products(for: SubscriptionProduct.plusForSale + SubscriptionProduct.teamForSale)
             plusProducts = SubscriptionProduct.plusForSale.compactMap { id in products.first { $0.id == id } }
@@ -159,6 +167,8 @@ final class EntitlementStore {
         #if DEBUG
         if Self.debugTier != nil { return }
         #endif
+        // A purchase that arrives before the answer was finished by the listener; it is read here after the answer.
+        guard AgeStatus.maySetUp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         var held: [String] = []
         var receipts: [(originalTransactionID: String, jws: String)] = []
         for await entitlement in Transaction.currentEntitlements {

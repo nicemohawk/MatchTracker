@@ -18,6 +18,10 @@ struct MatchTrackerWatchApp: App {
         // Before any view reads a setting: views seed their state from the mirror, so priming it
         // later made the start screen forget the last-used format.
         WatchSettings.prime()
+        #if DEBUG
+        // A test of the phone's answer arriving while the app is open starts from a watch it hasn't answered for.
+        if ConnectivityManager.simulatedPhoneAnswer != nil { AppGroupStorage.ageStatus = .unanswered }
+        #endif
         // Made before the settings were primed, so it read an empty history and would have held an
         // existing player at the setup message.
         ConnectivityManager.shared.recordingPermission = AppGroupStorage.recordingPermission
@@ -45,10 +49,14 @@ struct MatchTrackerWatchApp: App {
                             deviceTag: "watch")
                         _ = AppGroupStorage.fieldStore
                     }
-                    // The HealthKit calls are independent — run them concurrently.
-                    async let authorization: Void = workoutManager.requestAuthorization()
-                    async let recovery: Void = workoutManager.recoverActiveWorkoutSession()
-                    _ = await (authorization, recovery)
+                    // An interrupted match is recovered at launch, whatever the phone has said.
+                    await workoutManager.recoverActiveWorkoutSession()
+                }
+                // The Health request waits for recording to be allowed: at launch if it already is, otherwise
+                // the moment the phone's answer arrives, with the app open.
+                .task(id: connectivity.recordingPermission == .allowed) {
+                    guard connectivity.recordingPermission == .allowed else { return }
+                    await workoutManager.requestAuthorization()
                 }
                 .onChange(of: scenePhase) { _, phase in
                     // Not journaled mid-match: every wrist raise is three of these, and they were

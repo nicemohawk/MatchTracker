@@ -23,6 +23,8 @@ final class MatchReminders: NSObject {
     /// The record has arrived, or arrived again with the score given on the watch.
     func matchArrived(_ record: MatchRecord) {
         let identifier = Self.identifier(for: record.startDate)
+        // The record is saved as always; asking waits for the player to say they're 13 or over, and is done then.
+        guard AgeStatus.maySetUp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver) else { return }
         guard SettingsStore.shared.asksAfterMatches, let question = Question(record),
               let end = record.endDate, end > Date().addingTimeInterval(-6 * 3600) else {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
@@ -64,12 +66,17 @@ final class MatchReminders: NSObject {
 
     /// Opening the app is also a moment to ask, once for each match with something to ask.
     func shouldAsk(about match: UUID, _ record: MatchRecord?) -> Bool {
-        guard SettingsStore.shared.asksAfterMatches, let record, Question(record) != nil else { return false }
+        guard AgeStatus.maySetUp(isThirteenOrOver: SettingsStore.shared.isThirteenOrOver),
+              SettingsStore.shared.asksAfterMatches, let record, Question(record) != nil else { return false }
+        return !(AppGroup.defaults.stringArray(forKey: Self.promptedKey) ?? []).contains(match.uuidString)
+    }
+
+    /// The question has been put to the player: not again for this match.
+    func markAsked(_ match: UUID) {
         var asked = AppGroup.defaults.stringArray(forKey: Self.promptedKey) ?? []
-        guard !asked.contains(match.uuidString) else { return false }
+        guard !asked.contains(match.uuidString) else { return }
         asked.append(match.uuidString)
         AppGroup.defaults.set(Array(asked.suffix(50)), forKey: Self.promptedKey)
-        return true
     }
 
     private static func identifier(for startDate: Date) -> String { "review-\(Int(startDate.timeIntervalSince1970))" }
