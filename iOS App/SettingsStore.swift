@@ -85,18 +85,20 @@ final class SettingsStore: ObservableObject {
 
     /// The team new matches are shared with; empty when they're shared with nobody.
     var teamCode: String {
-        get { defaults.string(forKey: Key.teamCode) ?? "" }
+        get { storedTeamCode.code }
         set { share(with: newValue); bump() }
     }
 
     /// When sharing last moved to another team, or to nobody.
-    var teamChosenAt: Date? { defaults.object(forKey: Key.teamChosenAt) as? Date }
+    var teamChosenAt: Date? { storedTeamCode.chosenAt }
+
+    /// The one place the team code is stored: the watch is told whenever it really changes.
+    private lazy var storedTeamCode = TeamCodeStore(defaults: defaults, codeKey: Key.teamCode, chosenAtKey: Key.teamChosenAt) { _ in
+        Task { @MainActor in AppEnvironment.current?.teamCodeChanged() }
+    }
 
     private func share(with code: String) {
-        guard code != teamCode else { return }
-        let isNewChoice = TeamSharing.isNewChoice(from: teamCode, to: code, aliases: teamAliases)
-        defaults.set(code, forKey: Key.teamCode)
-        if isNewChoice { defaults.set(Date(), forKey: Key.teamChosenAt) }
+        storedTeamCode.store(code, aliases: teamAliases)
     }
 
     var serverURLOverride: String {

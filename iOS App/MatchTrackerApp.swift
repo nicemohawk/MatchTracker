@@ -111,6 +111,7 @@ private final class BackgroundTaskCompletion: @unchecked Sendable {
 final class AppEnvironment: ObservableObject {
     /// The single instance, reachable from background-task handlers that have no view context.
     static private(set) var current: AppEnvironment?
+    private var pendingTeamCodePush: Task<Void, Never>?
 
     let settings = SettingsStore.shared
     let fields: FieldsModel
@@ -256,6 +257,17 @@ final class AppEnvironment: ObservableObject {
     /// Re-push settings-derived context to the watch (team/player changes).
     func settingsChanged() {
         connectivity.pushContext()
+    }
+
+    /// The team code was stored. Several steps that follow each other, such as a team rebuilt and then shown, send one
+    /// push with the code they end on.
+    func teamCodeChanged() {
+        pendingTeamCodePush?.cancel()
+        pendingTeamCodePush = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self?.settingsChanged()
+        }
     }
 }
 
