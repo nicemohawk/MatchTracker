@@ -13,7 +13,7 @@ final class ConnectivityManager: NSObject, ObservableObject {
     let fields: FieldsModel
     let settings: SettingsStore
     /// Where what the watch sends is kept until it has become a saved record.
-    private let matchRecordInbox = MatchRecordInbox(directory: AppGroup.containerURL.appendingPathComponent("received-from-watch", isDirectory: true),
+    private let matchRecordInbox = MatchRecordInbox(directory: AppGroup.receivedFromWatchDirectory,
                                                      deletedRecords: AppGroup.deletedMatchRecords)
 
     /// Invoked (on the main actor) when a new match record arrives so the app can refresh + upload.

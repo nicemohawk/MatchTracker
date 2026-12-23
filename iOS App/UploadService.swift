@@ -504,6 +504,15 @@ final class UploadService: ObservableObject {
         try await client.perform { try await $0.postConsent(guardianName: guardianName) }
     }
 
+    /// Why the server's part of an export shouldn't be asked for now. The player's matches don't depend on it.
+    func serverExportUnavailable() async -> MatchExport.ServerMissing? {
+        if isHoldingForServerDeletion { return deletionHold.isStuck ? .deletionNotConfirmed : .deletionWaiting }
+        // Given up on by the player and never confirmed: explains why nothing can be asked, but doesn't stop asking later.
+        let notConfirmed: MatchExport.ServerMissing? = isDeletionNotConfirmed ? .deletionNotConfirmed : nil
+        guard let client else { return notConfirmed ?? .notAllowedNow }
+        return await client.hasSecret ? nil : notConfirmed ?? .notRegistered
+    }
+
     func exportServerData() async throws -> Data {
         guard let client else { throw PrivacyError.unavailableOnThisDevice }
         return try await client.perform(requiringSameDevice: true) { try await $0.exportData() }

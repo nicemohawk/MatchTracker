@@ -87,6 +87,20 @@ struct MatchSummary: Identifiable {
         PersistedMatchSummary(id: id, startDate: startDate, duration: duration,
                               distanceMeters: distanceMeters, hasWorkout: workout != nil, isOurs: isOurs)
     }
+
+    /// What Export My Data takes from the workout, or the cached row while it hasn't arrived. The
+    /// saved record is read from disk when the export is built, not taken from here.
+    /// - Parameter distanceMeters: the match's one distance, nil when nothing measured it.
+    func exportSource(distanceMeters: Double?) -> MatchExport.Source {
+        MatchExport.Source(
+            id: id, workoutStart: workout?.startDate ?? cached?.startDate, workoutEnd: workout?.endDate,
+            workoutDuration: workout?.duration ?? cached?.duration, distanceMeters: distanceMeters,
+            workoutFormat: Self.format(workout: workout, record: nil),
+            isOurs: isOurs,
+            // The watch may have saved the record under the id it gave at kickoff, not this workout's.
+            externalID: (workout?.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:)),
+            record: record)
+    }
 }
 
 /// Loads soccer workouts from HealthKit, joins them with received match records, and vends
@@ -96,6 +110,8 @@ final class MatchStore: ObservableObject {
     @Published private(set) var matches: [MatchSummary] = []
     /// Whether the player has recorded a match with Match Tracks. Matches from other apps don't count.
     var hasRecordedMatch: Bool { matches.contains(where: \.isOurs) }
+    /// Ids of matches the player deleted whose workout stays in Health, so they stay out of the list.
+    var hiddenMatchIdentifiers: Set<UUID> { hiddenMatchIDs }
     @Published private(set) var isLoading = false
     @Published var loadError: String?
     /// True once a full HealthKit refresh has completed at least once this launch. The Matches list
