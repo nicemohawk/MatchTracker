@@ -39,6 +39,8 @@ final class MatchDetailModel: ObservableObject {
     private let fields: FieldsModel
     /// Everything HealthKit holds for the whole recording, kept so edits never refetch.
     private var samples: MatchSamples?
+    /// Whether Health shared all of the match when `samples` were read.
+    private(set) var hasAllSamples = false
     private var loadTask: Task<Void, Never>?
     private var wantsLoad = false
     /// False for a cold-launch row whose workout hasn't come back from HealthKit yet. A match read
@@ -58,6 +60,8 @@ final class MatchDetailModel: ObservableObject {
     var makeHeadline: ((MatchDigest) -> String?)?
     /// Leave the way there and the way home out of the match (set by `MatchStore`).
     var cropJourneys: ((UUID, [TrackPoint]) async -> Void)?
+    /// Whether Health shares all of the match now (set by `MatchStore`).
+    var isReadable: ((MatchDetailModel) -> Bool)?
     /// Ask HealthKit for the match list again (set by `MatchStore`).
     var refreshMatches: (() async -> Void)?
 
@@ -142,7 +146,8 @@ final class MatchDetailModel: ObservableObject {
         // A route can reach the phone well after its workout and record.
         let awaitsRoute = state == .loaded && analytics?.hasRoute != true && matchFormat != .indoor
             && (self.record?.track != nil || matchEnd > Date().addingTimeInterval(-7 * 86_400))
-        guard wantsLoad, gainedWorkout || gainedSource || awaitsRoute else { return }
+        let isSharedAgain = samples != nil && !hasAllSamples && isReadable?(self) == true
+        guard wantsLoad, gainedWorkout || gainedSource || awaitsRoute || isSharedAgain else { return }
         // Whatever was read without the workout is incomplete.
         if analytics?.hasRoute != true, !awaitsRoute { state = .loading }
         Task {
@@ -154,8 +159,10 @@ final class MatchDetailModel: ObservableObject {
 
     private func fetchAndAnalyze() async {
         do {
+            let isReadable = isReadable?(self) == true
             samples = try await healthKit.fetchSamples(for: workout, record: record,
                                                        recorded: recordedInterval, played: playedInterval)
+            hasAllSamples = isReadable
         } catch {
             MatchLog.error("match \(matchIdentifier): load failed: \(error.localizedDescription)", category: "matchdetail")
             state = .failed(HealthKitService.isLocked(error)
