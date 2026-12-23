@@ -239,6 +239,7 @@ final class UploadService: ObservableObject {
     private func forgetServerView() {
         // The server has erased this id: nothing may bring it back, so the next ask makes a new one.
         DeviceRegistration.credentials.forgetIdentity()
+        waitingForHealth = []
         pendingUploadCount = 0
         refusedUploadCount = 0
         settings.confirmedTeams = []
@@ -328,6 +329,19 @@ final class UploadService: ObservableObject {
         Task { await upload(summaries: pending, markUploaded: true, onlyToTeams: true) }
     }
 
+    /// Matches Health had stopped sharing when they were to be sent.
+    private var waitingForHealth: Set<UUID> {
+        get { Set((defaults.stringArray(forKey: "matchesWaitingForHealth") ?? []).compactMap(UUID.init(uuidString:))) }
+        set { if newValue != waitingForHealth { defaults.set(newValue.map(\.uuidString), forKey: "matchesWaitingForHealth") } }
+    }
+
+    /// Send the matches that Health shares again.
+    func sendMatchesReadableAgain() {
+        let waiting = waitingForHealth
+        guard !waiting.isEmpty, !isUploading else { return }
+        autoUpload(matches.matches.filter { waiting.contains($0.id) && matches.isReadable($0) })
+    }
+
     /// Matches recorded for a team the player has stayed on are sent again: they were marked sent to a team
     /// the phone had left. The queue holds them until the team has this device.
     func requeueMatches(team: DeviceTeam, leftAs: String) {
@@ -367,6 +381,10 @@ final class UploadService: ObservableObject {
             await detail.load()
             // An unreadable match would upload as an empty one; it isn't marked, so it's tried again.
             guard detail.state == .loaded else { continue }
+            guard await !matches.isMissingRoute(detail) else {
+                waitingForHealth.insert(summary.id)
+                continue
+            }
             payloads.append(buildPayload(summary: summary, detail: detail))
             sentIDs.append(summary.id)
         }
@@ -561,7 +579,10 @@ final class UploadService: ObservableObject {
 
     private var uploadedIDs: Set<UUID> { marks.ids }
 
-    private func markIDs(_ ids: [UUID]) { marks.mark(ids) }
+    private func markIDs(_ ids: [UUID]) {
+        marks.mark(ids)
+        waitingForHealth.subtract(ids)
+    }
 
     /// App-group `UserDefaults`, or `.standard` if the suite can't be opened (entitlement not
     /// granted). The fallback quietly diverges from the watch/widgets, so make it loud in DEBUG.

@@ -339,6 +339,45 @@ final class MatchAnalysisTests: XCTestCase {
         XCTAssertNoThrow(try JSONDecoder().decode(MatchDigest.self, from: JSONSerialization.data(withJSONObject: object)))
     }
 
+    /// Health can stop sharing a match the phone still has a record of. Opening it then must not cost its numbers.
+    func testAnIncompleteDigestKeepsWhatWasMeasured() throws {
+        let id = UUID(), end = start.addingTimeInterval(5400)
+        func digest(_ change: (inout MatchDigest) -> Void = { _ in }) -> MatchDigest {
+            var digest = MatchDigest(id: id, startDate: start, endDate: end, format: .match)
+            change(&digest)
+            return digest
+        }
+        func entry(_ digest: MatchDigest, isIncomplete: Bool) -> DigestCache.Entry {
+            .init(digest: digest, record: nil, center: nil, fields: [], isIncomplete: isIncomplete)
+        }
+        let measured = entry(digest { $0.hasRoute = true; $0.distanceMeters = 7200; $0.averageHeartRate = 151; $0.effort = 60 },
+                             isIncomplete: false)
+
+        let scored = entry(digest { $0.goalsUs = 3; $0.goalsThem = 1 }, isIncomplete: true).completed(by: measured)
+        XCTAssertEqual(scored.digest.distanceMeters, 7200)
+        XCTAssertEqual(scored.digest.averageHeartRate, 151)
+        XCTAssertEqual(scored.digest.result, .won, "A score added since still shows")
+
+        // The route came with the record; only the heart rate is out of reach.
+        let routed = entry(digest { $0.hasRoute = true; $0.distanceMeters = 7100; $0.effort = 40 }, isIncomplete: true)
+        XCTAssertEqual(routed.completed(by: measured).digest.distanceMeters, 7100)
+        XCTAssertEqual(routed.completed(by: measured).digest.averageHeartRate, 151)
+        XCTAssertEqual(routed.completed(by: measured).digest.effort, 60)
+        var rounded = routed
+        rounded.digest.endDate += 0.4
+        XCTAssertEqual(rounded.completed(by: measured).digest.averageHeartRate, 151, "Dates are saved in whole seconds")
+        var trimmed = routed
+        trimmed.digest.endDate = start.addingTimeInterval(2700)
+        XCTAssertNil(trimmed.completed(by: measured).digest.averageHeartRate, "That was the whole match's")
+
+        let cache = try JSONDecoder().decode(DigestCache.self, from: JSONEncoder().encode(DigestCache(entries: [id: scored])))
+        XCTAssertTrue(cache.isCurrent(id, record: nil, fields: [], isReadable: false))
+        XCTAssertFalse(cache.isCurrent(id, record: nil, fields: []), "Computed again once Health shares it")
+
+        let emptied = entry(digest(), isIncomplete: false)
+        XCTAssertNil(emptied.completed(by: measured).digest.distanceMeters, "A complete one stands, whatever it says")
+    }
+
     func testCacheEntryGoesStaleWithItsRecordOrItsField() throws {
         var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(5400), fieldID: nil, events: [], teamCode: nil)
         let digest = MatchDigest(id: record.id, startDate: start, endDate: start, format: .match)

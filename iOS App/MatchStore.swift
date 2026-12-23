@@ -95,6 +95,8 @@ final class MatchStore: ObservableObject {
     @Published private(set) var didCompleteInitialLoad = false
     /// Set when the player shares only recent Health data: matches older than this may be missing.
     @Published private(set) var matchesReadableFrom: Date?
+    /// Until Health has said whether there is such a date, no match counts as fully read.
+    private var knowsReadableFrom = false
     /// Monotonic version of the list's inputs: bumped on any `matches` mutation. The
     /// Matches list keys its precompute rebuild on this instead of
     /// hashing every match id per body evaluation.
@@ -143,6 +145,8 @@ final class MatchStore: ObservableObject {
 
     /// Invoked with newly seen workout UUIDs so the app can auto-upload them.
     var onNewMatches: (([MatchSummary]) -> Void)?
+    /// Invoked whenever the list has been read again.
+    var onRefreshed: (() -> Void)?
 
     init(healthKit: HealthKitService = .shared, fields: FieldsModel) {
         self.healthKit = healthKit
@@ -159,7 +163,7 @@ final class MatchStore: ObservableObject {
         digestLoadTask = Task { [weak self] in
             let loaded = await Task.detached(priority: .userInitiated) { Self.loadDigestCache() }.value
             guard let self else { return }
-            digestCache.entries.merge(loaded.entries) { fresh, _ in fresh }
+            digestCache.entries.merge(loaded.entries) { fresh, stored in fresh.completed(by: stored) }
             digests = digestCache.entries.mapValues(\.digest)
         }
         // HealthKit is closed while the phone is locked; carry on when it opens.
@@ -224,7 +228,12 @@ final class MatchStore: ObservableObject {
             return WorkoutSpan(id: workout.uuid, interval: record?.played(within: recorded) ?? recorded,
                                sourceIdentifier: workout.sourceIdentifier, hasRecord: record != nil)
         })
-        return workouts.filter { !hiddenMatchIDs.contains($0.uuid) && !duplicates.contains($0.uuid) }
+        return workouts.filter { workout in
+            // A match deleted before its workout came was hidden under the id the watch gave it.
+            let matchID = (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:))
+            return !hiddenMatchIDs.contains(workout.uuid) && !duplicates.contains(workout.uuid)
+                && !(matchID.map(hiddenMatchIDs.contains) ?? false)
+        }
     }
 
     func refresh() async {
@@ -267,7 +276,13 @@ final class MatchStore: ObservableObject {
             // only unavoidably-async phase — one anchored workout-list query. Per-workout route / HR
             // probes stay deferred to row appearance (MatchRow.loadBadge), never batched up-front here.
             var workouts = mayUseHealth ? try await healthKit.fetchMatchWorkouts() : []
-            matchesReadableFrom = mayUseHealth ? await healthKit.matchesReadableFrom() : nil
+            do {
+                matchesReadableFrom = mayUseHealth ? try await healthKit.matchesReadableFrom() : nil
+                knowsReadableFrom = true
+            } catch {
+                knowsReadableFrom = false
+                MatchLog.error("earliest readable date failed: \(error.localizedDescription)", category: "matchstore")
+            }
             #if DEBUG
             mark("fetchMatchWorkouts (\(workouts.count))", workoutsStart)
             let recordsStart = Date()
@@ -311,10 +326,11 @@ final class MatchStore: ObservableObject {
             schedulePersistSummaries()
             updateDetailModels()
             // No workouts at all is more likely a permission than a season deleted.
-            if !workouts.isEmpty { forgetDigests(except: Set(matches.map(\.id))) }
+            if !workouts.isEmpty, knowsReadableFrom { forgetDigests(except: Set(matches.map(\.id))) }
             fillDigests()
 
             announceNewRecords()
+            onRefreshed?()
             #if DEBUG
             mark("total", refreshStart)
             #endif
@@ -484,15 +500,28 @@ final class MatchStore: ObservableObject {
         }
     }
 
+    /// Whether Health shares all of this match. Of an older one it may still share the workout and not the heart rate.
+    func isReadable(_ summary: MatchSummary) -> Bool { isReadable(summary.workout) }
+
+    private func isReadable(_ workout: HKWorkout?) -> Bool {
+        guard let workout, knowsReadableFrom else { return false }
+        return workout.startDate >= matchesReadableFrom ?? .distantPast
+    }
+
     private func store(_ entries: [UUID: DigestCache.Entry]) {
         guard !entries.isEmpty else { return }
+        let entries = entries.reduce(into: [:]) { $0[$1.key] = $1.value.completed(by: digestCache.entries[$1.key]) }
         digestCache.entries.merge(entries) { _, fresh in fresh }
         digests.merge(entries.mapValues(\.digest)) { _, fresh in fresh }
         schedulePersistDigests()
     }
 
     private func forgetDigests(except ids: Set<UUID>) {
-        let gone = digestCache.entries.keys.filter { !ids.contains($0) }
+        // Older than Health may show us is unknown, not deleted: those still count towards bests and seasons.
+        let gone = digestCache.entries.filter { id, entry in
+            !ids.contains(id) && (entry.digest.startDate >= matchesReadableFrom ?? .distantPast
+                || hiddenMatchIDs.contains(id) || AppGroup.deletedMatchRecords.contains(id))
+        }.keys
         guard !gone.isEmpty else { return }
         for id in gone {
             digestCache.entries[id] = nil
@@ -575,10 +604,10 @@ final class MatchStore: ObservableObject {
                 && cache.entries[summary.id]?.digest.hasRoute == false
         }.map(\.id))
         // Off the main actor: stamping a record encodes it.
-        let records = candidates.map { (id: $0.id, record: $0.record) }
+        let records = candidates.map { (id: $0.id, record: $0.record, isReadable: isReadable($0)) }
         let staleIDs = await Task.detached(priority: .utility) {
-            Set(records.filter { id, record in
-                guard cache.isCurrent(id, record: record, fields: fields) else { return true }
+            Set(records.filter { id, record, isReadable in
+                guard cache.isCurrent(id, record: record, fields: fields, isReadable: isReadable) else { return true }
                 return awaitingRoute.contains(id)
             }.map(\.id))
         }.value
@@ -593,6 +622,8 @@ final class MatchStore: ObservableObject {
 
     private func digestEntry(for summary: MatchSummary) async throws -> DigestCache.Entry {
         let record = summary.record, recorded = summary.recordedInterval, format = summary.format
+        // Decided before reading: access can come back meanwhile.
+        let isIncomplete = !isReadable(summary)
         let played = record?.played(within: recorded) ?? recorded
         let samples = try await healthKit.fetchSamples(for: summary.workout, record: record,
                                                        recorded: recorded, played: played)
@@ -607,7 +638,8 @@ final class MatchStore: ObservableObject {
             let analytics = MatchAnalyzer.analyze(input)
             return DigestCache.Entry(
                 digest: MatchDigest(id: summary.id, interval: played, format: format, record: record, analytics: analytics),
-                record: record, center: analytics?.hasRoute == true ? analytics?.rectangle.center : nil, fields: fields)
+                record: record, center: analytics?.hasRoute == true ? analytics?.rectangle.center : nil, fields: fields,
+                isIncomplete: isIncomplete)
         }.value
     }
 
@@ -615,7 +647,15 @@ final class MatchStore: ObservableObject {
     private func storeDigest(of model: MatchDetailModel) {
         guard let digest = model.digest else { return }
         let center = model.analytics?.hasRoute == true ? model.analytics?.rectangle.center : nil
-        store([digest.id: DigestCache.Entry(digest: digest, record: model.record, center: center, fields: fields.fields)])
+        store([digest.id: DigestCache.Entry(digest: digest, record: model.record, center: center, fields: fields.fields,
+                                              isIncomplete: !model.hasAllSamples)])
+    }
+
+    /// Whether this match was read without a route it once had, so it isn't the whole match.
+    func isMissingRoute(_ model: MatchDetailModel) async -> Bool {
+        await digestLoadTask?.value
+        guard let digest = model.digest, let stored = digests[digest.id] else { return false }
+        return digest.isMissingRoute(of: stored)
     }
 
     /// Cached detail model for a match; call `load()` on it to fetch the track and analytics.
@@ -628,6 +668,7 @@ final class MatchStore: ObservableObject {
         model.persist = { [weak self] record in self?.save(record: record) }
         model.onAnalyzed = { [weak self] model in self?.storeDigest(of: model) }
         model.cropJourneys = { [weak self] id, track in await self?.cropJourneys(id, track: track) }
+        model.isReadable = { [weak self] model in self?.isReadable(model.workout) == true }
         model.refreshMatches = { [weak self] in await self?.refresh() }
         model.makeHeadline = { [weak self] digest in
             self.flatMap { MatchHeadline.make(for: digest, among: Array($0.digests.values)) }
@@ -911,9 +952,9 @@ final class MatchStore: ObservableObject {
                                category: "matchstore")
                 outcome = .hiddenOnly
             }
-        } else if summary.cached?.hasWorkout == true {
-            // Cold-cache row whose HKWorkout hasn't reconciled yet — no handle to delete it with,
-            // so hide the id to keep the workout from resurfacing on the next refresh.
+        } else {
+            // A cold-cache row whose HKWorkout hasn't reconciled yet, or one Health doesn't share — no handle to
+            // delete it with, so hide the id to keep the workout from resurfacing later.
             outcome = .hiddenOnly
         }
         if outcome == .hiddenOnly {

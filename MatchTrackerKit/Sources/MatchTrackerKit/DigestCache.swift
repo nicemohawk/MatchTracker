@@ -12,12 +12,24 @@ public struct DigestCache: Codable, Sendable {
         /// Where the match was played, and the fields saved around there at the time.
         public var center: Coordinate2D?
         public var fieldStamp: String
+        /// Computed while Health didn't share all of the match, so it's computed again once it does.
+        public var isIncomplete: Bool?
 
-        public init(digest: MatchDigest, record: MatchRecord?, center: Coordinate2D?, fields: [FieldModel]) {
+        public init(digest: MatchDigest, record: MatchRecord?, center: Coordinate2D?, fields: [FieldModel],
+                    isIncomplete: Bool = false) {
             self.digest = digest
+            self.isIncomplete = isIncomplete
             self.recordStamp = record?.digestStamp ?? ""
             self.center = center
             self.fieldStamp = DigestCache.fieldStamp(near: center, fields: fields)
+        }
+
+        /// What to store over `earlier`: an incomplete digest never costs what was measured before.
+        public func completed(by earlier: Entry?) -> Entry {
+            guard isIncomplete == true, let earlier else { return self }
+            var entry = self
+            entry.digest = digest.filledIn(from: earlier.digest)
+            return entry
         }
     }
 
@@ -50,9 +62,9 @@ public struct DigestCache: Codable, Sendable {
         init?(intValue: Int) { nil }
     }
 
-    /// Whether a match's digest can still be shown as it is.
-    public func isCurrent(_ id: UUID, record: MatchRecord?, fields: [FieldModel]) -> Bool {
-        guard let entry = entries[id] else { return false }
+    /// Whether a match's digest can still be shown as it is. `isReadable`: Health shares all of the match now.
+    public func isCurrent(_ id: UUID, record: MatchRecord?, fields: [FieldModel], isReadable: Bool = true) -> Bool {
+        guard let entry = entries[id], !(isReadable && entry.isIncomplete == true) else { return false }
         return entry.digest.version == MatchDigest.currentVersion
             && entry.recordStamp == record?.digestStamp ?? ""
             && entry.fieldStamp == Self.fieldStamp(near: entry.center, fields: fields)
