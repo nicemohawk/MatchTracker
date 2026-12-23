@@ -32,6 +32,40 @@ public struct CaptainRecovery: Decodable, Equatable, Sendable {
     }
 }
 
+/// Which of this phone's teams have a new phone asking to take over that nobody has objected to: one each,
+/// for the Team tab's badge and for the line on the screens of the other teams.
+public struct CaptainRecoveryAlerts: Equatable, Sendable {
+    private var memberIDByTeam: [String: String] = [:]
+
+    public init() {}
+
+    public var count: Int { memberIDByTeam.count }
+
+    /// What a team's answer says: a request not yet objected to counts, anything else (none, objected to, another team's captain) doesn't.
+    public mutating func learn(from team: TeamInfo, code: String) {
+        if let recovery = team.captainRecovery, recovery.objectedAt == nil {
+            memberIDByTeam[code] = recovery.memberID
+        } else {
+            memberIDByTeam[code] = nil
+        }
+    }
+
+    /// After an objection, a handover or leaving the team.
+    public mutating func clear(_ code: String) { memberIDByTeam[code] = nil }
+
+    /// Teams this phone is no longer on are forgotten.
+    public mutating func keep(only codes: [String]) { memberIDByTeam = memberIDByTeam.filter { codes.contains($0.key) } }
+
+    /// The teams to tell about on the screen of `code`, in a steady order.
+    public func codes(besides code: String) -> [String] { memberIDByTeam.keys.filter { $0 != code }.sorted() }
+
+    /// The one line for another team. Its name is as this phone knows it.
+    public static func line(teamName: String?) -> String {
+        let team = teamName?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? String(localized: "another of your teams", bundle: .module)
+        return String(localized: "Someone asked to take over as captain of \(team).", bundle: .module)
+    }
+}
+
 /// What the team's captain is told about a new phone that asked to take over, and what objecting does.
 public struct CaptainRecoveryNotice: Equatable, Sendable {
     public let memberID: String
