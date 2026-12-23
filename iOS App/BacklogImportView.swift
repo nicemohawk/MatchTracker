@@ -124,7 +124,7 @@ struct BacklogImportView: View {
         } header: {
             Text("Importing")
         } footer: {
-            Text("You can close this. The import keeps going while MatchTracker is open.")
+            Text("You can close this. The import keeps going while Match Tracks is open.")
         }
     }
 
