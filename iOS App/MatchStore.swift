@@ -179,6 +179,11 @@ final class MatchStore: ObservableObject {
 
     /// Invoked with newly seen workout UUIDs so the app can auto-upload them.
     var onNewMatches: (([MatchSummary]) -> Void)?
+    /// Called with the matches about to be announced as new, before the announcement is recorded, so they are not
+    /// forgotten if nothing comes of it.
+    var willAnnounceNewMatches: (([MatchSummary]) -> Void)?
+    /// Called when a record moved to its workout's id, with the old id and the new one.
+    var onMatchMoved: ((UUID, UUID) -> Void)?
     /// Called once a match is deleted, with the match as it was.
     var onMatchDeleted: ((MatchSummary) -> Void)?
     /// Invoked whenever the list has been read again.
@@ -395,10 +400,12 @@ final class MatchStore: ObservableObject {
                 AnalyticsCenter.markRecordedOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
             }
         }
+        // On the update that added this, everything but the last day's was already announced.
+        let announced = isFirstLook ? arrived.filter { $0.startDate > yesterday } : arrived
+        willAnnounceNewMatches?(announced)
         knownRecordIDs.formUnion(arrived.map(\.id))
         AppGroup.defaults.set(knownRecordIDs.map(\.uuidString), forKey: "knownRecordIDs")
-        // On the update that added this, everything but the last day's was already announced.
-        onNewMatches?(isFirstLook ? arrived.filter { $0.startDate > yesterday } : arrived)
+        onNewMatches?(announced)
     }
 
     // MARK: - Cold-launch summary cache
@@ -913,6 +920,7 @@ final class MatchStore: ObservableObject {
         records.removeValue(forKey: oldID)
         records[record.id] = record
         if knownRecordIDs.contains(oldID) { knownRecordIDs.insert(record.id) }
+        onMatchMoved?(oldID, record.id)
         SidelineVideoStore.shared.move(from: oldID, to: record.id)
         // Anything cached under the old id is now stale.
         detailCache.removeValue(forKey: oldID)
