@@ -9,19 +9,21 @@ import MatchTrackerKit
 /// Team screens on their own for screenshots: `-TeamScreen home|squad|player|formation|matches|whosin|compare|fixtures|next|join|invited|create|ready|manage|privacy`,
 /// with `-TeamStub` for the data, `-SeedFixtures YES` to put matches in a calendar, `-NoTeam YES`,
 /// `-Captain somebody`, `-Coach YES`, `-TwoTeams YES`, `-NoTeamName YES` for a code typed by hand,
-/// `-TeamPane Live|Minutes|Events`, `-Pending YES` for a team still waiting on its captain (with `-CaptainRequest nobody|confirmed|past|objected` for the "I Was This Team's Captain" button and its screen), `-Requests YES` for a captain with two people waiting.
+/// `-ConfirmCaptain ask|notamember|captain|objected` for a teammate opening a captain's link (see `TeamStub`), `-TeamPane Live|Minutes|Events`, `-Pending YES` for a team still waiting on its captain (with `-CaptainRequest nobody|confirmed|past|objected` for the "I Was This Team's Captain" button and its screen), `-Requests YES` for a captain with two people waiting.
 struct TeamDebugGallery: View {
     static let screen = UserDefaults.standard.string(forKey: "TeamScreen")
 
     @EnvironmentObject private var settings: SettingsStore
     @State private var team = TeamModel()
     @State private var isShowingSheet = true
+    @State private var confirmingCaptain: CaptainRequestLink?
 
     var body: some View {
         TabView {
             content.tabItem { Label("Team", systemImage: "person.3") }
         }
         .tint(Theme.turf)
+        .sheet(item: $confirmingCaptain) { ConfirmCaptainView(link: $0) }
         .task { await prepare() }
     }
 
@@ -74,6 +76,9 @@ struct TeamDebugGallery: View {
                 settings.enterTeam(TeamInvite(code: "R0VERS", name: "Tuesday Rovers"))
                 settings.viewedTeam = "K7QM2P"
             }
+        }
+        if let mode = arguments.string(forKey: "ConfirmCaptain") {
+            confirmingCaptain = CaptainRequestLink(teamCode: mode == "notamember" ? "OTHER1" : "K7QM2P", memberID: "member-new")
         }
         await team.load(code: "K7QM2P")
         if UserDefaults.standard.bool(forKey: "SeedFixtures") { await seedFixtures() }

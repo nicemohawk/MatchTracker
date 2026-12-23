@@ -355,9 +355,11 @@ final class CaptainRequestTests: XCTestCase {
         let link = try XCTUnwrap(CaptainRequestLink(teamCode: "KEY111", memberID: "member-7")).url
         XCTAssertNil(TeamInvite(link: link))
         XCTAssertNil(TeamInvite(pasted: link.absoluteString))
-        XCTAssertNil(MatchTrackerLink(link))
+        XCTAssertEqual(MatchTrackerLink(link), .confirmCaptain(try XCTUnwrap(CaptainRequestLink(link: link))))
         let message = try XCTUnwrap(CaptainRequest.shareText(for: waiting, among: [waiting]))
         XCTAssertNil(TeamInvite(pasted: message))
+        XCTAssertTrue(message.hasSuffix("paste this whole message."))
+        XCTAssertEqual(CaptainRequestLink(pasted: message), CaptainRequestLink(link: link))
     }
 
     func testAnInviteIsNotReadAsTheLink() throws {

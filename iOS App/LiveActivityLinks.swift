@@ -33,6 +33,7 @@ private struct SystemLinks: ViewModifier {
     @State private var sheetMatch: MatchSummary?
     @State private var reviewing: ReviewedMatch?
     @State private var invite: TeamInvite?
+    @State private var confirming: CaptainRequestLink?
     // An invite opened by somebody new waits until they've been shown around.
     @AppStorage("hasOnboarded") private var hasOnboarded = false
     @Environment(\.scenePhase) private var scenePhase
@@ -61,6 +62,7 @@ private struct SystemLinks: ViewModifier {
                     .onAppear { MatchReminders.shared.markAsked(reviewed.detail.matchIdentifier) }
             }
             .sheet(item: $invite) { TeamJoinSheet(invite: $0) }
+            .sheet(item: $confirming) { ConfirmCaptainView(link: $0) }
             .startOnWatchAlert(startOnWatch)
             .onOpenURL { url in
                 router.pending = MatchTrackerLink(url)
@@ -107,6 +109,11 @@ private struct SystemLinks: ViewModifier {
             } else {
                 invite = joining
             }
+        case .confirmCaptain(let request):
+            // Like an invite, only once the player has been shown around. It shows a sheet and does nothing else.
+            guard hasOnboarded else { return }
+            showingLive = false
+            confirming = request
         case .latestMatch, .match, .matchStarting:
             guard let summary = summary(for: link) else { return forget(link) }
             showingLive = false
