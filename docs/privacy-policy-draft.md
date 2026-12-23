@@ -72,7 +72,9 @@ address and the support email stay as they are.
 > us or to anyone else. Until you have answered, and if the answer is that you are under 13, the app
 > sends nothing to our server or to usage statistics, and doesn't look up your fields in Apple Maps.
 > If you are under 13, the app on the Apple Watch doesn't record. If you already used Match Tracks
-> before we asked, your watch keeps recording until you answer, and those matches aren't sent to us.
+> before we asked, your watch keeps recording until you answer. Nothing from those matches is sent to
+> us before then. If you are 13 or over and on a team, they are then shared with your team like any
+> other match.
 >
 > We don't knowingly collect personal information from children under 13. If you believe a child has
 > used Match Tracks, write to us at the support address and we will delete what we hold.
@@ -121,7 +123,7 @@ Notes for whoever edits the page:
 ## Change: What is stored on our server
 
 Check the existing wording still matches. The app sends to the Match Tracks server, only when you
-join or share with a team:
+join or share with a team, or turn on Share fields:
 
 - the matches you share with a team: the distance you covered (from Apple Health when the workout
   has one, otherwise from GPS), your sprints and your minutes on the pitch, and, when the app has
@@ -132,7 +134,10 @@ join or share with a team:
   notes you log, and the substitutions, half time, start and end that the app detects.
 - The app doesn't send your route to our server. Routes sent by earlier test versions will be
   deleted when our updated server goes live. The only location the app sends is the outline of a pitch, and only if you turn on Share fields.
-  A field you walked, saved or adjusted counts. Field names are not sent.
+  A field you walked, saved or adjusted counts. Pitches the app finds near you in satellite images count too. Field names are not sent.
+- While you play for a team, the app also sends our server the match clock, the score, your distance,
+  whether you're on the pitch, and the match's events as they happen: the ones you log and the ones the
+  app detects. Your team's members see them if your team has Team.
 - no heart rate is sent, as readings or as an average, and no effort score either. Distance is the only
   value that comes from Apple Health.
 - your team memberships, display name and a device registration that proves the request comes from a
