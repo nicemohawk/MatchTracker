@@ -415,16 +415,28 @@ final class WatchSmokeTests: XCTestCase {
         return app
     }
 
+    /// Without a fix the app can't know it was driven anywhere: that is the simulator's setup, not the app.
+    private func requireLocationFix(_ app: XCUIApplication, line: UInt = #line) throws {
+        let problems = ["Location is off", "Precise Location off", "Finding GPS", "GPS lost"]
+        let problem = problems.first { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", $0)).firstMatch.exists }
+        struct NoLocationFix: Error {}
+        if let problem {
+            XCTFail("No location fix, the watch says \"\(problem)\": check the simulator's location permission before the app", line: line)
+            throw NoLocationFix()
+        }
+    }
+
     /// Asked as soon as the watch drives off; ending from the question ends when play did.
     func testDrivingOffEndsAtThePitch() throws {
         executionTimeAllowance = 900   // played in real time; the default is ten minutes
         let app = startMatchAtThePitch()
         let kickoff = Date()
         move(for: 330, speed: 2.6)
+        try requireLocationFix(app)
         let left = Date()
         let question = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "You've left the pitch")).firstMatch
         move(for: 200, speed: 12) { question.exists }
-        XCTAssertTrue(question.exists, "Driving off should ask at once")
+        guard question.exists else { return XCTFail("Driving off should ask at once") }
         sleep(2)
         screenshot("70-left")
         app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'End Match'")).firstMatch.tap()
@@ -443,8 +455,9 @@ final class WatchSmokeTests: XCTestCase {
         let heartRate = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Heart rate'")).firstMatch
         let question = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "You've left the pitch")).firstMatch
         move(for: 100, speed: 2.6)
+        try requireLocationFix(app)
         let away = move(for: 200, speed: 12) { question.exists }
-        XCTAssertTrue(question.exists, "Driving off should ask at once")
+        guard question.exists else { return XCTFail("Driving off should ask at once") }
         move(for: Int(away / 12) + 1, from: away, speed: -12)
         move(for: 90, speed: 2.6) { heartRate.exists }
         XCTAssertTrue(heartRate.exists, "Coming back should withdraw the question")
