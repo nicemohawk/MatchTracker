@@ -241,7 +241,7 @@ final class UploadService: ObservableObject {
     private func forgetServerView() {
         // The server has erased this id: nothing may bring it back, so the next ask makes a new one.
         DeviceRegistration.credentials.forgetIdentity()
-        waitingForHealth = []
+        matchesToOffer = []
         pendingUploadCount = 0
         refusedUploadCount = 0
         settings.confirmedTeams = []
@@ -327,21 +327,41 @@ final class UploadService: ObservableObject {
         guard DeviceRegistration.isSendingPermitted, !isHoldingForServerDeletion else { return }
         // Only a team can see matches, so without one they stay on the phone.
         let pending = summaries.filter { !uploadedIDs.contains($0.id) && teamCode(for: $0) != nil }
+        // Done with: sent already, or for no team.
+        matchesToOffer.subtract(summaries.map(\.id).filter { id in !pending.contains { $0.id == id } })
         guard !pending.isEmpty else { return }
-        Task { await upload(summaries: pending, markUploaded: true, onlyToTeams: true) }
+        beingOffered.formUnion(pending.map(\.id))
+        Task {
+            await upload(summaries: pending, markUploaded: true, onlyToTeams: true)
+            beingOffered.subtract(pending.map(\.id))
+        }
     }
 
-    /// Matches Health had stopped sharing when they were to be sent.
-    private var waitingForHealth: Set<UUID> {
+    /// Matches an upload is being made for, so a refresh that comes meanwhile doesn't offer them a second time.
+    private var beingOffered: Set<UUID> = []
+
+    /// Matches that arrived from the watch and are not queued yet: Health had stopped sharing them, the app was closed
+    /// before they were offered, or sending wasn't possible. Offered again after each refresh until each is queued
+    /// or turns out to go to no team. (The key keeps the name it had when it held only the first case.)
+    private var matchesToOffer: Set<UUID> {
         get { Set((defaults.stringArray(forKey: "matchesWaitingForHealth") ?? []).compactMap(UUID.init(uuidString:))) }
-        set { if newValue != waitingForHealth { defaults.set(newValue.map(\.uuidString), forKey: "matchesWaitingForHealth") } }
+        set { if newValue != matchesToOffer { defaults.set(newValue.map(\.uuidString), forKey: "matchesWaitingForHealth") } }
     }
 
-    /// Send the matches that Health shares again.
+    /// Written down before a match is announced as new, so it is still offered if nothing came of it this time.
+    func rememberToOffer(_ summaries: [MatchSummary]) {
+        matchesToOffer.formUnion(summaries.map(\.id))
+    }
+
+    /// Offers the matches still waiting once more. One attempt for each refresh.
     func sendMatchesReadableAgain() {
-        let waiting = waitingForHealth
-        guard !waiting.isEmpty, !isUploading else { return }
-        autoUpload(matches.matches.filter { waiting.contains($0.id) && matches.isReadable($0) })
+        guard !matchesToOffer.isEmpty, !isUploading else { return }
+        let waiting = matchesToOffer
+        let listed = matches.matches.filter { waiting.contains($0.id) && !beingOffered.contains($0.id) }
+        matchesToOffer = MatchesToOffer.stillToOffer(waiting: waiting, sent: uploadedIDs,
+                                                     deleted: Set(listed.filter(matches.isDeleted).map(\.id)),
+                                                     notForATeam: Set(listed.filter { teamCode(for: $0) == nil }.map(\.id)))
+        autoUpload(listed.filter { matchesToOffer.contains($0.id) })
     }
 
     /// Matches recorded for a team the player has stayed on are sent again: they were marked sent to a team
@@ -381,10 +401,11 @@ final class UploadService: ObservableObject {
         for summary in summaries {
             let detail = matches.detailModel(for: summary)
             await detail.load()
-            // An unreadable match would upload as an empty one; it isn't marked, so it's tried again.
+            // An unreadable match would upload as an empty one. It isn't marked, and one that was announced stays on
+            // `matchesToOffer`, so it is tried again after the next refresh; one that wasn't is not tried again by itself.
             guard detail.state == .loaded else { continue }
             guard await !matches.isMissingRoute(detail) else {
-                waitingForHealth.insert(summary.id)
+                matchesToOffer.insert(summary.id)
                 continue
             }
             payloads.append(buildPayload(summary: summary, detail: detail))
@@ -397,12 +418,14 @@ final class UploadService: ObservableObject {
             if onlyToTeams, payloads[index].teamCode == nil {
                 payloads.remove(at: index)
                 sentIDs.remove(at: index)
+                matchesToOffer.remove(summary.id)
             }
         }
         // Loading takes a while, and the player may have deleted a match meanwhile.
         for (index, summary) in summaries.filter({ sentIDs.contains($0.id) }).enumerated().reversed() where matches.isDeleted(summary) {
             payloads.remove(at: index)
             sentIDs.remove(at: index)
+            matchesToOffer.remove(summary.id)
         }
         guard !payloads.isEmpty else { status = String(localized: "Nothing to upload"); return }
         // Loading takes a while: if the player deleted their server data meanwhile, nothing is queued now.
@@ -474,7 +497,7 @@ final class UploadService: ObservableObject {
     func discardUploads(of summary: MatchSummary) {
         makeQueueIfNeeded()
         queue?.discardMatches(ids: [summary.id, summary.record?.originalID ?? summary.id])
-        waitingForHealth.remove(summary.id)
+        matchesToOffer.remove(summary.id)
         updateCounts()
     }
 
@@ -605,7 +628,7 @@ final class UploadService: ObservableObject {
 
     private func markIDs(_ ids: [UUID]) {
         marks.mark(ids)
-        waitingForHealth.subtract(ids)
+        matchesToOffer.subtract(ids)
     }
 
     /// App-group `UserDefaults`, or `.standard` if the suite can't be opened (entitlement not

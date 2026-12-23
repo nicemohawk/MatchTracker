@@ -152,6 +152,7 @@ final class AppEnvironment: ObservableObject {
             Task { await uploads?.uploadFields() }
             Task { @MainActor in SettingsStore.shared.askToShareFieldsIfUndecided() }
         }
+        matches.willAnnounceNewMatches = { [weak uploads] summaries in uploads?.rememberToOffer(summaries) }
         matches.onNewMatches = { [weak uploads] summaries in
             uploads?.autoUpload(summaries)
         }

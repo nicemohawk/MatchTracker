@@ -179,6 +179,9 @@ final class MatchStore: ObservableObject {
 
     /// Invoked with newly seen workout UUIDs so the app can auto-upload them.
     var onNewMatches: (([MatchSummary]) -> Void)?
+    /// Called with the matches about to be announced as new, before the announcement is recorded, so they are not
+    /// forgotten if nothing comes of it.
+    var willAnnounceNewMatches: (([MatchSummary]) -> Void)?
     /// Called once a match is deleted, with the match as it was.
     var onMatchDeleted: ((MatchSummary) -> Void)?
     /// Invoked whenever the list has been read again.
@@ -395,10 +398,12 @@ final class MatchStore: ObservableObject {
                 AnalyticsCenter.markRecordedOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
             }
         }
+        // On the update that added this, everything but the last day's was already announced.
+        let announced = isFirstLook ? arrived.filter { $0.startDate > yesterday } : arrived
+        willAnnounceNewMatches?(announced)
         knownRecordIDs.formUnion(arrived.map(\.id))
         AppGroup.defaults.set(knownRecordIDs.map(\.uuidString), forKey: "knownRecordIDs")
-        // On the update that added this, everything but the last day's was already announced.
-        onNewMatches?(isFirstLook ? arrived.filter { $0.startDate > yesterday } : arrived)
+        onNewMatches?(announced)
     }
 
     // MARK: - Cold-launch summary cache
