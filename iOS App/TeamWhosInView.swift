@@ -149,6 +149,9 @@ final class TeamPlan {
 
     static func remove(_ code: String) { AppGroup.defaults.removeObject(forKey: storageKey(code)) }
 
+    /// The team is held under a new code. What's already saved there stays.
+    static func move(from oldCode: String, to newCode: String) { AppGroup.defaults.moveData(from: storageKey(oldCode), to: storageKey(newCode)) }
+
     var guests: [String] { saved.guests }
     var playing: Set<String> { saved.playing }
 

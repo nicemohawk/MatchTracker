@@ -97,12 +97,14 @@ final class EntitlementStore {
         }
         TeamService.onTeamLocked = { [weak self] code in self?.setTeamFeatures(TeamFeatures(isActive: false), for: code) }
         TeamService.noteMatches = { [weak self] change in self?.updateTeamsWithMatches(change) }
-        // A team held under a new code keeps what was cached for it.
+        // A team held under a new code keeps what this phone holds for it.
         NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
             guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.updateTeamsWithMatches { $0.move(from: old, to: new) }
+                FormationBoard.move(from: old, to: new)
+                TeamPlan.move(from: old, to: new)
                 guard let features = self.teamFeatures.removeValue(forKey: old) else { return }
                 self.setTeamFeatures(features, for: new)
             }
