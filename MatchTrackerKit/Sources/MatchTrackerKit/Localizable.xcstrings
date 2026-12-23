@@ -134,6 +134,17 @@
         }
       }
     },
+    "1 match" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "1 match"
+          }
+        }
+      }
+    },
     "; %@ marked" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -174,6 +185,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "a quarter"
+          }
+        }
+      }
+    },
+    "A teammate has confirmed, and the wait is over. Write to us if you haven't yet." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A teammate has confirmed, and the wait is over. Write to us if you haven't yet."
+          }
+        }
+      }
+    },
+    "A teammate has confirmed. If the captain doesn't object, we can make you captain from %@." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A teammate has confirmed. If the captain doesn't object, we can make you captain from %@."
           }
         }
       }
@@ -262,6 +295,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "All over the pitch, most often %@"
+          }
+        }
+      }
+    },
+    "another of your teams" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "another of your teams"
+          }
+        }
+      }
+    },
+    "Another request is already open for this team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Another request is already open for this team."
           }
         }
       }
@@ -586,6 +641,50 @@
         }
       }
     },
+    "If that isn't you, tap Object. If it's your new phone, approve it if it's waiting, then use Make Someone Else Captain in Manage Team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If that isn't you, tap Object. If it's your new phone, approve it if it's waiting, then use Make Someone Else Captain in Manage Team."
+          }
+        }
+      }
+    },
+    "If that isn't you, tap Object. If it's your new phone, use Make Someone Else Captain in Manage Team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If that isn't you, tap Object. If it's your new phone, use Make Someone Else Captain in Manage Team."
+          }
+        }
+      }
+    },
+    "If the captain doesn't object, we can make that phone captain from %@." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If the captain doesn't object, we can make that phone captain from %@."
+          }
+        }
+      }
+    },
+    "If the current captain doesn't object within three days, we can make that phone captain." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If the current captain doesn't object within three days, we can make that phone captain."
+          }
+        }
+      }
+    },
     "Indoor" : {
       "comment" : "A match played on an indoor court or dome",
       "extractionState" : "extracted_with_value",
@@ -638,6 +737,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "into your own half"
+          }
+        }
+      }
+    },
+    "It uses the name %@." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "It uses the name %@."
           }
         }
       }
@@ -814,6 +924,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Lost"
+          }
+        }
+      }
+    },
+    "Make %@ captain?" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Make %@ captain?"
           }
         }
       }
@@ -1115,6 +1236,17 @@
         }
       }
     },
+    "No matches yet" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No matches yet"
+          }
+        }
+      }
+    },
     "No positions recorded." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1144,6 +1276,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "no sign of play for %lld min"
+          }
+        }
+      }
+    },
+    "No teammate has confirmed yet." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No teammate has confirmed yet."
           }
         }
       }
@@ -1188,6 +1331,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Only one match lately"
+          }
+        }
+      }
+    },
+    "Only someone on this team can confirm this." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only someone on this team can confirm this."
+          }
+        }
+      }
+    },
+    "Only someone who was on the team before this request can confirm it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Only someone who was on the team before this request can confirm it."
           }
         }
       }
@@ -1380,6 +1545,39 @@
         }
       }
     },
+    "Someone asked to take over as captain of %@ from a new phone." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Someone asked to take over as captain of %@ from a new phone."
+          }
+        }
+      }
+    },
+    "Someone asked to take over as captain of %@." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Someone asked to take over as captain of %@."
+          }
+        }
+      }
+    },
+    "Someone on a new phone says they're the captain of %@. Only confirm if you've spoken to them yourself and they sent you this link." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Someone on a new phone says they're the captain of %@. Only confirm if you've spoken to them yourself and they sent you this link."
+          }
+        }
+      }
+    },
     "Spring %@" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1398,6 +1596,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Striker"
+          }
+        }
+      }
+    },
+    "Thanks. You've confirmed it." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Thanks. You've confirmed it."
+          }
+        }
+      }
+    },
+    "That phone's request can't be confirmed again yet. Ask them to contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "That phone's request can't be confirmed again yet. Ask them to contact us."
           }
         }
       }
@@ -1435,6 +1655,105 @@
         }
       }
     },
+    "The team's captain has objected. We won't make that phone captain." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The team's captain has objected. We won't make that phone captain."
+          }
+        }
+      }
+    },
+    "The team's captain said this isn't them." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The team's captain said this isn't them."
+          }
+        }
+      }
+    },
+    "The team's captain said this isn't them. If that's wrong, contact us." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The team's captain said this isn't them. If that's wrong, contact us."
+          }
+        }
+      }
+    },
+    "This entry joined %@." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This entry joined %@."
+          }
+        }
+      }
+    },
+    "this player" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "this player"
+          }
+        }
+      }
+    },
+    "This player isn't on the team any more." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This player isn't on the team any more."
+          }
+        }
+      }
+    },
+    "This request isn't waiting any more." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This request isn't waiting any more."
+          }
+        }
+      }
+    },
+    "This request isn't waiting any more. Ask them for a new link." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This request isn't waiting any more. Ask them for a new link."
+          }
+        }
+      }
+    },
+    "this team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "this team"
+          }
+        }
+      }
+    },
     "three quarters" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1464,6 +1783,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Under way"
+          }
+        }
+      }
+    },
+    "Unless you object, we can make the change from %@." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unless you object, we can make the change from %@."
           }
         }
       }
@@ -1512,6 +1842,39 @@
         }
       }
     },
+    "We couldn't check this team just now. Try again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn't check this team just now. Try again."
+          }
+        }
+      }
+    },
+    "We couldn't confirm it. Try again; confirming twice does no harm." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn't confirm it. Try again; confirming twice does no harm."
+          }
+        }
+      }
+    },
+    "We couldn't confirm it. When you have a connection, try again." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "We couldn't confirm it. When you have a connection, try again."
+          }
+        }
+      }
+    },
     "Won" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1556,13 +1919,46 @@
         }
       }
     },
-    "You covered %@ in %lld minutes." : {
+    "You can't confirm your own request." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "You covered %@ in %lld minutes."
+            "value" : "You can't confirm your own request."
+          }
+        }
+      }
+    },
+    "You covered %@ in %lld minutes." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You covered %1$@ in %2$#@minutes@."
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minute"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minutes"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1791,9 +2187,21 @@
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You were on the pitch for %lld minutes."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You were on the pitch for %lld minute."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You were on the pitch for %lld minutes."
+                }
+              }
+            }
           }
         }
       }
@@ -1805,6 +2213,39 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "You won %lld to %lld%@ on %@."
+          }
+        }
+      }
+    },
+    "You'll stop being captain. Only the new captain can change that." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You'll stop being captain. Only the new captain can change that."
+          }
+        }
+      }
+    },
+    "You're not this team's captain any more." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're not this team's captain any more."
+          }
+        }
+      }
+    },
+    "You're this team's captain. If this is your own new phone, approve it, then use Make Someone Else Captain in Manage Team." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're this team's captain. If this is your own new phone, approve it, then use Make Someone Else Captain in Manage Team."
           }
         }
       }
@@ -1861,6 +2302,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Your quickest recovery yet: %lld beats in a minute."
+          }
+        }
+      }
+    },
+    "your team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "your team"
           }
         }
       }
