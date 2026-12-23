@@ -1,5 +1,16 @@
 import Foundation
 
+/// A team chosen, or nobody (empty), and when.
+public struct TeamChoice: Codable, Equatable, Sendable {
+    public var code: String
+    public var at: Date
+
+    public init(code: String, at: Date) {
+        self.code = code
+        self.at = at
+    }
+}
+
 /// Which team a match goes to.
 public enum TeamSharing {
     /// The team to share with when the one chosen is no longer in the list: the first, or none.
@@ -20,10 +31,14 @@ public enum TeamSharing {
     ///   - recorded: The team the watch believed in at kickoff. Empty for nobody, nil when it isn't known.
     ///   - chosen: The phone's choice now. Empty for nobody.
     ///   - chosenAt: When that was chosen, if it's known.
+    ///   - choices: The last few choices with their dates, oldest first. The one that stood at kickoff, when the phone
+    ///     has it, is the team of the match, whatever the watch heard. Without one, the rules below apply.
     /// - Returns: Nil for nobody.
-    public static func code(recorded: String?, chosen: String, chosenAt: Date?, start: Date) -> String? {
+    public static func code(recorded: String?, chosen: String, chosenAt: Date?, start: Date, choices: [TeamChoice] = []) -> String? {
         let code: String?
-        if let chosenAt, chosenAt <= start {
+        if let standing = choices.filter({ $0.at <= start }).max(by: { $0.at < $1.at }) {
+            code = standing.code
+        } else if let chosenAt, chosenAt <= start {
             // Chosen before kickoff, so it's what was meant, whether or not the watch had heard.
             code = chosen
         } else if chosenAt != nil {
@@ -44,8 +59,8 @@ public enum TeamSharing {
     ///   - aliases: team codes the server has changed, old to new.
     /// - Returns: the code the membership is held under.
     public static func code(recorded: String?, chosen: String, chosenAt: Date?, start: Date,
-                            memberships: [TeamMembership], aliases: [String: String]) -> String? {
-        let code = code(recorded: recorded, chosen: chosen, chosenAt: chosenAt, start: start)
+                            choices: [TeamChoice] = [], memberships: [TeamMembership], aliases: [String: String]) -> String? {
+        let code = code(recorded: recorded, chosen: chosen, chosenAt: chosenAt, start: start, choices: choices)
         // A code the team was once held under still finds it.
         let key = code.map { aliases[$0] ?? $0 }
         guard let team = memberships.first(where: { $0.code == key }),

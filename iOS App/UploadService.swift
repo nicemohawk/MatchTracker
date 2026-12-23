@@ -489,7 +489,8 @@ final class UploadService: ObservableObject {
     /// left a team, and a match can reach the phone long after it was played.
     private func teamCode(for summary: MatchSummary) -> String? {
         TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode, chosenAt: settings.teamChosenAt,
-                         start: summary.startDate, memberships: settings.teamMemberships, aliases: settings.teamAliases)
+                         start: summary.startDate, choices: settings.teamChoices,
+                         memberships: settings.teamMemberships, aliases: settings.teamAliases)
     }
 
     /// Every code a team's matches may carry, for a team the player is on or has left.
