@@ -10,10 +10,8 @@ struct TeamMatchesView: View {
     let teamCode: String
 
     @Environment(LiveMatchStore.self) private var liveMatches
-    @Environment(EntitlementStore.self) private var entitlements
     @State private var model: TeamMatchesModel
     @State private var chosenPane: Pane?
-    @State private var showingPaywall = false
 
     enum Pane: String, CaseIterable { case live = "Live", minutes = "Minutes", events = "Events" }
 
@@ -32,10 +30,10 @@ struct TeamMatchesView: View {
         Group {
             switch pane {
             // Locks its list only: with nobody on it, it says itself that it needs Team.
-            case .live: TeamLivePane(model: model, showingPaywall: $showingPaywall)
-            case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode, screenPaywall: $showingPaywall)
+            case .live: TeamLivePane(model: model)
+            case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode)
             // Events are free; only the notes on them are Team.
-            case .events: TeamEventsPane(model: model, showingPaywall: $showingPaywall)
+            case .events: TeamEventsPane(model: model)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -50,11 +48,6 @@ struct TeamMatchesView: View {
         .canvasBackground()
         .navigationTitle("Team Matches")
         .navigationBarTitleDisplayMode(.inline)
-        // Out here because a match that starts or ends changes the pane, and mustn't close the paywall mid-purchase.
-        .paywall(isPresented: $showingPaywall, tier: .team, teamCode: teamCode)
-        // Somebody else may have paid meanwhile: ask when the paywall opens, and close it if there is nothing left to buy.
-        .onChange(of: showingPaywall) { if showingPaywall { Task { await entitlements.refreshTeamCoverage(teamCode: teamCode) } } }
-        .onChange(of: entitlements.hasTeamFeatures(for: teamCode)) { _, hasTeam in if hasTeam { showingPaywall = false } }
         .task { await model.loadHistory() }
         .task { await model.follow(liveMatches) }
     }
@@ -64,7 +57,7 @@ struct TeamMatchesView: View {
 
 private struct TeamLivePane: View {
     let model: TeamMatchesModel
-    @Binding var showingPaywall: Bool
+    @Environment(\.teamPaywall) private var teamPaywall
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,7 +83,7 @@ private struct TeamLivePane: View {
                 } description: {
                     Text("Follow who’s on and what’s happening, as it happens.")
                 } actions: {
-                    Button("Unlock with Team") { showingPaywall = true }
+                    Button("Unlock with Team") { teamPaywall?.wrappedValue = true }
                         .buttonStyle(.prominentAction)
                 }
             case .loaded:
@@ -101,7 +94,7 @@ private struct TeamLivePane: View {
             List { Group { playerSections }.listRowBackground(Theme.surface) }
                 .contentMargins(.top, 8, for: .scrollContent)
                 .readableFormWidth()
-                .gated(.liveMatch, teamCode: model.teamCode, screenPaywall: $showingPaywall)
+                .gated(.liveMatch, teamCode: model.teamCode)
         }
     }
 
@@ -296,7 +289,7 @@ private struct TeamMinutesRow: View {
 
 private struct TeamEventsPane: View {
     let model: TeamMatchesModel
-    @Binding var showingPaywall: Bool
+    @Environment(\.teamPaywall) private var teamPaywall
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(EntitlementStore.self) private var entitlements
@@ -328,7 +321,7 @@ private struct TeamEventsPane: View {
                 Group {
                     if isNotesLocked && model.canAddNotes {
                         Section {
-                            Button { showingPaywall = true } label: {
+                            Button { teamPaywall?.wrappedValue = true } label: {
                                 Label("Add notes to these moments with Team", systemImage: "lock.fill")
                                     .font(.subheadline)
                             }
