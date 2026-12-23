@@ -188,6 +188,12 @@ if [ -f MatchTrackerKit/Package.swift ]; then
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/SmokeTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
         ran_tests "Phone smoke tests"
+        # The watch takes the phone's answer about location. One left over from an earlier run leaves the tests without a route.
+        for simulator in "$PHONE_ID" "$WATCH_ID"; do
+            for app in com.nicemohawk.MatchTracker com.nicemohawk.MatchTracker.watchkitapp; do
+                xcrun simctl privacy "$simulator" reset location "$app" || true
+            done
+        done
         step "Watch smoke tests" xcodebuild test -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -only-testing:"MatchTracker Watch UITests/UnderThirteenTests" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900

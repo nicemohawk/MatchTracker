@@ -17,6 +17,20 @@ final class WatchSmokeTests: XCTestCase {
         continueAfterFailure = true
     }
 
+    /// A test that failed halfway may have left its match running, and the next test would open in it. An answer of
+    /// under 13 closes it for good.
+    override func tearDown() {
+        if let run = testRun, run.totalFailureCount > 0 {
+            let app = XCUIApplication()
+            app.terminate()
+            app.launchArguments = ["-ageStatus", "under"]
+            app.launch()
+            sleep(15)
+            app.terminate()
+        }
+        super.tearDown()
+    }
+
     /// Launches the watch app, grants HealthKit if prompted, asserts the Start screen renders (the
     /// big "Start Match" button), and captures `60-watch-start`. Then, if reachable, opens Settings
     /// and captures `61-watch-settings`.
