@@ -50,6 +50,11 @@ enum AppGroup {
         return url
     }
 
+    /// Where what the watch sends is kept until it has become a saved record.
+    static var receivedFromWatchDirectory: URL {
+        containerURL.appendingPathComponent("received-from-watch", isDirectory: true)
+    }
+
     /// Matches the player deleted. The watch may still send these; they are acknowledged, not saved.
     static var deletedMatchRecords: DeletedMatchRecords {
         DeletedMatchRecords(file: containerURL.appendingPathComponent("deleted-match-records.json"))

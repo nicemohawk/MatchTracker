@@ -35,6 +35,8 @@ struct SettingsView: View {
     @State private var deletionMessageShown = ""
     @State private var managingSubscription = false
     @State private var privacyMessage: String?
+    /// What to know about the file just made. Shown under its button, not with the deletion messages.
+    @State private var exportMessage: String?
     /// A request to delete the server data is waiting. Follows the upload service, so a screen left open updates.
     private var isDeletionWaiting: Bool { uploads.deletionHold != .none }
     @State private var isExporting = false
@@ -303,7 +305,10 @@ struct SettingsView: View {
             }
             .disabled(isExporting)
             .sheet(item: $exportedFile, onDismiss: removeExport) { ExportShareSheet(items: [$0.url]).ignoresSafeArea() }
-            Text("This export holds what our server has for this iPhone. A full copy of your matches is coming in an update; until then, don't delete the app.")
+            if let exportMessage {
+                Text(exportMessage).font(.subheadline).foregroundStyle(Theme.secondaryLabel)
+            }
+            Text("Every match on this iPhone with its score, events and notes, and what our server has. It leaves out team codes, other people’s names and ids that our server holds, map locations, heart rate and purchase records; write to us if you want those. What you or your coach typed is kept as it is. Routes and heart rate are in Apple Health, except for a match your watch had to recover. Match Tracks can’t read this file back in yet.")
                 .font(.footnote).foregroundStyle(Theme.secondaryLabel)
             Button(role: .destructive) {
                 // What is held is asked again first, for two seconds at most; the dialog shows what there is, and deleting is never held up.
@@ -388,30 +393,85 @@ struct SettingsView: View {
         }
     }
 
-    /// Asks the server for everything it holds about this iPhone and offers it as a file.
+    /// Every match on this iPhone with what the player entered, and what our server has when it can be
+    /// asked, as a file to share. The phone's part never depends on the server: with no connection, no
+    /// registration or a deletion waiting, the file is still made and says why the server's part isn't there.
     private func exportData() async {
         isExporting = true
-        privacyMessage = nil
+        exportMessage = nil
         defer { isExporting = false }
+        // A list that is still being read would leave out matches that are only in Health.
+        for _ in 0..<20 where !matches.didCompleteInitialLoad || matches.isLoading { try? await Task.sleep(nanoseconds: 250_000_000) }
+        // Not complete while it is still loading, failed, or isn't read from Health at all (the age question is unanswered).
+        let isListComplete = matches.didCompleteInitialLoad && !matches.isLoading && matches.loadError == nil
+            && AgeStatus.maySetUp(isThirteenOrOver: settings.isThirteenOrOver)
+        let listed = matches.matches.map { $0.exportSource(distanceMeters: matches.distanceMeters(for: $0)) }
+        let hidden = matches.hiddenMatchIdentifiers
+        let fieldNames = Dictionary(fields.fields.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let uploads = uploads
+        let unavailable = await uploads.serverExportUnavailable()
+        // Asked while the phone's records are read; the player waits at most ten seconds for it.
+        let serverTask = Task { await MatchExport.serverPart(unavailable: unavailable) { try await uploads.exportServerData() } }
         do {
-            let data = try await uploads.exportServerData()
-            let name = "Match Tracks data \(Date().formatted(.iso8601.year().month().day())).json"
-            // Locations, heart rate and teammates: a folder of its own, locked when the phone is, and
-            // removed when the share sheet closes.
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                    attributes: [.protectionKey: FileProtectionType.complete])
-            exportDirectory = directory
-            let url = directory.appendingPathComponent(name)
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
-            exportedFile = ExportedFile(url: url)
+            // Read, joined, encoded and written off the main actor: records carry their whole route.
+            let made = try await Task.detached(priority: .userInitiated) { () -> (url: URL, directory: URL, unreadable: Int, server: MatchExport.ServerPart) in
+                let phone = MatchExport.readPhoneRecords(in: AppGroup.matchesDirectory, waitingIn: AppGroup.receivedFromWatchDirectory)
+                let deleted = AppGroup.deletedMatchRecords
+                let joined = MatchExport.sources(listed: listed, phone: phone) { hidden.contains($0) || deleted.contains($0) }
+                let server = await serverTask.value
+                let data = try MatchExport.data(matches: joined.sources, unreadableMatches: joined.unreadableMatches,
+                                                fieldNames: fieldNames, server: server, appVersion: AppVersion.current)
+                let name = "Match Tracks data \(Date().formatted(.iso8601.year().month().day())).json"
+                // Every match and its notes: a folder of its own, locked when the phone is, and
+                // removed when the share sheet closes.
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                        attributes: [.protectionKey: FileProtectionType.complete])
+                do {
+                    let url = directory.appendingPathComponent(name)
+                    try data.write(to: url, options: [.atomic, .completeFileProtection])
+                    return (url, directory, joined.unreadableMatches, server)
+                } catch {
+                    try? FileManager.default.removeItem(at: directory)
+                    throw error
+                }
+            }.value
+            exportDirectory = made.directory
+            exportedFile = ExportedFile(url: made.url)
+            exportMessage = exportNotes(server: made.server, unreadable: made.unreadable, isListComplete: isListComplete)
         } catch {
             removeExport()
-            privacyMessage = error as? DeviceRegistrationError == .identityChanged
-                ? String(localized: "We couldn’t reach this iPhone’s earlier data. Contact us and we’ll help.")
-                : isDeletionWaiting
-                ? pausedText(String(localized: "Match Tracks is waiting for our server to confirm that your data is deleted. Export will be available again after that."))
-                : String(localized: "Couldn’t export your data. Check your connection and try again.")
+            exportMessage = String(localized: "Couldn’t prepare your export. Try again.")
+        }
+    }
+
+    /// What the player should know about the file, beside the button, since the file itself is fine.
+    private func exportNotes(server: MatchExport.ServerPart, unreadable: Int, isListComplete: Bool) -> String? {
+        var notes: [String] = []
+        if case .missing(let reason) = server { notes.append(serverMissingMessage(reason)) }
+        if unreadable == 1 {
+            notes.append(String(localized: "What was saved for 1 match couldn’t be read, so its score, events and notes may be missing from the file. Don’t delete the app."))
+        } else if unreadable > 1 {
+            notes.append(String(localized: "What was saved for \(unreadable) matches couldn’t be read, so their score, events and notes may be missing from the file. Don’t delete the app."))
+        }
+        if !isListComplete {
+            notes.append(String(localized: "The match list couldn’t be loaded completely, so a match that is only in Apple Health may be missing from the file."))
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: "\n")
+    }
+
+    private func serverMissingMessage(_ reason: MatchExport.ServerMissing) -> String {
+        let saved = String(localized: "Your matches are in the file.")
+        let notThere = saved + " " + String(localized: "The part from our server isn’t:") + " "
+        switch reason {
+        case .noConnection: return notThere + String(localized: "there was no connection to our server, or it took too long to answer.")
+        case .notAllowedNow: return notThere + String(localized: "Match Tracks isn’t allowed to contact our server from this iPhone now.")
+        case .notRegistered: return notThere + String(localized: "we couldn’t confirm this iPhone’s registration with our server. If you shared matches before, contact us.")
+        case .deletionWaiting: return notThere + String(localized: "our server hasn’t yet confirmed that your data is deleted.")
+        case .deletionNotConfirmed: return notThere + String(localized: "we couldn’t confirm that your server data is deleted.")
+        case .identityChanged: return saved + " " + String(localized: "We couldn’t reach this iPhone’s earlier data. Contact us and we’ll help.")
+        case .couldNotBeReached: return notThere + String(localized: "our server couldn’t be asked just now. Try again later.")
+        case .unreadableAnswer: return notThere + String(localized: "our server’s answer couldn’t be read.")
         }
     }
 
