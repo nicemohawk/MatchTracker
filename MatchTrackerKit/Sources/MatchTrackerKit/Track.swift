@@ -161,9 +161,9 @@ public struct MatchRecord: Codable, Identifiable, Sendable {
     /// lost along the way and so can't tell them.
     public var recoveredHeartRates: [HeartRateSample]?
     public var recoveredActiveEnergy: Double?
-    /// The id the watch sent this record under, when the phone moved it to its workout's id. The
-    /// watch keeps sending the original id until it is acknowledged, so a deleted match is
-    /// remembered under both.
+    /// The id the match began with, when it was moved to its workout's id: by the phone, or by the watch when it
+    /// finished under the workout's id. The watch keeps sending the original id until it is acknowledged, so a
+    /// deleted match is remembered under both.
     public var originalID: UUID?
 
     /// Bump when the sub or period detectors change enough to redo old matches.

@@ -25,4 +25,23 @@ final class MatchesToOfferTests: XCTestCase {
         XCTAssertEqual(MatchesToOffer.moving([first, second], from: first, to: third), [second, third])
         XCTAssertEqual(MatchesToOffer.moving([second], from: first, to: third), [second], "not on the list: nothing is added")
     }
+
+    func testAnUploadLeavesOutTheMatchesThatMovedWhileItLoaded() {
+        let watchID = UUID(), workoutID = UUID(), other = UUID()
+        // The upload began with the watch's id; the refresh moved the match and its entry to the workout's id.
+        var waiting: Set<UUID> = [watchID]
+        waiting = MatchesToOffer.moving(waiting, from: watchID, to: workoutID)
+        XCTAssertEqual(MatchesToOffer.stillTheSameMatch([watchID, other], movedAway: [watchID]), [other], "not sent, and not marked, under the old id")
+        XCTAssertEqual(waiting, [workoutID], "it is offered under the new id at the next refresh")
+        XCTAssertEqual(MatchesToOffer.stillTheSameMatch([watchID, other], movedAway: []), [watchID, other], "nothing moved: nothing left out")
+    }
+
+    func testAMatchNotOnTheListThatARunningUploadHeldAndHasNotSentIsOfferedUnderItsNewId() {
+        let watchID = UUID(), workoutID = UUID(), other = UUID()
+        // An older match, from Upload All or the age answer: nothing announced it.
+        XCTAssertEqual(MatchesToOffer.moving([other], from: watchID, to: workoutID, held: [watchID], sent: []), [other, workoutID], "held and unsent")
+        XCTAssertEqual(MatchesToOffer.moving([other], from: watchID, to: workoutID, held: [watchID], sent: [watchID]), [other], "held but already sent")
+        XCTAssertEqual(MatchesToOffer.moving([other], from: watchID, to: workoutID, held: [other], sent: []), [other], "not held")
+        XCTAssertEqual(MatchesToOffer.moving([watchID], from: watchID, to: workoutID), [workoutID], "on the list: as before")
+    }
 }
