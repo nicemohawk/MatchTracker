@@ -89,8 +89,13 @@ public enum CaptainRequestStatus: Equatable, Sendable {
         case .confirmed(let date) where date <= now:
             return String(localized: "A teammate has confirmed, and the wait is over. Write to us if you haven't yet.", bundle: .module)
         case .confirmed(let date):
-            let when = date.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: locale, timeZone: timeZone))
+            let when = Self.when(date, locale: locale, timeZone: timeZone)
             return String(localized: "A teammate has confirmed. If the captain doesn't object, we can make you captain from \(when).", bundle: .module)
         }
+    }
+
+    /// "Friday, 25 December 2026 at 9:00 AM", in the person's own language, calendar and time zone.
+    static func when(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: locale, timeZone: timeZone))
     }
 }

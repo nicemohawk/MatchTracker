@@ -455,6 +455,8 @@ struct TeamManageSheet: View {
     let sharedName: String?
     /// Called with the team's code and the new captain's member id, before anything is read again.
     var handedOver: (String, String) -> Void = { _, _ in }
+    /// Called with the member id of the request the captain has objected to, before anything is read again.
+    var objectedToCaptainRecovery: (String) -> Void = { _ in }
     /// Reads the team again, wherever it is shown.
     var refreshTeam: () async -> Void = {}
 
@@ -485,6 +487,9 @@ struct TeamManageSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                CaptainRecoveryNoticeSection(notice: CaptainRecoveryNotice(team: info, teamName: settings.teamName(code, sharedName: sharedName)),
+                                             teamCode: code, onObjected: objected(to:), onRefresh: refreshInfo)
+                    .id(code)
                 teamSection
                 TeamPlayerNameSection(name: $playerName)
                 rolesSection
@@ -611,8 +616,14 @@ struct TeamManageSheet: View {
         handedOver(teamCode, newCaptain.memberID)
     }
 
+    private func objected(to memberID: String) {
+        info = info.map { CaptainRecoveryObjection.applied(to: $0, memberID: memberID) }
+        objectedToCaptainRecovery(memberID)
+    }
+
     private func refreshInfo() async {
-        if let fresh = try? await TeamService.teamInfo(code: code) { info = fresh }
+        let readCode = code
+        if let fresh = try? await TeamService.teamInfo(code: readCode), readCode == code { info = fresh }
         await refreshTeam()
     }
 

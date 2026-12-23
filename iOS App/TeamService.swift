@@ -160,7 +160,8 @@ enum TeamService {
         if let info = TeamStub.current?.teamInfo() { return info }
         if usesNoNetwork { return TeamInfo(name: nil, joinPolicy: .approval, teamFeatures: true) }
         #endif
-        return try await run { try await $0.team(code: code) }
+        // An objection this phone has made stays, even when the read began before it.
+        return CaptainRecoveryObjection.keeping(try await run { try await $0.team(code: code) })
     }
 
     // MARK: Captain's approval
@@ -195,6 +196,15 @@ enum TeamService {
         if usesNoNetwork { return }
         #endif
         try await run { try await $0.makeCaptain(memberID: memberID, teamCode: teamCode) }
+    }
+
+    /// The team's captain says the new phone isn't theirs. Only the captain may.
+    static func objectToCaptainRecovery(memberID: String, teamCode: String) async throws {
+        #if DEBUG
+        if let stub = TeamStub.current { return try await stub.objectToCaptainRecovery() }
+        if usesNoNetwork { return }
+        #endif
+        try await run { try await $0.objectToCaptainRecovery(memberID: memberID, teamCode: teamCode) }
     }
 
     /// Once, at the first launch of a build that records it: what an earlier build held is marked as known to the

@@ -374,6 +374,12 @@ public struct APIClient: Sendable {
         _ = try await sendJSON(method: "POST", path: "/teams/\(try Self.pathSegment(teamCode))/captain", body: CaptainPost(memberID: memberID))
     }
 
+    /// The team's captain says a new phone isn't theirs (`POST /teams/{code}/captain-recovery/objection`, `204`, also when repeated),
+    /// captain only. Refusals keep the server's reason: see `CaptainRecoveryObjection.Refusal`.
+    public func objectToCaptainRecovery(memberID: String, teamCode: String) async throws {
+        _ = try await sendJSON(method: "POST", path: "/teams/\(try Self.pathSegment(teamCode))/captain-recovery/objection", body: CaptainPost(memberID: memberID))
+    }
+
     /// Start a team (`POST /teams`). The server picks the code. `idempotencyKey` is made once per
     /// attempt and sent again on every retry of it, so a lost response never leaves two teams.
     public func createTeam(name: String, idempotencyKey: UUID) async throws -> TeamCreated {
