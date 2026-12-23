@@ -11,7 +11,7 @@ Apple Watch soccer tracker with an iPhone companion. Start with README.md; docs/
 - User-facing text says "Match Tracks". Targets, schemes, bundle and product ids, URLs and file names keep "MatchTracker".
 - iOS 17 and watchOS 10 stay the minimum.
 - Logic that can be tested without a device goes in MatchTrackerKit, with tests.
-- What each paid tier unlocks lives in one table, `GatedFeature.requiredTier`. Views never check tiers themselves. Recording and onboarding are never locked, and nothing is before the first match recorded with Match Tracks.
+- What each paid tier unlocks lives in one table, `GatedFeature.requiredTier`. Views never check tiers themselves. Recording and onboarding are never locked, and nothing is before the player's first match recorded with Match Tracks. A team's features lock from the first match anyone shares with that team instead.
 - Nothing is sent or registered until the player has said they're 13 or over. Use the Kit's shared backend client for every call.
 - Match data is private: never commit, log or print locations, heart rate, names, team codes or keys. The repository is public.
 - New user-facing strings use `String(localized:)` or a SwiftUI text literal, and go in the target's String Catalog. Don't localize anything that's parsed, stored or sent to the server.

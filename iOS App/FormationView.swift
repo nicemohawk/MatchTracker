@@ -9,6 +9,8 @@ struct FormationView: View {
     let teamCode: String
 
     @EnvironmentObject private var settings: SettingsStore
+    @EnvironmentObject private var matches: MatchStore
+    @Environment(EntitlementStore.self) private var entitlements
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -30,14 +32,24 @@ struct FormationView: View {
         chosenStyle ?? (isVoiceOverOn || dynamicTypeSize.isAccessibilitySize ? .list : .pitch)
     }
 
+    private var isLocked: Bool { entitlements.isLocked(.formation, teamCode: teamCode, matches: matches) }
+
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .gated(.formation, teamCode: teamCode,
+                   lockedNote: board.isEdited && !board.spots.isEmpty ? "Your formation is saved and comes back with Team." : nil)
             .canvasBackground()
             .navigationTitle("Formation")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
+            // Behind the lock nothing may change what's saved.
+            .toolbar { if !isLocked { toolbar } }
             .task { await board.load() }
+            .onChange(of: isLocked) {
+                isAddingName = false
+                // What was refused while it was locked is there to ask for now.
+                if !isLocked { Task { await board.load() } }
+            }
             .sensoryFeedback(.impact(weight: .light), trigger: board.changeCount)
             .alert("Add a Player", isPresented: $isAddingName) {
                 TextField("Name", text: $newName)

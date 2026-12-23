@@ -327,7 +327,6 @@ struct TeamView: View {
             TeamSquadView(team: team, code: code)
         case .formation:
             FormationView(teamCode: code)
-                .gated(.formation, teamCode: code)
         case .matches:
             TeamMatchesView(teamCode: code)
         case .whosIn:
@@ -389,6 +388,12 @@ final class TeamModel {
         if newCode != code {
             code = newCode
             let saved = TeamCache.load(newCode)
+            if let saved {
+                TeamService.noteMatches?({
+                    $0.note(saved.season, for: newCode)
+                    $0.note(saved.lastMatch, for: newCode)
+                })
+            }
             storedSeason = saved?.season
             storedLastMatch = saved?.lastMatch
             storedWeek = nil
