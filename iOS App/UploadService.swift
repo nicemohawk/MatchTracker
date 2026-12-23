@@ -358,7 +358,13 @@ final class UploadService: ObservableObject {
     /// A match the phone moved to its workout's id is still to be offered, under the new id.
     func matchMoved(from oldID: UUID, to newID: UUID) {
         matchesToOffer = MatchesToOffer.moving(matchesToOffer, from: oldID, to: newID)
+        if uploadsLoadingDetails > 0 { idsMovedWhileLoading.insert(oldID) }
     }
+
+    /// Uploads that are loading match details now, and the ids matches left while they did: an upload that began
+    /// with the old id doesn't send it, the entry under the new id is offered at the next refresh.
+    private var uploadsLoadingDetails = 0
+    private var idsMovedWhileLoading: Set<UUID> = []
 
     /// Written down before a match is announced as new, so it is still offered if nothing came of it this time.
     func rememberToOffer(_ summaries: [MatchSummary]) {
@@ -411,6 +417,7 @@ final class UploadService: ObservableObject {
         var payloads: [MatchPayload] = []
         var sentIDs: [UUID] = []
         var missingRoute: [UUID] = []
+        uploadsLoadingDetails += 1
         for summary in summaries {
             let detail = matches.detailModel(for: summary)
             await detail.load()
@@ -425,6 +432,10 @@ final class UploadService: ObservableObject {
             sentIDs.append(summary.id)
         }
 
+        uploadsLoadingDetails -= 1
+        let movedWhileLoading = idsMovedWhileLoading
+        if uploadsLoadingDetails == 0 { idsMovedWhileLoading = [] }
+        missingRoute = MatchesToOffer.stillTheSameMatch(missingRoute, movedAway: movedWhileLoading).filter { !matches.isDeleted(id: $0) }
         // Kept to be offered again, unless the player asked for their server data to go while the details loaded:
         // that cleared the list for good.
         if discardCount == discardedAllUploadsCount, deletionCount == ServerDataDeletion.requestCount(in: defaults), !isHoldingForServerDeletion {
@@ -438,6 +449,11 @@ final class UploadService: ObservableObject {
                 sentIDs.remove(at: index)
                 matchesToOffer.remove(summary.id)
             }
+        }
+        // Loading takes a while, and a match may have moved to its workout's id meanwhile: the entry under that id is offered later.
+        for (index, summary) in summaries.filter({ sentIDs.contains($0.id) }).enumerated().reversed() where movedWhileLoading.contains(summary.id) {
+            payloads.remove(at: index)
+            sentIDs.remove(at: index)
         }
         // Loading takes a while, and the player may have deleted a match meanwhile.
         for (index, summary) in summaries.filter({ sentIDs.contains($0.id) }).enumerated().reversed() where matches.isDeleted(summary) {
