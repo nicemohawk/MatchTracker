@@ -40,13 +40,16 @@ public enum AgeStatus: String, Sendable {
     /// Recording needs the phone to have said "over". The one exception is a watch that has recorded
     /// before, while the question is still open: that's someone who updated mid-season, and they
     /// shouldn't miss a match because the phone is in the car. Until the answer, the phone sends
-    /// nothing anywhere, so the match stays on their own devices. "Under" always stops recording.
+    /// nothing anywhere, so the match stays on their own devices. "Under" always stops recording, a match being played included.
     public enum WatchRecording: Equatable, Sendable {
         case allowed
         /// Said while the phone hasn't told the watch anything usable.
         case needsPhoneSetup
         /// Said for an answer that doesn't allow it. Neutral: it states no age.
         case notAvailable
+
+        /// Whether a match or a field walk that is already under way ends now, and never picks up again.
+        public var endsRecording: Bool { self == .notAvailable }
     }
 
     public static func watchRecording(received: AgeStatus?, hasRecordedBefore: Bool) -> WatchRecording {
