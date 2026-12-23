@@ -26,6 +26,14 @@ final class WatchLaunchTests: XCTestCase {
         assertStaysOpen()
     }
 
+    /// Somebody who updates mid-season can play before their phone has asked them.
+    func testAPlayerWhoHasRecordedBeforeCanStartBeforeTheQuestion() {
+        let oneMatchPlayed = Data(#"{"byWeekday":{},"last":"match"}"#.utf8).map { String(format: "%02x", $0) }.joined()
+        app.launchArguments += ["-ageStatus", "unanswered", "-formatHistory", "<\(oneMatchPlayed)>"]
+        app.launch()
+        XCTAssertTrue(startButton.waitForExistence(timeout: 60), "Start is there without the phone's answer")
+    }
+
     /// The phone's answer arrives with the app open: Start appears and Apple's requests come up, without a relaunch.
     /// A watch keeps its Health answers even without the app, and a test can't reset them, so that they come up is
     /// only checked on a simulator that has never been asked: run it with TEST_RUNNER_NEW_WATCH=1.
@@ -49,7 +57,7 @@ final class WatchLaunchTests: XCTestCase {
         app.launchArguments += ["-simulatePhoneAgeAnswer", "under", "-formatHistory", "none"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Open Match Tracks on your iPhone to finish setting up."].waitForExistence(timeout: 60))
-        sleep(20)
+        XCTAssertTrue(app.staticTexts["Match Tracks isn’t available yet. Open it on your iPhone."].waitForExistence(timeout: 60), "The answer arrived")
         XCTAssertFalse(startButton.exists, "Under 13 never records")
         assertNoSystemRequest()
         assertStaysOpen()

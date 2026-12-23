@@ -49,7 +49,7 @@ struct MatchTrackerWatchApp: App {
                             deviceTag: "watch")
                         _ = AppGroupStorage.fieldStore
                     }
-                    // An interrupted match is recovered at launch, whatever the phone has said.
+                    // An interrupted match is recovered at launch: carried on, or only saved for a player under 13.
                     await workoutManager.recoverActiveWorkoutSession()
                 }
                 // The Health request waits for recording to be allowed: at launch if it already is, otherwise

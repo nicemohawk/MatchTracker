@@ -16,6 +16,11 @@ public enum AgeStatus: String, Sendable {
         }
     }
 
+    /// What the watch keeps when the phone says something new. An open question never replaces "under".
+    public static func kept(_ current: AgeStatus?, received: AgeStatus) -> AgeStatus {
+        current == .underThirteen && received == .unanswered ? .underThirteen : received
+    }
+
     /// Whether a map, or a map image, may be loaded: only for a player who has said 13 or over, like everything else
     /// that goes to a server. Under 13 the whole app is the blocked screen, so this changes nothing a player sees.
     public static func mayLoadMaps(isThirteenOrOver: Bool?) -> Bool { isThirteenOrOver == true }
@@ -35,13 +40,16 @@ public enum AgeStatus: String, Sendable {
     /// Recording needs the phone to have said "over". The one exception is a watch that has recorded
     /// before, while the question is still open: that's someone who updated mid-season, and they
     /// shouldn't miss a match because the phone is in the car. Until the answer, the phone sends
-    /// nothing anywhere, so the match stays on their own devices. "Under" always stops recording.
+    /// nothing anywhere, so the match stays on their own devices. "Under" always stops recording, a match being played included.
     public enum WatchRecording: Equatable, Sendable {
         case allowed
         /// Said while the phone hasn't told the watch anything usable.
         case needsPhoneSetup
         /// Said for an answer that doesn't allow it. Neutral: it states no age.
         case notAvailable
+
+        /// Whether a match or a field walk that is already under way ends now, and never picks up again.
+        public var endsRecording: Bool { self == .notAvailable }
     }
 
     public static func watchRecording(received: AgeStatus?, hasRecordedBefore: Bool) -> WatchRecording {

@@ -29,6 +29,15 @@ final class LaunchTests: XCTestCase {
         assertStaysOpen()
     }
 
+    /// Nothing of the setup is left under it, where VoiceOver or a keyboard could reach it.
+    func testUnderThirteenSeesOnlyThatTheAppIsntAvailable() {
+        app.launchArguments += ["-hasOnboarded", "NO", "-isThirteenOrOver", "NO"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Match Tracks isn’t available for your age yet."].waitForExistence(timeout: 60))
+        XCTAssertFalse(app.buttons["Continue"].exists, "Setup can't go on")
+        assertStaysOpen()
+    }
+
     /// Work that starts with the first screen can bring the app down a moment later.
     private func assertStaysOpen() {
         XCTAssertFalse(app.wait(for: .notRunning, timeout: 5), "The app closed after its first screen")
