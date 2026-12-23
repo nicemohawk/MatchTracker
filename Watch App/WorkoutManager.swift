@@ -108,7 +108,7 @@ final class WorkoutManager: NSObject {
             case .errorAnotherWorkoutSessionStarted:
                 message = String(localized: "Another app is already recording a workout. End that one, then start again.")
             case .errorAuthorizationDenied, .errorAuthorizationNotDetermined, .errorRequiredAuthorizationDenied:
-                message = String(localized: "Match Tracks needs permission to record workouts. Allow it under Health in the Watch app.")
+                message = String(localized: "Match Tracks needs permission to record. See Settings, then Health, in Match Tracks on your iPhone.")
             case .errorDatabaseInaccessible:
                 message = String(localized: "Health data is locked. Unlock the watch and start again.")
             case .errorHealthDataUnavailable, .errorHealthDataRestricted:
