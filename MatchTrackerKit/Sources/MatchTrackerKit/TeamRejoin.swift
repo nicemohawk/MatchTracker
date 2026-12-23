@@ -133,19 +133,21 @@ public enum TeamRejoinNote: Equatable, Sendable {
 public enum TeamRejoinHelpEmail {
     public static let subject = "Match Tracks on a new phone"
 
-    public static func body(for team: TeamMembership, among teams: [TeamMembership]) -> String {
-        var lines = ["I have a new phone and I'm not on my team's list yet. Please help me get back on."]
+    /// - Parameter asCaptain: the player was the team's captain and asks for this phone to be made captain.
+    public static func body(for team: TeamMembership, among teams: [TeamMembership], asCaptain: Bool = false) -> String {
+        var lines = [asCaptain ? "I was this team's captain and my old phone is gone. Please make this phone captain."
+                               : "I have a new phone and I'm not on my team's list yet. Please help me get back on."]
         if let name = DeletionHelpEmail.name(of: team, among: teams) { lines.append("My team: \(name).") }
         if let memberID = safeMemberID(of: team, among: teams) { lines.append("Member id: \(memberID).") }
         return lines.joined(separator: "\n\n") + "\n"
     }
 
-    public static func url(for team: TeamMembership, among teams: [TeamMembership]) -> URL {
+    public static func url(for team: TeamMembership, among teams: [TeamMembership], asCaptain: Bool = false) -> URL {
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = DeletionHelpEmail.address
         components.queryItems = [URLQueryItem(name: "subject", value: subject),
-                                 URLQueryItem(name: "body", value: body(for: team, among: teams))]
+                                 URLQueryItem(name: "body", value: body(for: team, among: teams, asCaptain: asCaptain))]
         return components.url!
     }
 

@@ -9,7 +9,7 @@ import MatchTrackerKit
 /// Team screens on their own for screenshots: `-TeamScreen home|squad|player|formation|matches|whosin|compare|fixtures|next|join|invited|create|ready|manage|privacy`,
 /// with `-TeamStub` for the data, `-SeedFixtures YES` to put matches in a calendar, `-NoTeam YES`,
 /// `-Captain somebody`, `-Coach YES`, `-TwoTeams YES`, `-NoTeamName YES` for a code typed by hand,
-/// `-TeamPane Live|Minutes|Events`, `-Pending YES` for a team still waiting on its captain, `-Requests YES` for a captain with two people waiting.
+/// `-TeamPane Live|Minutes|Events`, `-Pending YES` for a team still waiting on its captain (with `-CaptainRequest nobody|confirmed|past|objected` for the "I Was This Team's Captain" button and its screen), `-Requests YES` for a captain with two people waiting.
 struct TeamDebugGallery: View {
     static let screen = UserDefaults.standard.string(forKey: "TeamScreen")
 
@@ -62,6 +62,13 @@ struct TeamDebugGallery: View {
             let name = arguments.bool(forKey: "NoTeamName") ? nil : "Red Dragons"
             settings.enterTeam(TeamInvite(code: "K7QM2P", name: name, captain: arguments.string(forKey: "Captain")),
                                status: arguments.bool(forKey: "Pending") ? .pending : .active)
+            if arguments.bool(forKey: "Pending"), let request = arguments.string(forKey: "CaptainRequest") {
+                settings.updateTeam("K7QM2P") {
+                    $0.requestMemberID = "member-new"
+                    $0.requestEarliestActionAt = request == "confirmed" ? Date().addingTimeInterval(3 * 86_400) : request == "past" ? Date().addingTimeInterval(-3_600) : nil
+                    $0.requestObjected = request == "objected" ? true : nil
+                }
+            }
             if arguments.bool(forKey: "Coach") { settings.updateTeam("K7QM2P") { $0.isCoach = true } }
             if arguments.bool(forKey: "TwoTeams") {
                 settings.enterTeam(TeamInvite(code: "R0VERS", name: "Tuesday Rovers"))

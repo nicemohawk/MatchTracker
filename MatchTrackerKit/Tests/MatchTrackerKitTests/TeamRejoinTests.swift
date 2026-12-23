@@ -334,3 +334,167 @@ final class TeamRejoinHolderTests: XCTestCase {
         XCTAssertFalse(holder.state.phoneIsNew)
     }
 }
+
+/// A waiting player who was the team's captain asks to be made captain again from the new phone.
+final class CaptainRequestTests: XCTestCase {
+    private var waiting = TeamMembership(code: "KEY111", joinCode: "JOIN22", name: "Maple Rovers", status: .pending, requestMemberID: "member-7")
+    private let london = TimeZone(identifier: "Europe/London")!
+    private let english = Locale(identifier: "en_US")
+    private let christmas = Date(timeIntervalSince1970: 1_798_156_800) // 2026-12-25 00:00 UTC
+
+    // MARK: The link
+
+    func testTheLinkRoundTripsWithOddCharacters() throws {
+        let odd = "a b&c=d+é/?#%\"'ü.😀"
+        let link = try XCTUnwrap(CaptainRequestLink(teamCode: odd, memberID: "m \(odd)"))
+        XCTAssertEqual(link.url.host(), "captain.recovery")
+        XCTAssertEqual(CaptainRequestLink(link: link.url), link)
+    }
+
+    func testTheInviteParserNeverReadsTheLink() throws {
+        let link = try XCTUnwrap(CaptainRequestLink(teamCode: "KEY111", memberID: "member-7")).url
+        XCTAssertNil(TeamInvite(link: link))
+        XCTAssertNil(TeamInvite(pasted: link.absoluteString))
+        XCTAssertNil(MatchTrackerLink(link))
+        let message = try XCTUnwrap(CaptainRequest.shareText(for: waiting, among: [waiting]))
+        XCTAssertNil(TeamInvite(pasted: message))
+    }
+
+    func testAnInviteIsNotReadAsTheLink() throws {
+        let invite = try XCTUnwrap(TeamInvite(code: "KEY111", name: "Reds", captain: "Sam").link)
+        XCTAssertNil(CaptainRequestLink(link: invite))
+        XCTAssertNil(CaptainRequestLink(link: URL(string: "matchtracker://captain.recovery?team_code=A&member_id=B")!))
+    }
+
+    func testMissingOrEmptyValuesGiveNothing() {
+        XCTAssertNil(CaptainRequestLink(teamCode: "", memberID: "m"))
+        XCTAssertNil(CaptainRequestLink(teamCode: "A", memberID: ""))
+        for text in ["matchtracker-join://captain.recovery", "matchtracker-join://captain.recovery?team_code=A",
+                     "matchtracker-join://captain.recovery?team_code=A&member_id=", "matchtracker-join://captain.recovery?member_id=B&team_code="] {
+            XCTAssertNil(CaptainRequestLink(link: URL(string: text)!), text)
+        }
+    }
+
+    // MARK: When it shows, and what is shared
+
+    func testItShowsOnlyForAWaitingTeamWithAMemberID() {
+        XCTAssertTrue(CaptainRequest.isAvailable(for: waiting))
+        var noID = waiting
+        noID.requestMemberID = nil
+        XCTAssertFalse(CaptainRequest.isAvailable(for: noID))
+        noID.requestMemberID = "  "
+        XCTAssertFalse(CaptainRequest.isAvailable(for: noID))
+        var active = waiting
+        active.status = .active
+        XCTAssertFalse(CaptainRequest.isAvailable(for: active))
+    }
+
+    func testTheSharedTextNamesTheTeamWhenSafeAndNeverAPlayer() throws {
+        let text = try XCTUnwrap(CaptainRequest.shareText(for: waiting, among: [waiting]))
+        XCTAssertTrue(text.hasPrefix("I'm on a new phone. Please confirm in Match Tracks that I'm the captain of Maple Rovers. Open this link: matchtracker-join://captain.recovery?"))
+        var nameless = waiting
+        nameless.name = nil
+        XCTAssertTrue(try XCTUnwrap(CaptainRequest.shareText(for: nameless, among: [nameless])).contains("the captain of our team. Open this link:"))
+        var holdsCode = waiting
+        holdsCode.name = "Rovers JOIN22"
+        XCTAssertTrue(try XCTUnwrap(CaptainRequest.shareText(for: holdsCode, among: [holdsCode])).contains("the captain of our team. Open this link:"))
+        var areaCode = waiting
+        areaCode.name = "Area Code"
+        let areaCodeText = try XCTUnwrap(CaptainRequest.shareText(for: areaCode, among: [areaCode]))
+        XCTAssertTrue(areaCodeText.contains("the captain of Area Code. Open this link: matchtracker-join://"))
+        XCTAssertNil(TeamInvite(pasted: areaCodeText))
+        for name in ["Rovers code: ABC123", "Rovers matchtracker-join://ABC123"] {
+            var looksLikeInvite = waiting
+            looksLikeInvite.name = name
+            let safe = try XCTUnwrap(CaptainRequest.shareText(for: looksLikeInvite, among: [looksLikeInvite]))
+            XCTAssertFalse(safe.contains("Rovers"), name)
+            XCTAssertNil(TeamInvite(pasted: safe), name)
+        }
+    }
+
+    // MARK: The email
+
+    func testTheCaptainEmailKeepsTheSameRulesWithItsOwnOpening() throws {
+        let body = TeamRejoinHelpEmail.body(for: waiting, among: [waiting], asCaptain: true)
+        XCTAssertEqual(body, "I was this team's captain and my old phone is gone. Please make this phone captain.\n\nMy team: Maple Rovers.\n\nMember id: member-7.\n")
+        XCTAssertFalse(body.contains("KEY111") || body.contains("JOIN22"))
+        var unsafe = waiting
+        unsafe.name = "Rovers KEY111"
+        unsafe.requestMemberID = "join22"
+        let kept = TeamRejoinHelpEmail.body(for: unsafe, among: [unsafe], asCaptain: true)
+        XCTAssertEqual(kept, "I was this team's captain and my old phone is gone. Please make this phone captain.\n")
+        XCTAssertTrue(TeamRejoinHelpEmail.body(for: waiting, among: [waiting]).hasPrefix("I have a new phone"))
+    }
+
+    // MARK: The status
+
+    func testTheStatusFollowsTheServersRow() {
+        XCTAssertEqual(CaptainRequestStatus(membership: waiting), .noTeammateYet)
+        var confirmed = waiting
+        confirmed.requestEarliestActionAt = christmas
+        XCTAssertEqual(CaptainRequestStatus(membership: confirmed), .confirmed(canActFrom: christmas))
+        confirmed.requestObjected = true
+        XCTAssertEqual(CaptainRequestStatus(membership: confirmed), .objected, "an objection wins")
+    }
+
+    func testTheStatusTexts() {
+        let before = christmas.addingTimeInterval(-86_400)
+        func text(_ status: CaptainRequestStatus, now: Date) -> String { status.text(now: now, locale: english, timeZone: london).replacingOccurrences(of: "\u{202F}", with: " ") }
+        XCTAssertEqual(text(.noTeammateYet, now: before), "No teammate has confirmed yet.")
+        XCTAssertEqual(text(.objected, now: before), "The team's captain said this isn't them. If that's wrong, contact us.")
+        XCTAssertEqual(text(.confirmed(canActFrom: christmas), now: before), "A teammate has confirmed. If the captain doesn't object, we can make you captain from Friday, December 25, 2026 at 12:00 AM.")
+        XCTAssertEqual(text(.confirmed(canActFrom: christmas), now: christmas), "A teammate has confirmed, and the wait is over. Write to us if you haven't yet.")
+        XCTAssertEqual(text(.confirmed(canActFrom: christmas), now: christmas.addingTimeInterval(86_400)), "A teammate has confirmed, and the wait is over. Write to us if you haven't yet.")
+    }
+
+    // MARK: What the server sends
+
+    func testTheRowsNewValuesAreOptionalAndABadOneNeverLosesTheRow() throws {
+        let decoder = MatchTrackerJSON.decoder()
+        let full = try decoder.decode(DeviceTeam.self, from: Data(#"{"team_code":"A","status":"pending","member_id":"m","earliest_action_at":"2026-12-25T00:00:00Z","objected":false}"#.utf8))
+        XCTAssertEqual(full.earliestActionAt, christmas)
+        XCTAssertEqual(full.objected, false)
+        let plain = try decoder.decode(DeviceTeam.self, from: Data(#"{"team_code":"A","status":"pending"}"#.utf8))
+        XCTAssertNil(plain.earliestActionAt)
+        XCTAssertNil(plain.objected)
+        let nulls = try decoder.decode(DeviceTeam.self, from: Data(#"{"team_code":"A","status":"pending","earliest_action_at":null,"objected":true}"#.utf8))
+        XCTAssertNil(nulls.earliestActionAt)
+        XCTAssertEqual(nulls.objected, true)
+        let bad = try decoder.decode(DeviceTeam.self, from: Data(#"{"team_code":"A","status":"pending","member_id":5,"earliest_action_at":12,"objected":"yes"}"#.utf8))
+        XCTAssertEqual(bad.teamCode, "A")
+        XCTAssertEqual(bad.status, .pending)
+        XCTAssertNil(bad.memberID)
+        XCTAssertNil(bad.earliestActionAt)
+        XCTAssertNil(bad.objected)
+    }
+
+    func testADateWithFractionsIsRead() throws {
+        let row = try APIClient.jsonDecoder().decode(DeviceTeam.self, from: Data(#"{"team_code":"A","earliest_action_at":"2026-12-25T00:00:00.250Z"}"#.utf8))
+        XCTAssertEqual(try XCTUnwrap(row.earliestActionAt).timeIntervalSince(christmas), 0.25, accuracy: 0.001)
+    }
+
+    func testANewRequestStartsWithoutWhatWasKnownAboutTheLastOne() {
+        var team = waiting
+        team.requestEarliestActionAt = christmas
+        team.requestObjected = true
+        let asked = team
+        team.startRequest(memberID: asked.requestMemberID)
+        XCTAssertEqual(team, asked, "the same request")
+        team.startRequest(memberID: "another")
+        XCTAssertEqual(team.requestMemberID, "another")
+        XCTAssertNil(team.requestEarliestActionAt)
+        XCTAssertNil(team.requestObjected)
+    }
+
+    func testAMembershipKeepsTheNewValuesAndOlderOnesDecodeWithout() throws {
+        var team = waiting
+        team.requestEarliestActionAt = christmas
+        team.requestObjected = true
+        let restored = try MatchTrackerJSON.decoder().decode(TeamMembership.self, from: try MatchTrackerJSON.encoder().encode(team))
+        XCTAssertEqual(restored.requestEarliestActionAt, christmas)
+        XCTAssertEqual(restored.requestObjected, true)
+        let older = try MatchTrackerJSON.decoder().decode(TeamMembership.self, from: Data(#"{"code":"A"}"#.utf8))
+        XCTAssertNil(older.requestEarliestActionAt)
+        XCTAssertNil(older.requestObjected)
+    }
+}
