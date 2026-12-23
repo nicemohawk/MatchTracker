@@ -115,7 +115,11 @@ final class MatchStore: ObservableObject {
 
     /// Whether the player deleted this match, under the id it has now or the one the watch sent it with.
     func isDeleted(_ summary: MatchSummary) -> Bool {
-        [summary.id, summary.record?.originalID ?? summary.id].contains { hiddenMatchIDs.contains($0) || AppGroup.deletedMatchRecords.contains($0) }
+        [summary.id, summary.record?.originalID ?? summary.id].contains(where: isDeleted(id:))
+    }
+
+    func isDeleted(id: UUID) -> Bool {
+        hiddenMatchIDs.contains(id) || AppGroup.deletedMatchRecords.contains(id)
     }
     @Published private(set) var isLoading = false
     @Published var loadError: String?

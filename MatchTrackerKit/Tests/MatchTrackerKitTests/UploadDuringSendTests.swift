@@ -37,6 +37,12 @@ final class UploadDuringSendTests: XCTestCase {
         MatchPayload(uuid: id, recordedAt: Date(timeIntervalSince1970: 0), events: [], fieldUUID: nil, teamCode: team, stats: MatchStats())
     }
 
+    private func field(_ name: String) -> FieldModel {
+        FieldModel(id: UUID(), name: name, createdAt: Date(timeIntervalSince1970: 0), outline: [],
+                   rectangle: makeOrientedRectangle(center: Coordinate2D(latitude: 40, longitude: -83), lengthMeters: 100, widthMeters: 60, headingDegrees: 0),
+                   source: .trained, observationCount: 0)
+    }
+
     private func waitUntil(_ condition: () -> Bool) async throws {
         for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(condition(), "timed out")
@@ -48,9 +54,21 @@ final class UploadDuringSendTests: XCTestCase {
         let (queue, gate) = makeQueue()
         let deleted = UUID(), alsoDeleted = UUID(), kept = UUID()
         for id in [deleted, alsoDeleted, kept] { try queue.enqueue(match: match(id)) }
-        try queue.enqueue(fields: [])
-        queue.discardMatches(ids: [deleted, alsoDeleted, UUID()])
+        try queue.enqueue(fields: [field("Waiting")])
+        queue.discardMatches(ids: [deleted, alsoDeleted, UUID(), UploadQueue.fieldsBatchID])
         XCTAssertEqual(queue.pending.filter { $0.kind == .match }.map(\.id), [kept])
+        XCTAssertEqual(queue.pending.filter { $0.kind == .fields }.count, 1, "the fields waiting stay, even under an id that is asked for")
+    }
+
+    func testMatchesDeletedBeforeTheQueueStartedAreDroppedAtStart() throws {
+        let (queue, _) = makeQueue()
+        let deleted = UUID(), kept = UUID()
+        try queue.enqueue(match: match(deleted))
+        try queue.enqueue(match: match(kept))
+        try queue.enqueue(fields: [field("Waiting")])
+        queue.discardDeletedMatches { $0 == deleted || $0 == UploadQueue.fieldsBatchID }
+        XCTAssertEqual(queue.pending.filter { $0.kind == .match }.map(\.id), [kept])
+        XCTAssertEqual(queue.pending.filter { $0.kind == .fields }.count, 1)
     }
 
     func testAMatchDiscardedWhileItsSendSucceedsStaysGone() async throws {

@@ -908,6 +908,8 @@ final class WorkoutManager: NSObject {
         func record(id: UUID, events: [MatchEvent]) -> MatchRecord {
             var record = MatchRecord(id: id, startDate: start, endDate: end, fieldID: fieldID, events: events,
                                      teamCode: teamCode, sportID: sportID)
+            // Under its workout's id, it still says which id the match began with, so a deleted match is known by both.
+            if id != self.id { record.originalID = self.id }
             record.motion = motion
             // Set explicitly so a formal match records `.match` rather than relying on nil.
             record.format = format

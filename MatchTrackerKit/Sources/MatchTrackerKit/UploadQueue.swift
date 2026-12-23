@@ -626,6 +626,13 @@ public final class UploadQueue {
         storage.removeAll { $0.kind == .match && ids.contains($0.id) }
     }
 
+    /// Drops the matches waiting that the player has deleted, by what `isDeleted` says of their uuid. For a queue that
+    /// starts after a match was deleted while there was none, or by an earlier build.
+    public func discardDeletedMatches(_ isDeleted: (UUID) -> Bool) {
+        let ids = Set(pending.filter { $0.kind == .match && isDeleted($0.id) }.map(\.id))
+        if !ids.isEmpty { discardMatches(ids: ids) }
+    }
+
     // MARK: Suspending
 
     /// Stops sending, and returns once nothing is on its way: no request is in flight afterwards and

@@ -188,6 +188,8 @@ final class UploadService: ObservableObject {
                                 },
                                 membershipToken: { Self.membershipToken(of: $0) })
         self.queue = queue
+        // A match deleted while there was no queue, or by an earlier build, goes before anything can flush.
+        queue.discardDeletedMatches { [matches] in matches.isDeleted(id: $0) }
         // A launch after a crash between saving a renamed field and deleting the old one keeps the new one.
         let reissues = queue.fieldReissues
         fields.dropReissuedOriginals(reissues)
