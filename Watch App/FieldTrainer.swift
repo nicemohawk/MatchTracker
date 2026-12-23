@@ -70,6 +70,7 @@ final class FieldTrainer: NSObject {
     }
 
     func start() {
+        guard AppGroupStorage.recordingPermission == .allowed else { return }
         outline = []
         startLocation = nil
         distanceWalked = 0
@@ -201,6 +202,8 @@ final class FieldTrainer: NSObject {
 extension FieldTrainer: CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard state == .walking else { return }
+        // The screens close too, but not while the wrist is down.
+        guard !AppGroupStorage.recordingPermission.endsRecording else { return cancel() }
         for location in locations {
             guard location.horizontalAccuracy <= TrackPoint.fieldTrainingHorizontalAccuracy else {
                 rejectedCount += 1

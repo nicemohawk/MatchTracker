@@ -82,6 +82,8 @@ struct CalibrationWalkView: View {
 private struct CalibrationWalk: View {
     let field: FieldModel
     let onResult: () -> Void
+    @Environment(ConnectivityManager.self) private var connectivity
+    @Environment(\.dismiss) private var dismiss
     @State private var trainer = FieldTrainer()
     @State private var result: CalibrationResult?
 
@@ -137,6 +139,9 @@ private struct CalibrationWalk: View {
             result = recorded
             CalibrationResults.add(recorded)
             onResult()
+        }
+        .onChange(of: connectivity.recordingPermission) { _, permission in
+            if permission.endsRecording { dismiss() }
         }
         .onDisappear {
             if trainer.state == .walking { trainer.cancel() }
