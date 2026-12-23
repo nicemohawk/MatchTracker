@@ -166,7 +166,7 @@ public struct TeamInvite: Hashable, Identifiable, Sendable {
     }
 
     public var message: String {
-        let opening = "Join \(name ?? "my team") on MatchTracker.\(captain.map { " \($0) is the captain." } ?? "")"
+        let opening = "Join \(name ?? "my team") on Match Tracks.\(captain.map { " \($0) is the captain." } ?? "")"
         guard let link else { return "\(opening)\nChoose Join a Team in the Team tab and enter this team code: \(code)" }
         return """
         \(opening)
@@ -192,7 +192,8 @@ public struct TeamInvite: Hashable, Identifiable, Sendable {
            let link = URL(string: String(trimmed[range])), let invite = TeamInvite(link: link) {
             self = invite
         } else if let range = trimmed.range(of: #"(?<=code:)\s*[A-Za-z0-9][A-Za-z0-9-]{2,23}"#, options: [.regularExpression, .caseInsensitive]) {
-            let sentName = trimmed.range(of: #"(?<=^Join ).+?(?= on MatchTracker)"#, options: .regularExpression)
+            // Earlier builds wrote "MatchTracker".
+            let sentName = trimmed.range(of: #"(?<=^Join ).+(?= on (Match Tracks|MatchTracker)\.)"#, options: .regularExpression)
                 .flatMap { Self.plainLine(String(trimmed[$0])) }
             self.init(code: trimmed[range].trimmingCharacters(in: .whitespaces),
                       name: sentName == "my team" ? nil : sentName)
