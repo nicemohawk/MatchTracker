@@ -52,7 +52,10 @@ struct TeamView: View {
             }
         }
         .onAppear { uploads.refreshDeletionState() }
+        // The badge learns of a request, or its end, when the app comes to the front: the notice on screen follows.
+        .onChange(of: approvals.captainRecoveries) { if !isPending { Task { await team.refreshRoster() } } }
         .task(id: LoadKey(code: code, isPending: isPending)) {
+            team.onRoster = { [approvals] in approvals.noteRoster($0, code: $1) }
             // A team that hasn't let this player in shows nothing, so there's nothing to read from it.
             guard !isPending else { return await TeamService.refreshWaitingTeams() }
             async let coverage: Void = entitlements.refreshTeamCoverage(teamCode: code)
@@ -180,10 +183,11 @@ struct TeamView: View {
                 TeamRejoinSection(teamCode: code)
                 TeamListedTwiceSection(teamCode: code)
                 TeamHeldMatchesSection(teamCode: code)
+                CaptainRecoveryElsewhereSection(viewedTeam: code)
                 CaptainRecoveryNoticeSection(notice: captainRecoveryNotice, teamCode: code, onObjected: { team.objectedToCaptainRecovery(memberID: $0) },
                                              onRefresh: { await team.refreshRoster() })
                     .id(code)
-                JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
+                JoinRequestsSection(teamCode: code, onAccepted: { Task { await team.load(code: code) } }, onDeclined: { Task { await team.refreshRoster() } })
                 teamSections(showsSquadLink: true)
                 Section {
                     ForEach(Self.pages, id: \.destination) { page in
@@ -209,10 +213,11 @@ struct TeamView: View {
                 TeamRejoinSection(teamCode: code)
                 TeamListedTwiceSection(teamCode: code)
                 TeamHeldMatchesSection(teamCode: code)
+                CaptainRecoveryElsewhereSection(viewedTeam: code)
                 CaptainRecoveryNoticeSection(notice: captainRecoveryNotice, teamCode: code, onObjected: { team.objectedToCaptainRecovery(memberID: $0) },
                                              onRefresh: { await team.refreshRoster() })
                     .id(code)
-                JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
+                JoinRequestsSection(teamCode: code, onAccepted: { Task { await team.load(code: code) } }, onDeclined: { Task { await team.refreshRoster() } })
                 Section {
                     Label("Leaderboard", systemImage: "list.number").tag(TeamDestination.leaderboard)
                     ForEach(Self.pages, id: \.destination) { page in
@@ -404,6 +409,9 @@ final class TeamModel {
         roster = roster.map { MakeCaptain.afterHandingOver($0, to: memberID) }
     }
 
+    /// Told each roster that is read, so the badge agrees with the notice.
+    @ObservationIgnored var onRoster: ((TeamInfo, String) -> Void)?
+
     /// A new phone asking to take over as captain, as the team's answer has it. Only the captain's answer does.
     func captainRecoveryNotice(teamName: String?) -> CaptainRecoveryNotice? {
         CaptainRecoveryNotice(team: roster, teamName: teamName)
@@ -417,7 +425,10 @@ final class TeamModel {
     /// Reads the roster again, without the rest of the team.
     func refreshRoster() async {
         let readCode = code
-        if let info = try? await TeamService.teamInfo(code: readCode), readCode == code { roster = info }
+        if let info = try? await TeamService.teamInfo(code: readCode), readCode == code {
+            roster = info
+            onRoster?(info, readCode)
+        }
     }
 
     /// Whether the server's roster names members by id, so a captain can hand the team over.
@@ -456,6 +467,7 @@ final class TeamModel {
         async let weekStats = TeamService.stats(code: newCode, since: Self.weekStart)
         if let info = await rosterRead, newCode == code {
             roster = info
+            onRoster?(info, newCode)
             await safety.noteMembers(info.members.map(\.memberID), teamCode: newCode)
         }
         do {
@@ -690,6 +702,7 @@ extension AppEnvironment {
         // Every code the team's matches carry, found before the membership goes.
         let codes = uploads.codes(ofTeam: code)
         settings.end(code)
+        joinApprovals.clearCaptainRecovery(code)
         if !neverConfirmed { settings.leftTeams.append(code) }
         uploads.discardUploads(teamCodes: codes)
         TeamCache.remove(code)
