@@ -617,6 +617,15 @@ public final class UploadQueue {
         }
     }
 
+    /// Drops the matches waiting under these uuids, for matches the player has deleted. A send already on its way
+    /// doesn't bring one back or keep it: whatever it finds afterwards, it only changes items that are still queued.
+    public func discardMatches(ids: Set<UUID>) {
+        lock.lock()
+        defer { lock.unlock() }
+        for item in storage where item.kind == .match && ids.contains(item.id) { try? FileManager.default.removeItem(at: fileURL(for: item.id)) }
+        storage.removeAll { $0.kind == .match && ids.contains($0.id) }
+    }
+
     // MARK: Suspending
 
     /// Stops sending, and returns once nothing is on its way: no request is in flight afterwards and
