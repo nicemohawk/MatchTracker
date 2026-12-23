@@ -44,6 +44,14 @@ final class AgeGateTests: XCTestCase {
         }
     }
 
+    func testAPhoneThatAsksAgainDoesntUndoUnderThirteen() {
+        XCTAssertEqual(AgeStatus.kept(.underThirteen, received: .unanswered), .underThirteen)
+        XCTAssertEqual(AgeStatus.kept(.underThirteen, received: .thirteenOrOver), .thirteenOrOver, "a real answer counts")
+        XCTAssertEqual(AgeStatus.kept(.thirteenOrOver, received: .underThirteen), .underThirteen)
+        XCTAssertEqual(AgeStatus.kept(.thirteenOrOver, received: .unanswered), .unanswered)
+        XCTAssertEqual(AgeStatus.kept(nil, received: .unanswered), .unanswered)
+    }
+
     func testAnswersMapToTheStatusSentToTheWatch() {
         XCTAssertEqual(AgeStatus(isThirteenOrOver: nil), .unanswered)
         XCTAssertEqual(AgeStatus(isThirteenOrOver: true).rawValue, "over")

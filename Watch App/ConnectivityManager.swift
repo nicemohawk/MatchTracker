@@ -240,7 +240,7 @@ final class ConnectivityManager: NSObject {
                 self.replaceStoredFields(with: decodedFields)
             }
             if let ageStatus {
-                AppGroupStorage.ageStatus = ageStatus
+                AppGroupStorage.ageStatus = .kept(AppGroupStorage.ageStatus, received: ageStatus)
                 self.recordingPermission = AppGroupStorage.recordingPermission
             }
             if let teamCode {
