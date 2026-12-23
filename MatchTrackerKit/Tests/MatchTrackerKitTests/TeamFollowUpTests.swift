@@ -42,4 +42,19 @@ final class TeamFollowUpTests: XCTestCase {
         }
         XCTAssertEqual(kinds, ["alias", "teamCode", "memberships", "viewedTeam"])
     }
+
+    func testWhatsSavedForATeamFollowsItToItsNewCode() throws {
+        let name = "TeamFollowUpTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(Data([1]), forKey: "formation.OLD")
+        defaults.moveData(from: "formation.OLD", to: "formation.NEW")
+        XCTAssertEqual(defaults.data(forKey: "formation.NEW"), Data([1]))
+        XCTAssertNil(defaults.data(forKey: "formation.OLD"))
+
+        defaults.set(Data([2]), forKey: "formation.OTHER")
+        defaults.moveData(from: "formation.OTHER", to: "formation.NEW")
+        XCTAssertEqual(defaults.data(forKey: "formation.NEW"), Data([1]), "one already saved there stays")
+        XCTAssertEqual(defaults.data(forKey: "formation.OTHER"), Data([2]))
+    }
 }

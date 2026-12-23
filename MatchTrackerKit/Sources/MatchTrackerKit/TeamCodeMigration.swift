@@ -129,3 +129,12 @@ public enum TeamCodeReconciliation {
         return plan
     }
 }
+
+extension UserDefaults {
+    /// Moves what's kept under `oldKey`. Anything already under `newKey` stays, and so does what couldn't move.
+    public func moveData(from oldKey: String, to newKey: String) {
+        guard oldKey != newKey, let saved = data(forKey: oldKey), data(forKey: newKey) == nil else { return }
+        set(saved, forKey: newKey)
+        removeObject(forKey: oldKey)
+    }
+}

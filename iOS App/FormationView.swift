@@ -450,6 +450,9 @@ final class FormationBoard {
 
     static func remove(_ code: String) { AppGroup.defaults.removeObject(forKey: storageKey(code)) }
 
+    /// The team is held under a new code. What's already saved there stays.
+    static func move(from oldCode: String, to newCode: String) { AppGroup.defaults.moveData(from: storageKey(oldCode), to: storageKey(newCode)) }
+
     var hasRoom: Bool { spots.count < FormationShape.startingPoints.count }
 
     var canUndo: Bool { !history.isEmpty }
