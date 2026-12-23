@@ -34,4 +34,22 @@ public enum TeamSharing {
         }
         return code.flatMap { $0.isEmpty ? nil : $0 }
     }
+
+    /// The team a match goes to, as the phone holds it, or nil for nobody: the code the match is decided to
+    /// carry (see `code(recorded:chosen:chosenAt:start:)`), found among the memberships under it or an earlier
+    /// code, and only if the player had joined by the time the match started. A team that hasn't let this
+    /// player in yet is returned: the upload queue holds its matches. A team the player has left is not.
+    /// - Parameters:
+    ///   - memberships: the teams this phone is on or has asked to join.
+    ///   - aliases: team codes the server has changed, old to new.
+    /// - Returns: the code the membership is held under.
+    public static func code(recorded: String?, chosen: String, chosenAt: Date?, start: Date,
+                            memberships: [TeamMembership], aliases: [String: String]) -> String? {
+        let code = code(recorded: recorded, chosen: chosen, chosenAt: chosenAt, start: start)
+        // A code the team was once held under still finds it.
+        let key = code.map { aliases[$0] ?? $0 }
+        guard let team = memberships.first(where: { $0.code == key }),
+              start >= team.joinedAt ?? .distantPast else { return nil }
+        return team.code
+    }
 }

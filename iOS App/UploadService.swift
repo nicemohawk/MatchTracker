@@ -488,13 +488,8 @@ final class UploadService: ObservableObject {
     /// The team a match goes to, or nil for nobody. The watch may not have heard yet that its player
     /// left a team, and a match can reach the phone long after it was played.
     private func teamCode(for summary: MatchSummary) -> String? {
-        let code = TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode,
-                                    chosenAt: settings.teamChosenAt, start: summary.startDate)
-        // A team that hasn't let this player in yet is held by the upload queue, not skipped. A code the team was once held under still finds it.
-        let key = code.map { settings.teamAliases[$0] ?? $0 }
-        guard let team = settings.teamMemberships.first(where: { $0.code == key }),
-              summary.startDate >= team.joinedAt ?? .distantPast else { return nil }
-        return team.code
+        TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode, chosenAt: settings.teamChosenAt,
+                         start: summary.startDate, memberships: settings.teamMemberships, aliases: settings.teamAliases)
     }
 
     /// Every code a team's matches may carry, for a team the player is on or has left.
