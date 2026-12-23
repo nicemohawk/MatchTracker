@@ -61,9 +61,13 @@ public enum GateState: Equatable, Sendable {
 }
 
 public enum PaywallPolicy {
-    /// Nobody meets a lock before they've recorded a match: until then everything simply shows.
-    public static func state(of feature: GatedFeature, tier: EntitlementTier, hasRecordedMatch: Bool) -> GateState {
-        guard hasRecordedMatch else { return .open }
+    /// Nobody meets a lock before there's something to see: until then everything simply shows. For Plus that's the
+    /// player's first match. For a team's features it's the first match anyone shared with that team, whoever is
+    /// looking: a coach may never record one. `teamHasMatches` is nil when no team is involved.
+    public static func state(of feature: GatedFeature, tier: EntitlementTier, hasRecordedMatch: Bool,
+                             teamHasMatches: Bool? = nil) -> GateState {
+        let hasStarted = feature.requiredTier == .team ? teamHasMatches ?? hasRecordedMatch : hasRecordedMatch
+        guard hasStarted else { return .open }
         return tier >= feature.requiredTier ? .open : .locked
     }
 }
@@ -270,5 +274,33 @@ public struct ServerTeamCoverage: TeamCoverage {
     public func teamFeatures(teamCode: String) async throws -> TeamFeatures {
         let info = try await performer.perform { try await $0.team(code: teamCode) }
         return TeamFeatures(isActive: info.teamFeatures ?? true, until: info.teamFeaturesUntil)
+    }
+}
+
+/// Teams somebody has shared a match with, as last seen, by team code. Once in, a team stays: the server is asked for
+/// this season's matches only, and a new season starts empty.
+public struct TeamsWithMatches: Equatable, Sendable {
+    public private(set) var codes: Set<String>
+
+    public init(codes: Set<String> = []) { self.codes = codes }
+
+    public func contains(_ teamCode: String) -> Bool { codes.contains(teamCode) }
+
+    public mutating func note(_ stats: TeamStats, for teamCode: String) {
+        if stats.hasMatches { codes.insert(teamCode) }
+    }
+
+    /// Events reach back past the start of the season, so they know of matches the season's numbers don't.
+    public mutating func note(_ events: [TeamEvent], for teamCode: String) {
+        if !TeamMinutes.matches(from: events).isEmpty { codes.insert(teamCode) }
+    }
+
+    public mutating func note(_ lastMatch: TeamMatchMinutes?, for teamCode: String) {
+        if lastMatch != nil { codes.insert(teamCode) }
+    }
+
+    /// The team is held under a new code.
+    public mutating func move(from oldCode: String, to newCode: String) {
+        if codes.remove(oldCode) != nil { codes.insert(newCode) }
     }
 }

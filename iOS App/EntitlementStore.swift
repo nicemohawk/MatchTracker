@@ -31,6 +31,7 @@ final class EntitlementStore {
     private(set) var serverEntitlements: ServerEntitlements?
     /// Which teams have Team features, as the server last said.
     private(set) var teamFeatures: [String: TeamFeatures] = [:]
+    private(set) var teamsWithMatches = TeamsWithMatches()
 
     /// Set after a Team purchase the server couldn't place on one team by itself.
     var teamChoice: TeamChoice?
@@ -54,6 +55,7 @@ final class EntitlementStore {
     private static let linkedSubscriptionsKey = "linkedSubscriptions"
     private static let serverEntitlementsKey = "serverEntitlements"
     private static let teamFeaturesKey = "teamFeatures"
+    private static let teamsWithMatchesKey = "teamsWithMatches"
 
     /// A team to put a Team subscription on.
     struct TeamChoice: Identifiable {
@@ -86,6 +88,7 @@ final class EntitlementStore {
             .flatMap { try? JSONDecoder().decode(ServerEntitlements.self, from: $0) }
         teamFeatures = UserDefaults.standard.data(forKey: Self.teamFeaturesKey)
             .flatMap { try? JSONDecoder().decode([String: TeamFeatures].self, from: $0) } ?? [:]
+        teamsWithMatches = TeamsWithMatches(codes: Set(UserDefaults.standard.stringArray(forKey: Self.teamsWithMatchesKey) ?? []))
         #if DEBUG
         if let tier = Self.debugTier { storeKitTier = tier }
         #endif
@@ -93,11 +96,14 @@ final class EntitlementStore {
             MainActor.assumeIsolated { self?.forgetServerAnswers() }
         }
         TeamService.onTeamLocked = { [weak self] code in self?.setTeamFeatures(TeamFeatures(isActive: false), for: code) }
+        TeamService.noteMatches = { [weak self] change in self?.updateTeamsWithMatches(change) }
         // A team held under a new code keeps what was cached for it.
         NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
             guard let old = note.userInfo?["oldCode"] as? String, let new = note.userInfo?["newCode"] as? String else { return }
             MainActor.assumeIsolated {
-                guard let self, let features = self.teamFeatures.removeValue(forKey: old) else { return }
+                guard let self else { return }
+                self.updateTeamsWithMatches { $0.move(from: old, to: new) }
+                guard let features = self.teamFeatures.removeValue(forKey: old) else { return }
                 self.setTeamFeatures(features, for: new)
             }
         }
@@ -136,7 +142,8 @@ final class EntitlementStore {
         if feature.requiredTier == .team, let teamCode {
             heldTier = hasTeamFeatures(for: teamCode) ? .team : min(heldTier, .plus)
         }
-        return PaywallPolicy.state(of: feature, tier: heldTier, hasRecordedMatch: hasRecordedMatch)
+        return PaywallPolicy.state(of: feature, tier: heldTier, hasRecordedMatch: hasRecordedMatch,
+                                   teamHasMatches: teamCode.map(teamsWithMatches.contains))
     }
 
     /// Whether `teamCode` has Team. Until the server has said, a payer gets the benefit of the doubt, and nobody else does.
@@ -227,9 +234,11 @@ final class EntitlementStore {
     private func forgetServerAnswers() {
         serverEntitlements = nil
         teamFeatures = [:]
+        teamsWithMatches = TeamsWithMatches()
         sentReceipts = [:]
         UserDefaults.standard.removeObject(forKey: Self.serverEntitlementsKey)
         UserDefaults.standard.removeObject(forKey: Self.teamFeaturesKey)
+        UserDefaults.standard.removeObject(forKey: Self.teamsWithMatchesKey)
         UserDefaults.standard.removeObject(forKey: Self.linkedSubscriptionsKey)
     }
 
@@ -259,6 +268,14 @@ final class EntitlementStore {
         guard teamFeatures[teamCode] != features else { return }
         teamFeatures[teamCode] = features
         UserDefaults.standard.set(try? JSONEncoder().encode(teamFeatures), forKey: Self.teamFeaturesKey)
+    }
+
+    private func updateTeamsWithMatches(_ change: (inout TeamsWithMatches) -> Void) {
+        var changed = teamsWithMatches
+        change(&changed)
+        guard changed != teamsWithMatches else { return }
+        teamsWithMatches = changed
+        UserDefaults.standard.set(Array(changed.codes), forKey: Self.teamsWithMatchesKey)
     }
 
     // MARK: Putting Team on a team

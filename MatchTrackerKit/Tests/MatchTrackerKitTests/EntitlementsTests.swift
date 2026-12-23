@@ -40,6 +40,72 @@ final class EntitlementsTests: XCTestCase {
         XCTAssertEqual(GatedFeature.allCases.filter { "\($0)".lowercased().contains("event") }.count, 0)
     }
 
+    // MARK: A team's features
+
+    private let teamFeatures = GatedFeature.allCases.filter { $0.requiredTier == .team }
+
+    private func stats(matchesPlayed: [Int]) -> TeamStats {
+        TeamStats(teamCode: "TEST", players: matchesPlayed.map {
+            .init(name: "Player", matchesPlayed: $0, totalDistanceMeters: 0, goals: 0, assists: 0)
+        })
+    }
+
+    func testACoachWhoNeverRecordsMeetsTheLocksOnceTheTeamHasAMatch() {
+        for feature in teamFeatures {
+            XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: false, teamHasMatches: stats(matchesPlayed: [0, 1]).hasMatches), .locked)
+            XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .team, hasRecordedMatch: false, teamHasMatches: true), .open)
+        }
+    }
+
+    func testATeamWithoutAMatchIsOpenWhateverTheViewerHasRecorded() {
+        for feature in teamFeatures {
+            for hasRecordedMatch in [false, true] {
+                XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: hasRecordedMatch, teamHasMatches: stats(matchesPlayed: []).hasMatches), .open)
+                XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: hasRecordedMatch, teamHasMatches: stats(matchesPlayed: [0]).hasMatches), .open)
+            }
+        }
+    }
+
+    func testATeamsMatchesNeverLockPlus() {
+        for feature in GatedFeature.allCases where feature.requiredTier == .plus {
+            XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: false, teamHasMatches: true), .open)
+            XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: true, teamHasMatches: false), .locked)
+        }
+    }
+
+    func testATeamStaysNotedWhenANewSeasonStartsEmptyAndOtherTeamsAreUntouched() {
+        var teams = TeamsWithMatches()
+        teams.note(stats(matchesPlayed: [2]), for: "A")
+        teams.note(stats(matchesPlayed: []), for: "A")
+        teams.note(stats(matchesPlayed: [0]), for: "B")
+        XCTAssertEqual(teams.codes, ["A"])
+    }
+
+    func testLastSeasonsEventsNoteATeamThisSeasonsNumbersMiss() {
+        let match = UUID()
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let events = [(MatchEventKind.matchStart, 0.0), (.matchEnd, 3_600)].map { kind, offset in
+            TeamEvent(playerName: "Player", matchUUID: match, kindRawValue: kind.rawValue, date: start.addingTimeInterval(offset))
+        }
+        var teams = TeamsWithMatches()
+        teams.note(stats(matchesPlayed: []), for: "A")
+        teams.note([TeamEvent](), for: "A")
+        XCTAssertFalse(teams.contains("A"))
+        teams.note(events, for: "A")
+        XCTAssertTrue(teams.contains("A"))
+
+        var fromCache = TeamsWithMatches()
+        fromCache.note(TeamMinutes.matches(from: events).first, for: "A")
+        XCTAssertTrue(fromCache.contains("A"))
+    }
+
+    func testATeamUnderANewCodeKeepsItsAnswer() {
+        var teams = TeamsWithMatches(codes: ["OLD"])
+        teams.move(from: "OLD", to: "NEW")
+        teams.move(from: "UNKNOWN", to: "OTHER")
+        XCTAssertEqual(teams.codes, ["NEW"])
+    }
+
     // MARK: Which matches start the locks
 
     private let ownSource = "com.nicemohawk.MatchTracker.watchkitapp"
