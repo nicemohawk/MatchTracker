@@ -53,7 +53,8 @@ public final class TeamCodeStore {
         if isNewChoice {
             let date = now()
             defaults.set(date, forKey: chosenAtKey)
-            saveChoices(choices + [TeamChoice(code: code, at: date)])
+            // A clock that was ahead and then corrected: choices dated after now are not from a time that has come.
+            saveChoices(choices.filter { $0.at <= date } + [TeamChoice(code: code, at: date)])
         } else {
             // The same team under another code: the list follows, and no choice was made.
             saveChoices(choices.map { $0.code == previousCode ? TeamChoice(code: code, at: $0.at) : $0 })

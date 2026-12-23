@@ -96,4 +96,14 @@ final class TeamChosenAtKickoffTests: XCTestCase {
         XCTAssertEqual(store.chosenAt, date(90), "no new choice, so the date stays")
         XCTAssertEqual(team(of: store, recorded: "AAAAA1", start: 100, among: ["AAAAA1", "BBBBB3"], aliases: ["BBBBB2": "BBBBB3"]), "BBBBB3")
     }
+
+    func testAChoiceDatedAfterNowIsDroppedWhenANewOneIsStored() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store)
+        choose("BBBBB2", at: 5_000, in: store)   // the clock was ahead
+        choose("AAAAA1", at: 100, in: store)     // corrected: now is 100
+        XCTAssertEqual(store.choices, [TeamChoice(code: "AAAAA1", at: date(10)), TeamChoice(code: "AAAAA1", at: date(100))])
+        choose("BBBBB2", at: 200, in: store)
+        XCTAssertEqual(team(of: store, recorded: nil, start: 300, among: ["AAAAA1", "BBBBB2"]), "BBBBB2", "the newest choice is the one made last")
+    }
 }
