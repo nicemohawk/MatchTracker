@@ -23,6 +23,12 @@ final class JoinApprovals {
 
     func requests(for teamCode: String) -> [JoinRequest] { requestsByTeam[teamCode] ?? [] }
 
+    /// This device has made somebody else captain: nothing is waiting on it, and it isn't asked again.
+    func stoppedCaptaining(_ teamCode: String) {
+        captainedTeams.remove(teamCode)
+        requestsByTeam[teamCode] = nil
+    }
+
     /// Asks who is waiting. `learningCaptaincy` first asks each team who its captain is, which a handover
     /// can change: on coming back to the app, not on every poll.
     func refresh(learningCaptaincy: Bool) async {

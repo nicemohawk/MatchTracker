@@ -88,8 +88,15 @@ struct TeamView: View {
             switch sheet {
             case .join: TeamJoinSheet()
             case .create: TeamCreateSheet()
-            case .manage: TeamManageSheet(sharedName: team.season?.teamName)
-            case .newPhone: NewPhoneHelpView(teamCode: code)
+            case .manage:
+                TeamManageSheet(sharedName: team.season?.teamName, handedOver: { teamCode, memberID in
+                    team.handedOver(to: memberID)
+                    approvals.stoppedCaptaining(teamCode)
+                }, refreshTeam: {
+                    await team.load(code: code)
+                    await approvals.refresh(learningCaptaincy: true)
+                })
+            case .newPhone: NewPhoneHelpView(teamCode: code, canMakeCaptain: team.canHandOver)
             }
         }
         .sheet(item: $reportDraft) { ReportSheet(draft: $0) }
@@ -382,6 +389,14 @@ final class TeamModel {
 
     /// Whether the server's roster names this teammate captain.
     func isCaptain(memberID: String?) -> Bool { roster?.isCaptain(memberID: memberID) ?? false }
+
+    /// This player has just made `memberID` captain: the roster says so before it is read again.
+    func handedOver(to memberID: String) {
+        roster = roster.map { MakeCaptain.afterHandingOver($0, to: memberID) }
+    }
+
+    /// Whether the server's roster names members by id, so a captain can hand the team over.
+    var canHandOver: Bool { MakeCaptain.isAvailable(on: roster) }
 
     func load(code newCode: String) async {
         guard !newCode.isEmpty else { return }

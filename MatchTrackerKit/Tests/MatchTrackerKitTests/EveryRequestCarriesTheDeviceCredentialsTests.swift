@@ -40,6 +40,7 @@ final class EveryRequestCarriesTheDeviceCredentialsTests: XCTestCase {
             ("joinRequests", false, { _ = try await client.joinRequests(code: "ABC123") }),
             ("decide", false, { try await client.decide(joinRequest: "m1", teamCode: "ABC123", accept: true) }),
             ("setJoinPolicy", false, { try await client.setJoinPolicy(.approval, teamCode: "ABC123") }),
+            ("makeCaptain", false, { try await client.makeCaptain(memberID: "m1", teamCode: "ABC123") }),
             ("createTeam", false, { _ = try await client.createTeam(name: "FC", idempotencyKey: UUID()) }),
             ("deviceChallenge", true, { _ = try await client.deviceChallenge() }),
             ("issueDeviceSecret", true, { _ = try await client.issueDeviceSecret(proof: proof) }),

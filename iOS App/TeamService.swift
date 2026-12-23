@@ -157,6 +157,7 @@ enum TeamService {
     /// What the server says about a team this device is on: its name, who captains it, and whether it has Team.
     static func teamInfo(code: String) async throws -> TeamInfo {
         #if DEBUG
+        if let info = TeamStub.current?.teamInfo() { return info }
         if usesNoNetwork { return TeamInfo(name: nil, joinPolicy: .approval, teamFeatures: true) }
         #endif
         return try await run { try await $0.team(code: code) }
@@ -185,6 +186,15 @@ enum TeamService {
         if usesNoNetwork { return }
         #endif
         try await run { try await $0.setJoinPolicy(policy, teamCode: teamCode) }
+    }
+
+    /// Hands the team to a teammate. Only its captain may.
+    static func makeCaptain(memberID: String, teamCode: String) async throws {
+        #if DEBUG
+        if let stub = TeamStub.current { return try await stub.makeCaptain(memberID: memberID) }
+        if usesNoNetwork { return }
+        #endif
+        try await run { try await $0.makeCaptain(memberID: memberID, teamCode: teamCode) }
     }
 
     /// Once, at the first launch of a build that records it: what an earlier build held is marked as known to the
