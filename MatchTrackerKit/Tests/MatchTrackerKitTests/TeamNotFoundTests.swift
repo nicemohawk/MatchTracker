@@ -93,10 +93,14 @@ final class TeamNotFoundTests: XCTestCase {
     func testAJoinThatSucceedsIsForgottenByThePlan() async {
         RoutedURLProtocol.reset { _, _ in .init(status: 200, body: #"{"team_code":"KEY111","join_code":"JOIN22"}"#) }
         let teamPlan = plan("TeamNotFoundTests-\(UUID())")
-        let result = await TeamJoiner.join(TeamMembership(code: "KEY111"), playerName: "Sam", client: client(), plan: teamPlan)
+        teamPlan.record(APIError.teamNotFound, for: "KEY111", joinCode: "JOIN22")
+        XCTAssertFalse(teamPlan.mayTry("KEY111", joinCode: "JOIN22"), "refused for that invite code")
+        // A new invite code is asked about; the join that follows is the answer to the refusal.
+        let result = await TeamJoiner.join(TeamMembership(code: "KEY111", joinCode: "NEW333"), playerName: "Sam", client: client(), plan: teamPlan)
         guard case .joined(let joined)? = result else { return XCTFail() }
         XCTAssertEqual(joined.teamCode, "KEY111")
-        XCTAssertTrue(teamPlan.mayTry("KEY111", joinCode: "JOIN22"))
+        XCTAssertFalse(teamPlan.isNotFound("KEY111"))
+        XCTAssertTrue(teamPlan.mayTry("KEY111", joinCode: "JOIN22"), "the refusal is forgotten")
     }
 
     func testOneConfirmedTapSendsExactlyOneRequestToMakeATeamAndTheSameKeyAfterALostAnswer() async throws {

@@ -78,11 +78,20 @@ final class RegistrationRetryTests: XCTestCase {
                                                 .init(status: 429, body: "{}", headers: ["Retry-After": "90"]), unreadable]
         for reply in lost {
             server(secretAnswers: [reply, secretIssued])
+            clock.now = start
             let store = MemoryCredentialStore()
             do { _ = try await launch(store).ensureRegistered(); XCTFail("\(reply.status)") } catch {}
             XCTAssertNotNil(store.pendingSecretRequest, "\(reply.status)")
             XCTAssertNil(store.registrationStop, "\(reply.status)")
             XCTAssertEqual(store.deviceID, UUID(uuidString: "11111111-1111-1111-1111-111111111111"))
+
+            clock.now = start.addingTimeInterval(86_400)
+            let secret = try await launch(store).ensureRegistered()
+            XCTAssertEqual(secret, "s3cret", "\(reply.status)")
+            let sent = secretRequests()
+            XCTAssertEqual(sent.count, 2, "\(reply.status)")
+            XCTAssertEqual(sent[0], sent[1], "\(reply.status): the very same bytes")
+            XCTAssertEqual(challenges(), 1, "\(reply.status)")
         }
     }
 
@@ -142,6 +151,30 @@ final class RegistrationRetryTests: XCTestCase {
                        "the old id and one new one")
     }
 
+    func testASecondRefusalStops() async throws {
+        let alreadyAnswered = RoutedURLProtocol.Reply(status: 409, body: #"{"reason":"secret_already_issued"}"#)
+        server(secretAnswers: [.failing(.timedOut), alreadyAnswered, alreadyAnswered])
+        let store = MemoryCredentialStore()
+        let id = store.deviceID
+        do { _ = try await launch(store).ensureRegistered() } catch {}
+
+        clock.now = start.addingTimeInterval(31)
+        do { _ = try await launch(store).ensureRegistered(); XCTFail("no second start") } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .stopped)
+        }
+
+        let stop = try XCTUnwrap(store.registrationStop)
+        XCTAssertEqual(stop.status, 409)
+        XCTAssertEqual(stop.deviceID, store.deviceID)
+        XCTAssertNotEqual(store.deviceID, id)
+        XCTAssertNil(store.pendingSecretRequest)
+        do { _ = try await launch(store).ensureRegistered(); XCTFail("still stopped") } catch {
+            XCTAssertEqual(error as? DeviceRegistrationError, .stopped)
+        }
+        XCTAssertEqual(secretRequests().count, 3, "no request after the stop")
+        XCTAssertEqual(Set(RoutedURLProtocol.requests.compactMap { $0.request.url?.path }.filter { $0.hasSuffix("/secret") }).count, 2)
+    }
+
     func testARequestSavedForAnotherDeviceIsNeverSent() async throws {
         server(secretAnswers: [secretIssued])
         let store = MemoryCredentialStore()
@@ -173,6 +206,8 @@ final class RegistrationRetryTests: XCTestCase {
             guard case APIError.erasureInProgress = error else { return XCTFail("\(error)") }
         }
         XCTAssertNil(store.registrationStop)
+        XCTAssertNotNil(store.pendingSecretRequest, "the request stays")
+        XCTAssertNil(store.backoff, "and no wait is set")
         XCTAssertEqual(store.deviceID, id, "no new id")
         XCTAssertFalse(store.restoredFromAnotherPhone)
         XCTAssertEqual(secretRequests().count, 1)
@@ -271,6 +306,13 @@ final class SavedRequestAndDeletionTests: XCTestCase {
         XCTAssertEqual(secret, "issued")
         XCTAssertEqual(secretBodies().count, 1)
         XCTAssertEqual(store.deviceID, id)
+
+        _ = try await registrar.requestServerDeletion(askedBy: id)
+        let deletion = try XCTUnwrap(RoutedURLProtocol.requests.last?.request)
+        XCTAssertEqual(deletion.url?.path, "/devices/\(id!.uuidString)")
+        XCTAssertEqual(deletion.httpMethod, "DELETE")
+        XCTAssertEqual(deletion.value(forHTTPHeaderField: "X-Device-Secret"), "issued")
+        XCTAssertEqual(secretBodies().count, 1, "still no second secret request")
     }
 
     /// The saved request has to fit the identity rules: dropped when the phone becomes a new device,
@@ -304,6 +346,28 @@ final class SavedRequestAndDeletionTests: XCTestCase {
         await registrar.startAsNewDevice(insteadOf: id)
         XCTAssertNil(store.pendingSecretRequest)
         XCTAssertNotEqual(store.deviceID, id)
+
+        // The same through the server's answer.
+        let answers = Counter()
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            if path == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
+            if path.hasSuffix("/secret") {
+                return answers.next() == 1 ? .init(status: 409, body: #"{"reason":"secret_already_issued"}"#) : .failing(.timedOut)
+            }
+            return .init(status: 202, body: "{}")
+        }
+        let answeredStore = MemoryCredentialStore()
+        let answeredID = try XCTUnwrap(answeredStore.deviceID)
+        let oldBody = Data("old".utf8)
+        answeredStore.pendingSecretRequest = PendingSecretRequest(deviceID: answeredID, keyID: "key-3", body: oldBody, savedAt: clock.now)
+        do { _ = try await launch(answeredStore).0.ensureRegistered(); XCTFail("no answer to the new request") } catch {}
+        XCTAssertEqual(secretBodies().first, oldBody, "the saved request was sent first")
+        XCTAssertEqual(secretBodies().filter { $0 == oldBody }.count, 1, "and never again")
+        XCTAssertNotEqual(answeredStore.deviceID, answeredID)
+        let saved = try XCTUnwrap(answeredStore.pendingSecretRequest)
+        XCTAssertEqual(saved.deviceID, answeredStore.deviceID)
+        XCTAssertNotEqual(saved.body, oldBody)
     }
 
     func testADeletionNeverDropsTheSavedRequestWhenTheAnswerIsThatItWasAlreadyAnswered() async throws {

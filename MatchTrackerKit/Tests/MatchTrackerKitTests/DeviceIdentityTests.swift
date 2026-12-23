@@ -335,8 +335,13 @@ final class DeviceIdentityKeeperTests: XCTestCase {
     }
 
     func testNothingInTheKeychainBringsAnErasedIdentityBack() {
-        let keeper = makeKeeper()
-        _ = keeper.deviceID
+        let ids = [fresh, UUID(uuidString: "CCCCCCCC-0000-0000-0000-000000000004")!]
+        let made = Counter()
+        let appData = appData
+        let keeper = DeviceIdentityKeeper(keychain: keychain, defaults: defaults, makeID: { ids[made.next() - 1] },
+                                          onNewIdentity: { appData.confirmedTeams = [] })
+        let erased = keeper.deviceID
+        XCTAssertEqual(erased, ids[0])
         keychain.secrets[fresh] = "a-secret"
         keeper.forget()
         XCTAssertNil(defaults.deviceID)
@@ -344,7 +349,8 @@ final class DeviceIdentityKeeperTests: XCTestCase {
         XCTAssertNil(keychain.secrets[fresh])
         XCTAssertFalse(defaults.deviceIDIsInKeychain)
         XCTAssertNotEqual(keeper.deviceID, mine)
-        XCTAssertEqual(defaults.deviceID, fresh, "the next ask makes a new id")
+        XCTAssertNotEqual(keeper.deviceID, erased, "not the id that was erased")
+        XCTAssertEqual(defaults.deviceID, ids[1], "the next ask makes a new id")
     }
 }
 

@@ -50,28 +50,32 @@ final class TeamSharingTests: XCTestCase {
     }
 }
 
-/// The settings' two setters, as the app has them, driven by the order the Kit gives.
+/// The settings' two setters, driven by the order the Kit gives, over the store the settings use.
 final class ChosenTeamRekeyTests: XCTestCase {
     private struct Settings {
-        var teamCode: String
-        var memberships: [TeamMembership]
+        let store: TeamCodeStore
         var aliases: [String: String] = [:]
-        var choices = 0
 
-        mutating func share(_ code: String) {
-            guard code != teamCode else { return }
-            if TeamSharing.isNewChoice(from: teamCode, to: code, aliases: aliases) { choices += 1 }
-            teamCode = code
+        init(teamCode: String, memberships: [TeamMembership]) {
+            let defaults = UserDefaults(suiteName: "ChosenTeamRekeyTests-\(UUID())")!
+            defaults.set(teamCode, forKey: "teamCode")
+            store = TeamCodeStore(defaults: defaults, codeKey: "teamCode", chosenAtKey: "teamChosenAt") { _ in }
+            self.memberships = memberships
         }
+
+        var teamCode: String { store.code }
+        var choices: Int { store.choices.count }
+        var memberships: [TeamMembership] = []
+
         mutating func setMemberships(_ new: [TeamMembership]) {
             memberships = new
-            if let code = TeamSharing.fallbackCode(chosen: teamCode, among: new.map(\.code)) { share(code) }
+            store.followMemberships(new.map(\.code), aliases: aliases)
         }
         mutating func apply(_ steps: [TeamCodeMigration.Outcome.Step]) {
             for step in steps {
                 switch step {
                 case .alias(let old, let new): aliases[old] = new
-                case .teamCode(let code): share(code)
+                case .teamCode(let code): store.store(code, aliases: aliases)
                 case .memberships(let new): setMemberships(new)
                 case .viewedTeam: break
                 }
@@ -100,7 +104,7 @@ final class ChosenTeamRekeyTests: XCTestCase {
         var settings = Settings(teamCode: "XXX111", memberships: list)
         settings.aliases = outcome.aliases
         settings.setMemberships(outcome.memberships)      // memberships first, as before
-        settings.share(outcome.teamCode)
+        settings.store.store(outcome.teamCode, aliases: settings.aliases)
         XCTAssertEqual(settings.choices, 2)
     }
 }
