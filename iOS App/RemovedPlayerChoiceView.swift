@@ -11,7 +11,8 @@ struct RemovedPlayerChoiceSection: View {
     @EnvironmentObject private var environment: AppEnvironment
 
     var body: some View {
-        if let open = settings.openTeamChoice {
+        // Kept stored while the only other team is waiting for its captain, and shown once there is a team to choose.
+        if let open = settings.openTeamChoice, !teamsToChoose.isEmpty {
             Section {
                 Text(message(for: open))
                 // Nothing is ticked yet: a tap on the ticked row would do nothing, and Nobody is an answer too.
@@ -22,13 +23,15 @@ struct RemovedPlayerChoiceSection: View {
                         environment.settingsChanged()
                     })) {
                     // Teams still waiting for a captain are not offered.
-                    ForEach(settings.teamMemberships.filter { !$0.isPending }) { Text(title($0)).tag(String?.some($0.code)) }
+                    ForEach(teamsToChoose) { Text(title($0)).tag(String?.some($0.code)) }
                     Text("Nobody").tag(String?.some(""))
                 }
                 .pickerStyle(.inline)
             }
         }
     }
+
+    private var teamsToChoose: [TeamMembership] { settings.teamMemberships.filter { !$0.isPending } }
 
     private func message(for open: OpenTeamChoice) -> String {
         if let name = open.teamName {
@@ -40,5 +43,17 @@ struct RemovedPlayerChoiceSection: View {
     private func title(_ membership: TeamMembership) -> String {
         if let name = membership.name, !name.isEmpty { return name }
         return String(localized: "Team \(membership.codeToShare)")
+    }
+}
+
+/// The same question above a screen that isn't a list, such as the one of a team still waiting for its captain.
+struct RemovedPlayerChoiceBanner: View {
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        if settings.openTeamChoice != nil, settings.teamMemberships.contains(where: { !$0.isPending }) {
+            List { RemovedPlayerChoiceSection() }
+                .frame(maxHeight: 340)
+        }
     }
 }

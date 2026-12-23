@@ -12369,28 +12369,6 @@
         }
       }
     },
-    "You're no longer on %@. Choose a team for your next matches." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You're no longer on %@. Choose a team for your next matches."
-          }
-        }
-      }
-    },
-    "You're no longer on that team. Choose a team for your next matches." : {
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You're no longer on that team. Choose a team for your next matches."
-          }
-        }
-      }
-    },
     "You were taken off this team." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -13069,6 +13047,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Your watch has a different build. Reinstall Match Tracks from the Watch app to match."
+          }
+        }
+      }
+    },
+    "You're no longer on %@. Choose a team for your next matches." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're no longer on %@. Choose a team for your next matches."
+          }
+        }
+      }
+    },
+    "You're no longer on that team. Choose a team for your next matches." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You're no longer on that team. Choose a team for your next matches."
           }
         }
       }

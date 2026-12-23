@@ -251,6 +251,7 @@ struct PendingTeamView: View {
             }
             .canvasBackground()
             .scrollsWhenTall()
+            .safeAreaInset(edge: .top) { RemovedPlayerChoiceBanner() }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $isAskingAsCaptain) { CaptainRequestView(teamCode: membership.code) }

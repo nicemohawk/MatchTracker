@@ -41,6 +41,7 @@ final class SettingsStore: ObservableObject {
         static let teamRejoin = "teamRejoin"
         static let leftTeamNames = "leftTeamNames"
         static let openTeamChoice = "openTeamChoice"
+        static let chosenBeforeWaiting = "chosenBeforeWaiting"
         static let leftTeams = "leftTeams"
         static let consentGuardianName = "consentGuardianName"
         static let consentAcknowledgedAt = "consentAcknowledgedAt"
@@ -103,9 +104,17 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    /// The team new matches went to when it went back to waiting for its captain: if it is then declined, the question is asked.
+    /// A code, kept here only, never shown.
+    var chosenBeforeWaiting: String {
+        get { defaults.string(forKey: Key.chosenBeforeWaiting) ?? "" }
+        set { defaults.set(newValue, forKey: Key.chosenBeforeWaiting); bump() }
+    }
+
     /// The player chose where new matches go (a team, or nobody with an empty code): that answers an open question.
     func chooseTeam(_ code: String) {
         openTeamChoice = nil
+        chosenBeforeWaiting = ""
         teamCode = code
     }
 
@@ -215,7 +224,7 @@ final class SettingsStore: ObservableObject {
             if let code = TeamSharing.fallbackCode(chosen: teamCode, among: newValue.map(\.code)) {
                 share(with: code)
             }
-            if openTeamChoice != nil, RemovedPlayerChoice.afterTeamsChanged(teamsLeft: newValue.filter { !$0.isPending }.count, open: openTeamChoice) == nil {
+            if openTeamChoice != nil, RemovedPlayerChoice.afterTeamsChanged(teams: newValue.count, open: openTeamChoice) == nil {
                 openTeamChoice = nil
             }
             bump()
