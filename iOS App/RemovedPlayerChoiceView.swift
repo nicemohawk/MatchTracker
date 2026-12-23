@@ -14,15 +14,16 @@ struct RemovedPlayerChoiceSection: View {
         if let open = settings.openTeamChoice {
             Section {
                 Text(message(for: open))
-                Picker("Share new matches with", selection: Binding(
-                    get: { "" },
+                // Nothing is ticked yet: a tap on the ticked row would do nothing, and Nobody is an answer too.
+                Picker("Share new matches with", selection: Binding<String?>(
+                    get: { nil },
                     set: {
-                        settings.chooseTeam($0)
+                        settings.chooseTeam($0 ?? "")
                         environment.settingsChanged()
                     })) {
                     // Teams still waiting for a captain are not offered.
-                    ForEach(settings.teamMemberships.filter { !$0.isPending }) { Text(title($0)).tag($0.code) }
-                    Text("Nobody").tag("")
+                    ForEach(settings.teamMemberships.filter { !$0.isPending }) { Text(title($0)).tag(String?.some($0.code)) }
+                    Text("Nobody").tag(String?.some(""))
                 }
                 .pickerStyle(.inline)
             }
