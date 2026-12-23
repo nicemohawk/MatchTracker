@@ -651,8 +651,10 @@ extension AppEnvironment {
         if !neverConfirmed { settings.leftTeams.append(code) }
         uploads.discardUploads(teamCodes: codes)
         TeamCache.remove(code)
-        TeamPlan.remove(code)
-        FormationBoard.remove(code)
+        for code in codes {
+            TeamPlan.remove(code)
+            FormationBoard.remove(code)
+        }
         settingsChanged()
         Task { await TeamService.tellServerAboutTeams() }
     }
