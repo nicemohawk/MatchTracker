@@ -14,14 +14,14 @@ final class TeamCodeStoreTests: XCTestCase {
         return TeamCodeStore(defaults: defaults, codeKey: "teamCode", chosenAtKey: "teamChosenAt", now: { [unowned self] in clock }, didChange: { [unowned self] in told.append($0) })
     }
 
-    func testBeingLetInTellsTheWatchTheTeam() {
+    func testStoringACodeForTheFirstTimeTellsTheWatchThatCode() {
         let store = store()
         store.store("BLUES1", aliases: [:])
         XCTAssertEqual(told, ["BLUES1"])
         XCTAssertEqual(store.code, "BLUES1")
     }
 
-    func testBeingRemovedTellsTheWatchNobody() {
+    func testStoringAnEmptyCodeAfterATeamTellsTheWatchNobody() {
         let store = store()
         store.store("BLUES1", aliases: [:])
         store.store("", aliases: [:])
