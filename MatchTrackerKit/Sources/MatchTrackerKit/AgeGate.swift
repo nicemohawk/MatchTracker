@@ -16,6 +16,11 @@ public enum AgeStatus: String, Sendable {
         }
     }
 
+    /// What the watch keeps when the phone says something new. An open question never replaces "under".
+    public static func kept(_ current: AgeStatus?, received: AgeStatus) -> AgeStatus {
+        current == .underThirteen && received == .unanswered ? .underThirteen : received
+    }
+
     /// Whether a map, or a map image, may be loaded: only for a player who has said 13 or over, like everything else
     /// that goes to a server. Under 13 the whole app is the blocked screen, so this changes nothing a player sees.
     public static func mayLoadMaps(isThirteenOrOver: Bool?) -> Bool { isThirteenOrOver == true }
