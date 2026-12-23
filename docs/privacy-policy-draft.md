@@ -158,7 +158,7 @@ Matches aren't sent to our server unless you share them with a team.
 
 > **Export and delete**
 >
-> In Settings, under Privacy, **Export My Data** gives you a file with every match on your iPhone (score, events and notes) and what our server holds about it. The file leaves out team codes, other people’s names and ids that our server holds, map locations, heart rate and purchase records; write to us if you want those too. What you or your coach typed is kept as it is. **Delete My Server Data** removes your matches, fields and live updates from our server and
+> In Settings, under Privacy, **Export My Data** gives you a file with every match on your iPhone (score, events and notes) and what our server holds about it. The file leaves out team codes, other people’s names and ids that our server holds, map locations, heart rate and purchase records. Write to us if you want your own map locations, heart rate or purchase records. What you or your coach typed is kept as it is. **Delete My Server Data** removes your matches, fields and live updates from our server and
 > takes you off your teams. We delete your data from our live systems right away. Copies may remain in
 > backups for a limited time; we are confirming how long and will state it here. What is on your iPhone
 > stays until you delete it or the app. Usage statistics are anonymous and can't be tied to you, so

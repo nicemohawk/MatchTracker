@@ -7,13 +7,17 @@ import MatchTrackerKit
 
 /// Made-up team data for screenshots and UI tests: `-TeamStub full|new|quiet|error|live`,
 /// `solo` (only you have played), `pair` (you and one teammate), `offline` (no signal, but something
-/// saved from before) or `removed` (the team has turned you away).
+/// saved from before) or `removed` (the team has turned you away). `-Captain "Sam Rivera"` (you) or a teammate's name
+/// also gives the team a roster with member ids, so Make Someone Else Captain can be tried: it moves the captaincy in the stub.
 @MainActor
 final class TeamStub {
     static let current: TeamStub? = UserDefaults.standard.string(forKey: "TeamStub").flatMap { TeamStub(rawValue: $0) }
 
     private enum Scenario: String { case full, new, quiet, error, live, solo, pair, offline, removed }
     private let scenario: Scenario
+    /// Who captains the stub's roster: named by `-Captain`, until somebody is made captain. Nil: the stub has no roster, as before.
+    private let captainName = UserDefaults.standard.string(forKey: "Captain")
+    private var captainID: String?
 
     private init?(rawValue: String) {
         guard let scenario = Scenario(rawValue: rawValue) else { return nil }
@@ -30,6 +34,29 @@ final class TeamStub {
 
     private static let squad = ["Maya Ortiz", "Sam Rivera", "Sam Whitfield", "Ana Kowalczyk", "Jordan Okafor", "Priya Raman", "Lou Bergström",
                          "Theo Nakamura", "Chris Adeyemi", "Dana Fitzgerald-Moore", "Eli Sandoval", "Noor Haddad", "Gus Pereira"]
+
+    /// The roster, when `-Captain` asks for one: the squad, and one more entry with your name that joined today and has no matches,
+    /// as a new phone does.
+    func teamInfo() -> TeamInfo? {
+        guard let captainName else { return nil }
+        let you = SettingsStore.shared.playerName
+        var members = names.enumerated().map { index, name in
+            TeamInfo.Member(memberID: "member-\(index)", role: captainID == nil && name == captainName ? "captain" : "player",
+                            playerName: name, joinedAt: Date().addingTimeInterval(Double(index - 20) * 86_400 * 9), matchesShared: 9 - index % 5)
+        }
+        members.append(TeamInfo.Member(memberID: "member-new", role: "player", playerName: you, joinedAt: Date(), matchesShared: 0))
+        if let captainID, let index = members.firstIndex(where: { $0.memberID == captainID }) { members[index].role = "captain" }
+        return TeamInfo(name: "Red Dragons", joinPolicy: .approval, myMemberID: members.first { $0.playerName == you }?.memberID,
+                        members: members, teamFeatures: true)
+    }
+
+    func makeCaptain(memberID: String) async throws {
+        try await respond()
+        guard teamInfo()?.members.contains(where: { $0.memberID == memberID }) == true else {
+            throw APIError.rejected(status: 404, reason: "unknown_member")
+        }
+        captainID = memberID
+    }
 
     private func respond() async throws {
         try? await Task.sleep(for: .milliseconds(150))

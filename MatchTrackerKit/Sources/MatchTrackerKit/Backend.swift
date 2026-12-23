@@ -369,6 +369,11 @@ public struct APIClient: Sendable {
         _ = try await sendJSON(method: "PUT", path: "/teams/\(try Self.pathSegment(teamCode))/join-policy", body: JoinPolicyPost(joinPolicy: policy))
     }
 
+    /// Hand the team to a teammate (`POST /teams/{code}/captain`, `204`), captain only. Refusals keep the server's reason: see `MakeCaptain.Refusal`.
+    public func makeCaptain(memberID: String, teamCode: String) async throws {
+        _ = try await sendJSON(method: "POST", path: "/teams/\(try Self.pathSegment(teamCode))/captain", body: CaptainPost(memberID: memberID))
+    }
+
     /// Start a team (`POST /teams`). The server picks the code. `idempotencyKey` is made once per
     /// attempt and sent again on every retry of it, so a lost response never leaves two teams.
     public func createTeam(name: String, idempotencyKey: UUID) async throws -> TeamCreated {
@@ -543,6 +548,10 @@ public struct APIClient: Sendable {
     }
     private struct ReceiptPost: Encodable { var jws: String }
     private struct DecisionPost: Encodable { var accept: Bool }
+    private struct CaptainPost: Encodable {
+        var memberID: String
+        enum CodingKeys: String, CodingKey { case memberID = "member_id" }
+    }
     private struct JoinPolicyPost: Encodable {
         var joinPolicy: JoinPolicy
         enum CodingKeys: String, CodingKey { case joinPolicy = "join_policy" }

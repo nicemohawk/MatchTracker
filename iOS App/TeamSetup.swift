@@ -453,6 +453,10 @@ private struct TeamPlayerNameSection: View {
 
 struct TeamManageSheet: View {
     let sharedName: String?
+    /// Called with the team's code and the new captain's member id, before anything is read again.
+    var handedOver: (String, String) -> Void = { _, _ in }
+    /// Reads the team again, wherever it is shown.
+    var refreshTeam: () async -> Void = {}
 
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var environment: AppEnvironment
@@ -484,7 +488,10 @@ struct TeamManageSheet: View {
                 teamSection
                 TeamPlayerNameSection(name: $playerName)
                 rolesSection
-                if info?.isCaptain == true { joinPolicySection }
+                if info?.isCaptain == true {
+                    joinPolicySection
+                    handOverSection
+                }
                 TeamSubscriptionSection(teamCode: code)
                 sharingSection
                 teamsSection
@@ -562,7 +569,7 @@ struct TeamManageSheet: View {
                 get: { settings.team(code)?.isCoach ?? false },
                 set: { isCoach in settings.updateTeam(code) { $0.isCoach = isCoach } }))
         } footer: {
-            Text("Whoever starts a team is its captain. Type another name to hand over: it goes on invites you send from now on. A team doesn't need a coach. Coaching puts playing time first on your own screen, and changes nothing for anyone else.")
+            Text("This name goes on invites you send. It doesn't change who the captain is. A team doesn't need a coach. Coaching puts playing time first on your own screen, and changes nothing for anyone else.")
         }
     }
 
@@ -582,6 +589,31 @@ struct TeamManageSheet: View {
                 Text("Ask me first: each new player waits on your Team tab until you let them in. Anyone with the code: they join as soon as they use it.")
             }
         }
+    }
+
+    /// Only the captain sees this; the server refuses anybody else.
+    private var handOverSection: some View {
+        Section {
+            NavigationLink("Make Someone Else Captain") {
+                MakeCaptainView(teamCode: code, info: info, onHandedOver: handOver(_:to:), onRefresh: refreshInfo)
+            }
+        }
+    }
+
+    /// What the server has just done is shown at once; reading the team again only confirms it.
+    private func handOver(_ teamCode: String, to newCaptain: MakeCaptain.Candidate) {
+        settings.updateTeam(teamCode) { $0.captainName = newCaptain.name }
+        if teamCode == code {
+            info = info.map { MakeCaptain.afterHandingOver($0, to: newCaptain.memberID) }
+            captainName = newCaptain.name ?? ""
+            filledCaptainName = captainName
+        }
+        handedOver(teamCode, newCaptain.memberID)
+    }
+
+    private func refreshInfo() async {
+        if let fresh = try? await TeamService.teamInfo(code: code) { info = fresh }
+        await refreshTeam()
     }
 
     private func setJoinPolicy(_ policy: JoinPolicy) {

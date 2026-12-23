@@ -11,7 +11,7 @@ The code is `MatchTrackerKit/Sources/MatchTrackerKit/MatchExport.swift` (the fil
 - Dates are ISO 8601 in UTC with fractional seconds, such as `2026-12-22T18:30:00.250Z`. IDs are upper-case UUID strings. Keys are sorted and the file is pretty printed.
 
 ## What is left out
-The file leaves out team codes, other people's names and ids that our server holds, map locations, heart rate and purchase records. The player can write to us for those. What the player or their coach typed (opponent, notes, event notes, coach labels) is kept as it is.
+The file leaves out team codes, other people's names and ids that our server holds, map locations, heart rate and purchase records. Players can write to us for their own map locations, heart rate or purchase records. What the player or their coach typed (opponent, notes, event notes, coach labels) is kept as it is.
 
 In `server`, these are taken out wherever they are nested: team codes, device ids, the player's own member id, other people's names and ids (including the names of people the player blocked), the whole list of purchases (`entitlements`) and any transaction id or token, routes and other coordinates, field outlines, and heart rate and effort. The player's own average position on the pitch (`mean_x`, `mean_y`, 0 to 1) is kept. `serverLeftOut` says which kinds the server held.
 

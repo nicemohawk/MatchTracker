@@ -248,10 +248,34 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
     public struct Member: Decodable, Equatable, Sendable {
         public var memberID: String
         public var role: String
+        /// What the roster says about each entry, when it does. None of it is needed to decode a member.
+        public var playerName: String?
+        public var joinedAt: Date?
+        public var matchesShared: Int?
+
+        public init(memberID: String, role: String, playerName: String? = nil, joinedAt: Date? = nil, matchesShared: Int? = nil) {
+            self.memberID = memberID
+            self.role = role
+            self.playerName = playerName
+            self.joinedAt = joinedAt
+            self.matchesShared = matchesShared
+        }
 
         private enum CodingKeys: String, CodingKey {
             case memberID = "member_id"
             case role
+            case playerName = "player_name"
+            case joinedAt = "joined_at"
+            case matchesShared = "matches_shared"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            memberID = try container.decode(String.self, forKey: .memberID)
+            role = try container.decode(String.self, forKey: .role)
+            playerName = (try? container.decodeIfPresent(String.self, forKey: .playerName)) ?? nil
+            joinedAt = (try? container.decodeIfPresent(Date.self, forKey: .joinedAt)) ?? nil
+            matchesShared = (try? container.decodeIfPresent(Int.self, forKey: .matchesShared)) ?? nil
         }
     }
 

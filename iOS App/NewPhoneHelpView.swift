@@ -10,6 +10,8 @@ struct NewPhoneHelpView: View {
     @Environment(EntitlementStore.self) private var entitlements
     @Environment(\.dismiss) private var dismiss
     let teamCode: String
+    /// Whether this team's captain can hand it to another member in Manage Team.
+    let canMakeCaptain: Bool
 
     private var membership: TeamMembership? { settings.team(teamCode) }
 
@@ -26,9 +28,14 @@ struct NewPhoneHelpView: View {
                     }
                     if let membership {
                         Section("If you're the captain") {
-                            Text("Contact us before you switch phones.")
+                            if canMakeCaptain {
+                                Text("Do this on the old phone, while you still have it: approve the new phone if it's waiting, then open Manage Team, tap Make Someone Else Captain and choose the new phone's entry.")
+                                Text("If you no longer have the old phone, contact us.")
+                            } else {
+                                Text("Contact us before you switch phones.")
+                            }
                             Link("Contact Us", destination: CaptainSwitchHelpEmail.url(for: membership, among: settings.teamsForEmail))
-                                .accessibilityLabel("Contact us before switching phones as captain")
+                                .accessibilityLabel("Contact us about switching phones as captain")
                         }
                     }
                     Section("On this phone") {
