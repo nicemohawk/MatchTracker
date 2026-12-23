@@ -1,13 +1,13 @@
 import Foundation
 
 /// The link a player sends a teammate so the teammate can confirm that a new phone is its team's captain.
-/// Nothing opens it yet. Its host holds a dot, which no invite code can, so an invite is never read as it
-/// and it is never read as an invite.
-public struct CaptainRequestLink: Equatable, Sendable {
+/// Its host holds a dot, which no invite code can, so an invite is never read as it and it is never read as an invite.
+public struct CaptainRequestLink: Hashable, Identifiable, Sendable {
     public static let host = "captain.recovery"
 
     public let teamCode: String
     public let memberID: String
+    public var id: String { url.absoluteString }
 
     public init?(teamCode: String, memberID: String) {
         guard !teamCode.isEmpty, !memberID.isEmpty else { return nil }
@@ -35,6 +35,13 @@ public struct CaptainRequestLink: Equatable, Sendable {
         self.init(teamCode: teamCode, memberID: memberID)
     }
 
+    /// Accepts the link, or the message it was sent in.
+    public init?(pasted text: String) {
+        guard let range = text.range(of: "\(TeamInvite.scheme)://\\S+", options: [.regularExpression, .caseInsensitive]),
+              let link = URL(string: String(text[range])) else { return nil }
+        self.init(link: link)
+    }
+
     private static func encoded(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? ""
     }
@@ -58,7 +65,10 @@ public enum CaptainRequest {
         // A name with a colon can hold an invite's link or its "code:", and the message mustn't be read as an invite.
         // Nothing but a full stop follows the name, so a name that ends in "Code" can't make "code:" either.
         let name = DeletionHelpEmail.name(of: membership, among: teams).flatMap { $0.contains(":") ? nil : $0 }
-        return "I'm on a new phone. Please confirm in Match Tracks that I'm the captain of \(name ?? "our team"). Open this link: \(link.url.absoluteString)"
+        return """
+        I'm on a new phone. Please confirm in Match Tracks that I'm the captain of \(name ?? "our team"). Open this link: \(link.url.absoluteString)
+        If the link doesn't open, open Manage Team in the Team tab, choose Join Another Team and paste this whole message.
+        """
     }
 }
 

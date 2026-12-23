@@ -9,7 +9,8 @@ import MatchTrackerKit
 /// `solo` (only you have played), `pair` (you and one teammate), `offline` (no signal, but something
 /// saved from before) or `removed` (the team has turned you away). `-Captain "Sam Rivera"` (you) or a teammate's name
 /// also gives the team a roster with member ids, so Make Someone Else Captain can be tried: it moves the captaincy in the stub.
-/// With `-Captain`, `-CaptainRecovery open|objected` shows the captain a new phone asking to take over.
+/// With `-Captain`, `-CaptainRecovery open|objected` shows the captain a new phone asking to take over. `-ConfirmCaptain
+/// ask|notamember|captain|objected` (with `-TeamScreen`) opens a teammate's link: `captain` makes you the captain, `objected` has the captain object.
 @MainActor
 final class TeamStub {
     static let current: TeamStub? = UserDefaults.standard.string(forKey: "TeamStub").flatMap { TeamStub(rawValue: $0) }
@@ -17,8 +18,9 @@ final class TeamStub {
     private enum Scenario: String { case full, new, quiet, error, live, solo, pair, offline, removed }
     private let scenario: Scenario
     /// Who captains the stub's roster: named by `-Captain`, until somebody is made captain. Nil: the stub has no roster, as before.
-    private let captainName = UserDefaults.standard.string(forKey: "Captain")
+    private let captainName = UserDefaults.standard.string(forKey: "Captain") ?? (TeamStub.confirmMode == "captain" ? "Sam Rivera" : nil)
     private var captainID: String?
+    private static let confirmMode = UserDefaults.standard.string(forKey: "ConfirmCaptain")
     /// `open` or `objected`: a new phone is asking to take over, and has been objected to or not.
     private var recoveryMode = UserDefaults.standard.string(forKey: "CaptainRecovery")
 
@@ -54,6 +56,12 @@ final class TeamStub {
                               objectedAt: recoveryMode == "objected" ? Date() : nil) : nil
         return TeamInfo(name: "Red Dragons", joinPolicy: .approval, myMemberID: members.first { $0.playerName == you }?.memberID,
                         members: members, teamFeatures: true, captainRecovery: recovery)
+    }
+
+    func confirmCaptain() async throws -> CaptainConfirmationReceipt? {
+        try await respond()
+        if Self.confirmMode == "objected" { throw APIError.rejected(status: 409, reason: "captain_objected") }
+        return CaptainConfirmationReceipt(earliestActionAt: Date().addingTimeInterval(3 * 86_400))
     }
 
     func objectToCaptainRecovery() async throws {

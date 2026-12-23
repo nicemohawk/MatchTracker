@@ -14,8 +14,10 @@ public enum MatchTrackerLink: Hashable, Sendable {
     case matchStarting(Date)
     /// Saying how that match went.
     case review(startingAt: Date)
-    /// Joining a team. The only one another app can open; see `TeamInvite.scheme`.
+    /// Joining a team. With `confirmCaptain`, the only ones another app can open; see `TeamInvite.scheme`.
     case join(TeamInvite)
+    /// A teammate confirming that a new phone is the team's captain. Goes by the same scheme as an invite, with a host no invite has.
+    case confirmCaptain(CaptainRequestLink)
 
     public static let scheme = "matchtracker"
 
@@ -32,11 +34,16 @@ public enum MatchTrackerLink: Hashable, Sendable {
         case .join(let invite):
             if let link = invite.link { return link }
             path = "season"
+        case .confirmCaptain(let link): return link.url
         }
         return URL(string: "\(Self.scheme)://\(path)")!
     }
 
     public init?(_ url: URL) {
+        if let request = CaptainRequestLink(link: url) {
+            self = .confirmCaptain(request)
+            return
+        }
         if let invite = TeamInvite(link: url) {
             self = .join(invite)
             return

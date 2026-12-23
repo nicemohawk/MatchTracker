@@ -14,6 +14,8 @@ public enum ReportTarget: Sendable, Equatable {
     case teamName(String)
     /// A teammate. `memberID` is nil when the server never said.
     case teamMember(memberID: String?, name: String)
+    /// A teammate confirming that a new phone is the team's captain; the id is the new phone's member id.
+    case captainRecovery(memberID: String)
 
     /// The wire `target_type` / `target_id`, plus a line for the note when the server has no id to point at.
     var wire: (type: String, id: String?, noteLine: String?) {
@@ -23,6 +25,7 @@ public enum ReportTarget: Sendable, Equatable {
         case .teamName(let name): return ("team_name", nil, "Team name: \(name)")
         case .teamMember(let memberID?, _): return ("team_member", memberID, nil)
         case .teamMember(nil, let name): return ("other", nil, "Player: \(name)")
+        case .captainRecovery(let memberID): return ("captain_recovery", memberID, nil)
         }
     }
 }
@@ -90,8 +93,8 @@ public struct RemoteBlock: Codable, Equatable, Sendable {
 private let refusedMemberReasons: Set<String> = ["member_not_found", "cannot_block_self"]
 /// The `410` reason for a member whose data has been erased.
 private let memberErasedReason = "member_erased"
-/// The `429` reason for the 21st report in 24 hours.
-private let reportLimitReason = "report_limit_reached"
+/// The `429` reasons that have a line of their own.
+private let keptRateLimitReasons: Set<String> = ["report_limit_reached", "recovery_limit"]
 /// The reasons the unblock route gives when there is nothing to remove.
 private let nothingToUnblockReasons: Set<String> = ["block_not_found", "member_not_found"]
 
@@ -116,7 +119,8 @@ private struct ReportBody: Encodable {
     var targetType: String
     var targetID: String?
     var teamCode: String?
-    var reason: String
+    /// Nil for a confirmation, which has none.
+    var reason: String?
     var note: String?
 
     enum CodingKeys: String, CodingKey {
@@ -163,13 +167,21 @@ extension APIClient {
         return encoded
     }
 
-    func reportRequest(_ target: ReportTarget, teamCode: String?, reason: ReportReason, note: String?) throws -> URLRequest {
+    func reportRequest(_ target: ReportTarget, teamCode: String?, reason: ReportReason?, note: String?) throws -> URLRequest {
         let wire = target.wire
         let written = (note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let lines = [wire.noteLine, written.isEmpty ? nil : written].compactMap { $0 }
-        let body = ReportBody(targetType: wire.type, targetID: wire.id, teamCode: teamCode, reason: reason.rawValue,
+        let body = ReportBody(targetType: wire.type, targetID: wire.id, teamCode: teamCode, reason: reason?.rawValue,
                               note: lines.isEmpty ? nil : lines.joined(separator: "\n"))
         return try safetyRequest("POST", "/reports", body: body)
+    }
+
+    /// A teammate says the new phone is the captain's (`POST /devices/{id}/reports`, `201`, or `200` when this phone already had).
+    /// Refusals keep the server's reason: see `CaptainConfirmation.problem(for:)`.
+    /// - Returns: what the server answered, or nil when the answer can't be read.
+    public func confirmCaptain(memberID: String, teamCode: String) async throws -> CaptainConfirmationReceipt? {
+        let data = try await sendSafety(reportRequest(.captainRecovery(memberID: memberID), teamCode: teamCode, reason: nil, note: nil))
+        return try? Self.jsonDecoder().decode(CaptainConfirmationReceipt.self, from: data)
     }
 
     func blockRequest(memberID: String) throws -> URLRequest {
@@ -235,7 +247,7 @@ extension APIClient {
             if http.statusCode == 401 || http.statusCode == 403, let problem = reason.flatMap(DeviceSecretProblem.init(rawValue:)) {
                 throw APIError.deviceSecret(problem)
             }
-            if http.statusCode == 429, reason != reportLimitReason {
+            if http.statusCode == 429, !keptRateLimitReasons.contains(reason ?? "") {
                 throw APIError.rateLimited(retryAfter: Self.retryAfter(in: http))
             }
             throw APIError.rejected(status: http.statusCode, reason: reason)

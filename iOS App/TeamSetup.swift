@@ -21,6 +21,8 @@ struct TeamJoinSheet: View {
     @State private var wearsTeamColor = true
     @State private var isJoining = false
     @State private var problem: String?
+    /// A captain's message pasted where invites go.
+    @State private var confirming: CaptainRequestLink?
 
     private var joining: TeamInvite? { invite ?? TeamInvite(pasted: pasted) }
     private var trimmedPlayerName: String { playerName.trimmingCharacters(in: .whitespaces) }
@@ -99,6 +101,8 @@ struct TeamJoinSheet: View {
                 }
             }
             .onAppear { playerName = settings.playerName }
+            .onChange(of: pasted) { _, text in confirming = CaptainRequestLink(pasted: text) }
+            .sheet(item: $confirming, onDismiss: { pasted = "" }) { ConfirmCaptainView(link: $0) }
         }
     }
 
