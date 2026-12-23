@@ -106,6 +106,15 @@ final class EntitlementsTests: XCTestCase {
         XCTAssertEqual(teams.codes, ["NEW"])
     }
 
+    func testARefusedLiveRequestIsNotNobodyPlaying() {
+        XCTAssertEqual(TeamLivePhase.loading.answered(nil), .needsTeam)
+        XCTAssertEqual(TeamLivePhase.loading.answered([]), .loaded)
+        XCTAssertEqual(TeamLivePhase.needsTeam.answered([]), .loaded, "the team got Team")
+        XCTAssertEqual(TeamLivePhase.needsTeam.failing("No signal"), .needsTeam)
+        XCTAssertEqual(TeamLivePhase.loaded.failing("No signal"), .loaded)
+        XCTAssertEqual(TeamLivePhase.loading.failing("No signal"), .failed("No signal"))
+    }
+
     // MARK: Which matches start the locks
 
     private let ownSource = "com.nicemohawk.MatchTracker.watchkitapp"
