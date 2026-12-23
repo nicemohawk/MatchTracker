@@ -17,6 +17,7 @@ struct ShareMatchSheet: View {
     @AppStorage("shareShowsFieldName") private var showsFieldName = true
     @Environment(\.dismiss) private var dismiss
     @Environment(EntitlementStore.self) private var entitlements
+    @EnvironmentObject private var matches: MatchStore
 
     private enum Kind: Hashable { case picture, replay }
 
@@ -48,9 +49,8 @@ struct ShareMatchSheet: View {
                         switch kind {
                         case .picture: SharePictureView(match: match, showsFieldName: $showsFieldName)
                         case .replay:
-                            // Anyone sharing has a match, so the lock is down to the tier alone.
                             ShareReplayView(match: match, showsFieldName: $showsFieldName,
-                                            makesFilm: entitlements.state(of: .replayExport, hasRecordedMatch: true) == .open)
+                                            makesFilm: !entitlements.isLocked(.replayExport, matches: matches))
                                 .gated(.replayExport)
                         }
                     }

@@ -23,6 +23,8 @@ struct PersistedMatchSummary: Codable, Equatable {
     /// Whether a real HKWorkout backed this row when persisted (vs a record-only orphan) — lets the
     /// cold list distinguish "route still syncing" rows from genuinely record-only ones.
     let hasWorkout: Bool
+    /// Recorded with Match Tracks. Nil in a list saved before this was kept.
+    let isOurs: Bool?
 }
 
 /// One row in the Matches list: an HK soccer workout joined with its received `MatchRecord`.
@@ -59,6 +61,11 @@ struct MatchSummary: Identifiable {
     /// for the workout it is known to have.
     var hasSource: Bool { workout != nil || (record != nil && cached?.hasWorkout != true) }
 
+    /// Recorded with Match Tracks, not by another app.
+    var isOurs: Bool {
+        WorkoutSpan.isOurs(source: workout?.sourceIdentifier, remembered: cached?.isOurs, record: record)
+    }
+
     var format: MatchTrackerKit.MatchFormat { Self.format(workout: workout, record: record) }
 
     /// The whole recording, before any trim.
@@ -78,7 +85,7 @@ struct MatchSummary: Identifiable {
     /// A `PersistedMatchSummary` snapshot of this row's top-line numbers, for the cold-launch cache.
     var persistable: PersistedMatchSummary {
         PersistedMatchSummary(id: id, startDate: startDate, duration: duration,
-                              distanceMeters: distanceMeters, hasWorkout: workout != nil)
+                              distanceMeters: distanceMeters, hasWorkout: workout != nil, isOurs: isOurs)
     }
 }
 
@@ -87,6 +94,8 @@ struct MatchSummary: Identifiable {
 @MainActor
 final class MatchStore: ObservableObject {
     @Published private(set) var matches: [MatchSummary] = []
+    /// Whether the player has recorded a match with Match Tracks. Matches from other apps don't count.
+    var hasRecordedMatch: Bool { matches.contains(where: \.isOurs) }
     @Published private(set) var isLoading = false
     @Published var loadError: String?
     /// True once a full HealthKit refresh has completed at least once this launch. The Matches list
@@ -350,11 +359,14 @@ final class MatchStore: ObservableObject {
         let isFirstLook = AppGroup.defaults.stringArray(forKey: "knownRecordIDs") == nil
         // Somebody updating with a history isn't recording their first match.
         let yesterday = Date().addingTimeInterval(-86_400)
-        let isFirstEver = !isFirstLook || arrived.allSatisfy { $0.startDate > yesterday }
-        if isFirstEver {
-            AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
-        } else {
-            AnalyticsCenter.markRecordedOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
+        // Nor is somebody importing another app's.
+        let recorded = arrived.filter(\.isOurs)
+        if !recorded.isEmpty {
+            if !isFirstLook || recorded.allSatisfy({ $0.startDate > yesterday }) {
+                AnalyticsCenter.recordOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
+            } else {
+                AnalyticsCenter.markRecordedOnce(.firstMatchRecorded, defaults: AppGroup.defaults)
+            }
         }
         knownRecordIDs.formUnion(arrived.map(\.id))
         AppGroup.defaults.set(knownRecordIDs.map(\.uuidString), forKey: "knownRecordIDs")

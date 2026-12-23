@@ -40,6 +40,48 @@ final class EntitlementsTests: XCTestCase {
         XCTAssertEqual(GatedFeature.allCases.filter { "\($0)".lowercased().contains("event") }.count, 0)
     }
 
+    // MARK: Which matches start the locks
+
+    private let ownSource = "com.nicemohawk.MatchTracker.watchkitapp"
+    private let otherSource = "com.apple.health.1234"
+
+    private func record(fromWatch: Bool) -> MatchRecord {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let point = TrackPoint(coordinate: Coordinate2D(latitude: 0, longitude: 0), timestamp: start, speedMetersPerSecond: 1,
+                               courseDegrees: 0, horizontalAccuracy: 5)
+        return MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(3600), fieldID: nil, events: [],
+                           teamCode: nil, track: fromWatch ? [point] : nil)
+    }
+
+    func testAnOwnMatchFoundOnlyInHealthCounts() {
+        // A new phone, or the app installed again: the workout is back, nothing else is.
+        XCTAssertTrue(WorkoutSpan.isOurs(source: ownSource, remembered: nil, record: nil))
+    }
+
+    func testAnotherAppsWorkoutDoesNotCountEvenWhenImported() {
+        XCTAssertFalse(WorkoutSpan.isOurs(source: otherSource, remembered: nil, record: nil))
+        XCTAssertFalse(WorkoutSpan.isOurs(source: otherSource, remembered: true, record: record(fromWatch: false)))
+    }
+
+    func testAWatchRecordPairedWithAnotherAppsWorkoutCounts() {
+        XCTAssertTrue(WorkoutSpan.isOurs(source: otherSource, remembered: false, record: record(fromWatch: true)))
+    }
+
+    func testAMatchWhoseWorkoutIsMissingIsKnownByTheLastListOrTheWatch() {
+        XCTAssertTrue(WorkoutSpan.isOurs(source: nil, remembered: true, record: nil))
+        XCTAssertFalse(WorkoutSpan.isOurs(source: nil, remembered: false, record: record(fromWatch: false)))
+        XCTAssertTrue(WorkoutSpan.isOurs(source: nil, remembered: nil, record: record(fromWatch: true)))
+        XCTAssertFalse(WorkoutSpan.isOurs(source: nil, remembered: nil, record: record(fromWatch: false)), "An import whose workout can't be read")
+        XCTAssertFalse(WorkoutSpan.isOurs(source: nil, remembered: nil, record: nil))
+    }
+
+    func testOnlyOldWorkoutsFromOtherAppsLockNothing() {
+        let hasRecordedMatch = [otherSource, "com.strava.stravaride"].contains { WorkoutSpan.isOurs(source: $0, remembered: nil, record: nil) }
+        for feature in GatedFeature.allCases {
+            XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: hasRecordedMatch), .open)
+        }
+    }
+
     func testNoLockBeforeTheFirstMatch() {
         for feature in GatedFeature.allCases {
             XCTAssertEqual(PaywallPolicy.state(of: feature, tier: .free, hasRecordedMatch: false), .open)
