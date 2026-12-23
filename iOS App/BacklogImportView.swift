@@ -9,6 +9,7 @@ import MatchTrackerKit
 
 struct BacklogImportView: View {
     @Environment(BacklogImporter.self) private var importer
+    @EnvironmentObject private var matches: MatchStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -83,7 +84,10 @@ struct BacklogImportView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         } footer: {
-            if importer.pendingCount > 0 { Text(coverage) }
+            VStack(alignment: .leading, spacing: 8) {
+                if importer.pendingCount > 0 { Text(coverage) }
+                if hasScanned, let from = matches.matchesReadableFrom { LimitedHealthNote(from: from) }
+            }
         }
 
         Section {

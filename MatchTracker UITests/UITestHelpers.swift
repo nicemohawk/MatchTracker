@@ -46,7 +46,7 @@ extension XCTestCase {
     /// - Parameters:
     ///   - app: the application under test — the sheet lives in its element tree.
     ///   - timeout: how long to wait for the sheet to appear (default 12s).
-    func handleHealthKitPrompt(app: XCUIApplication, timeout: TimeInterval = 12) {
+    func handleHealthKitPrompt(app: XCUIApplication, timeout: TimeInterval = 12, sharing amount: String = "All Recorded Data and Future Data") {
         // elementType raw values observed on the live sheet: button = 9, switch = 40, staticText = 48.
         let anyDescendant = app.descendants(matching: .any)
         let title = anyDescendant.matching(
@@ -55,8 +55,8 @@ extension XCTestCase {
             NSPredicate(format: "identifier == 'UIA.Health.Allow.Button' OR (elementType == 9 AND label == 'Allow')")).firstMatch
 
         // iOS 27 asks this on a second page, whose "Allow" opens disabled until one is picked.
-        let allRecordedData = anyDescendant.matching(
-            NSPredicate(format: "elementType == 48 AND label == 'All Recorded Data and Future Data'")).firstMatch
+        let amountToShare = anyDescendant.matching(
+            NSPredicate(format: "elementType == 48 AND label == %@", amount)).firstMatch
 
         guard title.waitForExistence(timeout: timeout) || allow.exists else {
             return // No sheet — already authorized on this install.
@@ -93,7 +93,7 @@ extension XCTestCase {
         let deadline = Date().addingTimeInterval(20)
         while Date() < deadline {
             if title.exists == false && allow.exists == false { break } // sheet dismissed
-            if allRecordedData.exists { break }
+            if amountToShare.exists { break }
             // iOS 27 puts the button in the last row of the list, under the scopes, and calls it "Continue".
             if title.exists && !(allow.exists && allow.isHittable) { app.swipeUp(velocity: .fast) }
             if allow.exists && allow.isEnabled {
@@ -108,11 +108,11 @@ extension XCTestCase {
         }
         _ = title.waitForNonExistence(timeout: 5)
 
-        if allRecordedData.waitForExistence(timeout: 5) {
-            allRecordedData.tap()
+        if amountToShare.waitForExistence(timeout: 5) {
+            amountToShare.tap()
             _ = allow.wait(for: \.isEnabled, toEqual: true, timeout: 5)
             allow.tap()
-            _ = allRecordedData.waitForNonExistence(timeout: 10)
+            _ = amountToShare.waitForNonExistence(timeout: 10)
         }
     }
 

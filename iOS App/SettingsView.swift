@@ -639,14 +639,20 @@ private struct HealthAccessView: View {
                     LabeledContent("Save matches", value: canSave ? "On" : "Off")
                     LabeledContent("Matches found", value: matches.matches.count.formatted())
                 } footer: {
-                    Text("iOS keeps reading permission private, so Match Tracks can’t tell whether it’s on. If matches are missing, it’s probably off.")
+                    if let from = matches.matchesReadableFrom {
+                        LimitedHealthNote(from: from)
+                    } else {
+                        Text("iOS keeps reading permission private, so Match Tracks can’t tell whether it’s on. If matches are missing, it’s probably off.")
+                    }
                 }
-                Section("If matches are missing") {
-                    Text("1. Open the Health app and tap your picture.")
-                    Text("2. Tap Apps, then Match Tracks.")
-                    Text("3. Tap Turn On All.")
-                    Button("Open Health") {
-                        if let url = URL(string: "x-apple-health://") { openURL(url) }
+                if matches.matchesReadableFrom == nil {
+                    Section("If matches are missing") {
+                        Text("1. Open the Health app and tap your picture.")
+                        Text("2. Tap Apps, then Match Tracks.")
+                        Text("3. Tap Turn On All.")
+                        Button("Open Health") {
+                            if let url = URL(string: "x-apple-health://") { openURL(url) }
+                        }
                     }
                 }
                 Section {

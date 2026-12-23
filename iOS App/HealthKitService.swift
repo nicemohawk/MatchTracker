@@ -53,6 +53,18 @@ final class HealthKitService {
         healthStore.authorizationStatus(for: .workoutType()) == .sharingAuthorized
     }
 
+    /// The first day Health lets the app read matches from, when the player has shared only recent data.
+    /// Nil for full access and for none, which Health doesn't tell apart, and before iOS 27.
+    func matchesReadableFrom() async -> Date? {
+        guard #available(iOS 27.0, *), isHealthDataAvailable else { return nil }
+        do {
+            return try await healthStore.earliestAuthorizedSampleDate(for: [.workoutType()])[.workoutType()]
+        } catch {
+            MatchLog.error("earliest readable date failed: \(error.localizedDescription)", category: "healthkit")
+            return nil
+        }
+    }
+
     // MARK: - Workouts
 
     /// All `.soccer` workouts, most recent first.
