@@ -29,7 +29,8 @@ struct TeamMatchesView: View {
     var body: some View {
         Group {
             switch pane {
-            case .live: TeamLivePane(model: model).gated(.liveMatch, teamCode: teamCode)
+            // Locks its list only: with nobody on it, it says itself that it needs Team.
+            case .live: TeamLivePane(model: model)
             case .minutes: TeamMinutesPane(model: model).gated(.coachDashboard, teamCode: teamCode)
             // Events are free; only the notes on them are Team.
             case .events: TeamEventsPane(model: model)
@@ -56,10 +57,13 @@ struct TeamMatchesView: View {
 
 private struct TeamLivePane: View {
     let model: TeamMatchesModel
+    @State private var showingPaywall = false
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Out here so that a refresh can't take it away mid-purchase.
+            .paywall(isPresented: $showingPaywall, tier: .team, teamCode: model.teamCode)
     }
 
     @ViewBuilder private var content: some View {
@@ -76,6 +80,15 @@ private struct TeamLivePane: View {
                     Button("Try Again") { Task { await model.refreshLive() } }
                         .buttonStyle(.prominentAction)
                 }
+            case .needsTeam:
+                ContentUnavailableView {
+                    Label("Live needs Team", systemImage: "lock.fill")
+                } description: {
+                    Text("Follow who’s on and what’s happening, as it happens.")
+                } actions: {
+                    Button("Unlock with Team") { showingPaywall = true }
+                        .buttonStyle(.prominentAction)
+                }
             case .loaded:
                 ContentUnavailableView("Nobody's playing right now", systemImage: "figure.soccer",
                                        description: Text("Players appear here when they start a match on Apple Watch."))
@@ -84,6 +97,7 @@ private struct TeamLivePane: View {
             List { Group { playerSections }.listRowBackground(Theme.surface) }
                 .contentMargins(.top, 8, for: .scrollContent)
                 .readableFormWidth()
+                .gated(.liveMatch, teamCode: model.teamCode)
         }
     }
 
@@ -429,7 +443,7 @@ private struct TeamEventsPane: View {
 final class TeamMatchesModel {
     enum Phase: Equatable { case loading, loaded, failed(String) }
 
-    private(set) var livePhase: Phase = .loading
+    private(set) var livePhase: TeamLivePhase = .loading
     private(set) var historyPhase: Phase = .loading
     /// The server still answers 402 for events of a team without Team: show a quiet line, not a lock.
     private(set) var eventsAreUnavailable = false
@@ -505,11 +519,12 @@ final class TeamMatchesModel {
 
     func refreshLive() async {
         do {
-            everyonePlaying = try await TeamService.livePlayers(code: teamCode).sorted { $0.playerName < $1.playerName }
+            let players = try await TeamService.livePlayers(code: teamCode)
+            everyonePlaying = (players ?? []).sorted { $0.playerName < $1.playerName }
             for player in everyonePlaying { directory.note(name: player.playerName, memberID: player.memberID) }
-            livePhase = .loaded
+            livePhase = livePhase.answered(players)
         } catch {
-            if livePhase != .loaded && !Task.isCancelled { livePhase = .failed(TeamService.explain(error)) }
+            if !Task.isCancelled { livePhase = livePhase.failing(TeamService.explain(error)) }
         }
     }
 

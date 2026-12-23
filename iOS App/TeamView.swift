@@ -456,7 +456,7 @@ final class TeamModel {
 
     func refreshPlaying() async {
         let asked = code
-        guard phase == .loaded, let players = try? await TeamService.livePlayers(code: asked), asked == code else { return }
+        guard phase == .loaded, let players = try? await TeamService.livePlayers(code: asked) ?? [], asked == code else { return }
         for player in players { directory.note(name: player.playerName, memberID: player.memberID) }
         storedPlaying = players.filter { !$0.stale }.map(\.playerName).sorted()
     }

@@ -52,7 +52,8 @@ enum TeamService {
         }
     }
 
-    static func livePlayers(code: String) async throws -> [LivePlayerStatus] {
+    /// Nil when the server won't say because the team doesn't have Team, which isn't the same as nobody playing.
+    static func livePlayers(code: String) async throws -> [LivePlayerStatus]? {
         #if DEBUG
         if let stub = TeamStub.current { return try await stub.livePlayers() }
         #endif
@@ -62,7 +63,7 @@ enum TeamService {
             return []
         } catch APIError.teamSubscriptionRequired {
             teamIsLocked(code)
-            return []
+            return nil
         }
     }
 

@@ -304,3 +304,19 @@ public struct TeamsWithMatches: Equatable, Sendable {
         if codes.remove(oldCode) != nil { codes.insert(newCode) }
     }
 }
+
+/// What a team's live screen has to show when nobody is on it.
+public enum TeamLivePhase: Equatable, Sendable {
+    case loading, loaded, needsTeam, failed(String)
+
+    /// `players` is nil when the server refused because the team doesn't have Team, which isn't nobody playing.
+    public func answered(_ players: [LivePlayerStatus]?) -> TeamLivePhase { players == nil ? .needsTeam : .loaded }
+
+    /// A lost signal doesn't replace an answer already given.
+    public func failing(_ message: String) -> TeamLivePhase {
+        switch self {
+        case .loaded, .needsTeam: self
+        case .loading, .failed: .failed(message)
+        }
+    }
+}
