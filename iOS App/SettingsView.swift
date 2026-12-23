@@ -645,8 +645,8 @@ struct HealthAccessView: View {
                         Text("iOS keeps reading permission private, so Match Tracks can’t tell whether it’s on. If matches are missing, it’s probably off.")
                     }
                 }
-                if matches.matchesReadableFrom == nil {
-                    Section("If matches are missing") {
+                if matches.matchesReadableFrom == nil || !canSave {
+                    Section(canSave ? "If matches are missing" : "If matches are missing or can’t be saved") {
                         if #available(iOS 27, *) {
                             Text("1. Open the Settings app and tap Privacy & Security.")
                             Text("2. Tap Health, then Match Tracks.")
