@@ -92,6 +92,9 @@ final class SettingsStore: ObservableObject {
     /// When sharing last moved to another team, or to nobody.
     var teamChosenAt: Date? { storedTeamCode.chosenAt }
 
+    /// The last few choices with their dates, oldest first.
+    var teamChoices: [TeamChoice] { storedTeamCode.choices }
+
     /// The one place the team code is stored: the watch is told whenever it really changes.
     private lazy var storedTeamCode = TeamCodeStore(defaults: defaults, codeKey: Key.teamCode, chosenAtKey: Key.teamChosenAt) { _ in
         Task { @MainActor in AppEnvironment.current?.teamCodeChanged() }
