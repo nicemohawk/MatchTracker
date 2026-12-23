@@ -326,6 +326,8 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
     public var teamFeatures: Bool?
     /// When what covers it runs out, as far as the server can say.
     public var teamFeaturesUntil: Date?
+    /// A new phone asking to take over as captain. Only the captain's answer has it.
+    public var captainRecovery: CaptainRecovery?
 
     /// Whether this device is the captain, by the server's roster. False when the roster doesn't say.
     public var isCaptain: Bool { holds(roles: ["captain"]) }
@@ -346,7 +348,7 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
     }
 
     public init(name: String? = nil, joinCode: String? = nil, joinPolicy: JoinPolicy? = nil, myMemberID: String? = nil, members: [Member] = [],
-                teamFeatures: Bool? = nil, teamFeaturesUntil: Date? = nil) {
+                teamFeatures: Bool? = nil, teamFeaturesUntil: Date? = nil, captainRecovery: CaptainRecovery? = nil) {
         self.name = name
         self.joinCode = joinCode
         self.joinPolicy = joinPolicy
@@ -354,6 +356,7 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
         self.members = members
         self.teamFeatures = teamFeatures
         self.teamFeaturesUntil = teamFeaturesUntil
+        self.captainRecovery = captainRecovery
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -364,6 +367,7 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
         case members
         case teamFeatures = "team_features"
         case teamFeaturesUntil = "team_features_until"
+        case captainRecovery = "captain_recovery"
     }
 
     public init(from decoder: Decoder) throws {
@@ -375,6 +379,7 @@ public struct TeamInfo: Decodable, Equatable, Sendable {
         members = try container.decodeIfPresent([Member].self, forKey: .members) ?? []
         teamFeatures = try container.decodeIfPresent(Bool.self, forKey: .teamFeatures)
         teamFeaturesUntil = try container.decodeIfPresent(Date.self, forKey: .teamFeaturesUntil)
+        captainRecovery = (try? container.decodeIfPresent(CaptainRecovery.self, forKey: .captainRecovery)) ?? nil
     }
 }
 

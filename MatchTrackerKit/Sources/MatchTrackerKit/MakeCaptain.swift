@@ -83,17 +83,19 @@ public enum MakeCaptain {
     private static func key(_ name: String?) -> String? { given(name)?.lowercased() }
 
     /// The name a member gave. The server sends "No name" for one who gave none.
-    private static func given(_ name: String?) -> String? {
+    static func given(_ name: String?) -> String? {
         guard let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty, name != "No name" else { return nil }
         return name
     }
 
     /// The team as it stands once `memberID` has been made captain: this player is one of the players now.
-    /// Applied straight away, before the team is read again, so what only a captain sees goes at once.
+    /// Applied straight away, before the team is read again, so what only a captain sees goes at once (a new phone's request included).
     /// A team that member isn't in stays as it is.
     public static func afterHandingOver(_ team: TeamInfo, to memberID: String) -> TeamInfo {
         guard team.members.contains(where: { $0.memberID == memberID }) else { return team }
         var team = team
+        // Only the captain is told, and this player no longer is.
+        team.captainRecovery = nil
         for index in team.members.indices {
             if team.members[index].memberID == memberID {
                 team.members[index].role = "captain"

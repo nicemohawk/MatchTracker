@@ -92,7 +92,7 @@ struct TeamView: View {
                 TeamManageSheet(sharedName: team.season?.teamName, handedOver: { teamCode, memberID in
                     team.handedOver(to: memberID)
                     approvals.stoppedCaptaining(teamCode)
-                }, refreshTeam: {
+                }, objectedToCaptainRecovery: { team.objectedToCaptainRecovery(memberID: $0) }, refreshTeam: {
                     await team.load(code: code)
                     await approvals.refresh(learningCaptaincy: true)
                 })
@@ -116,6 +116,9 @@ struct TeamView: View {
     private var code: String { settings.viewedTeam }
     private var isPending: Bool { settings.team(code)?.isPending ?? false }
     private var teamName: String { settings.teamName(code, sharedName: team.season?.teamName) ?? String(localized: "Your team") }
+    private var captainRecoveryNotice: CaptainRecoveryNotice? {
+        team.captainRecoveryNotice(teamName: settings.teamName(code, sharedName: team.season?.teamName))
+    }
     private var isCoach: Bool { settings.team(code)?.isCoach ?? false }
 
     /// A name typed on this phone is the player's own; only one the server supplied is somebody else's to report.
@@ -177,6 +180,9 @@ struct TeamView: View {
                 TeamRejoinSection(teamCode: code)
                 TeamListedTwiceSection(teamCode: code)
                 TeamHeldMatchesSection(teamCode: code)
+                CaptainRecoveryNoticeSection(notice: captainRecoveryNotice, teamCode: code, onObjected: { team.objectedToCaptainRecovery(memberID: $0) },
+                                             onRefresh: { await team.refreshRoster() })
+                    .id(code)
                 JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 teamSections(showsSquadLink: true)
                 Section {
@@ -203,6 +209,9 @@ struct TeamView: View {
                 TeamRejoinSection(teamCode: code)
                 TeamListedTwiceSection(teamCode: code)
                 TeamHeldMatchesSection(teamCode: code)
+                CaptainRecoveryNoticeSection(notice: captainRecoveryNotice, teamCode: code, onObjected: { team.objectedToCaptainRecovery(memberID: $0) },
+                                             onRefresh: { await team.refreshRoster() })
+                    .id(code)
                 JoinRequestsSection(teamCode: code) { Task { await team.load(code: code) } }
                 Section {
                     Label("Leaderboard", systemImage: "list.number").tag(TeamDestination.leaderboard)
@@ -395,6 +404,22 @@ final class TeamModel {
         roster = roster.map { MakeCaptain.afterHandingOver($0, to: memberID) }
     }
 
+    /// A new phone asking to take over as captain, as the team's answer has it. Only the captain's answer does.
+    func captainRecoveryNotice(teamName: String?) -> CaptainRecoveryNotice? {
+        CaptainRecoveryNotice(team: roster, teamName: teamName)
+    }
+
+    /// This player has just objected: the roster says so before it is read again, and a failed read doesn't undo it.
+    func objectedToCaptainRecovery(memberID: String) {
+        roster = roster.map { CaptainRecoveryObjection.applied(to: $0, memberID: memberID) }
+    }
+
+    /// Reads the roster again, without the rest of the team.
+    func refreshRoster() async {
+        let readCode = code
+        if let info = try? await TeamService.teamInfo(code: readCode), readCode == code { roster = info }
+    }
+
     /// Whether the server's roster names members by id, so a captain can hand the team over.
     var canHandOver: Bool { MakeCaptain.isAvailable(on: roster) }
 
@@ -424,9 +449,16 @@ final class TeamModel {
         // That may have found the team wants the captain's say-so first.
         guard SettingsStore.shared.team(newCode)?.isPending != true else { return }
         Task { await safety.sync() }
+        // Read with the stats, not after them: a roster that can't be read doesn't lose the stats, and the other way round.
+        // A captain is told about a new phone even when the stats can't be read (Team features off, no signal for them).
+        async let rosterRead = try? TeamService.teamInfo(code: newCode)
+        async let seasonStats = TeamService.stats(code: newCode, since: Self.seasonStart)
+        async let weekStats = TeamService.stats(code: newCode, since: Self.weekStart)
+        if let info = await rosterRead, newCode == code {
+            roster = info
+            await safety.noteMembers(info.members.map(\.memberID), teamCode: newCode)
+        }
         do {
-            async let seasonStats = TeamService.stats(code: newCode, since: Self.seasonStart)
-            async let weekStats = TeamService.stats(code: newCode, since: Self.weekStart)
             let (newSeason, newWeek) = try await (seasonStats, weekStats)
             guard newCode == code else { return }
             await safety.noteMembers((newSeason.players + newWeek.players).compactMap(\.memberID), teamCode: newCode)
@@ -436,11 +468,6 @@ final class TeamModel {
             remember(newSeason.players + newWeek.players)
             refreshProblem = nil
             phase = .loaded
-            // Worth having, not worth failing for.
-            if let info = try? await TeamService.teamInfo(code: newCode), newCode == code {
-                await safety.noteMembers(info.members.map(\.memberID), teamCode: newCode)
-                roster = info
-            }
             if let events = try? await TeamService.events(code: newCode, sinceHours: Self.lastMatchHours), newCode == code {
                 storedLastMatch = TeamMinutes.matches(from: events).first
                 for event in events { directory.note(name: event.playerName, memberID: event.memberID) }

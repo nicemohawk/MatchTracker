@@ -9,6 +9,7 @@ import MatchTrackerKit
 /// `solo` (only you have played), `pair` (you and one teammate), `offline` (no signal, but something
 /// saved from before) or `removed` (the team has turned you away). `-Captain "Sam Rivera"` (you) or a teammate's name
 /// also gives the team a roster with member ids, so Make Someone Else Captain can be tried: it moves the captaincy in the stub.
+/// With `-Captain`, `-CaptainRecovery open|objected` shows the captain a new phone asking to take over.
 @MainActor
 final class TeamStub {
     static let current: TeamStub? = UserDefaults.standard.string(forKey: "TeamStub").flatMap { TeamStub(rawValue: $0) }
@@ -18,6 +19,8 @@ final class TeamStub {
     /// Who captains the stub's roster: named by `-Captain`, until somebody is made captain. Nil: the stub has no roster, as before.
     private let captainName = UserDefaults.standard.string(forKey: "Captain")
     private var captainID: String?
+    /// `open` or `objected`: a new phone is asking to take over, and has been objected to or not.
+    private var recoveryMode = UserDefaults.standard.string(forKey: "CaptainRecovery")
 
     private init?(rawValue: String) {
         guard let scenario = Scenario(rawValue: rawValue) else { return nil }
@@ -46,8 +49,16 @@ final class TeamStub {
         }
         members.append(TeamInfo.Member(memberID: "member-new", role: "player", playerName: you, joinedAt: Date(), matchesShared: 0))
         if let captainID, let index = members.firstIndex(where: { $0.memberID == captainID }) { members[index].role = "captain" }
+        let recovery = captainID == nil && recoveryMode != nil
+            ? CaptainRecovery(memberID: "member-new", playerName: you, earliestActionAt: Date().addingTimeInterval(3 * 86_400),
+                              objectedAt: recoveryMode == "objected" ? Date() : nil) : nil
         return TeamInfo(name: "Red Dragons", joinPolicy: .approval, myMemberID: members.first { $0.playerName == you }?.memberID,
-                        members: members, teamFeatures: true)
+                        members: members, teamFeatures: true, captainRecovery: recovery)
+    }
+
+    func objectToCaptainRecovery() async throws {
+        try await respond()
+        recoveryMode = "objected"
     }
 
     func makeCaptain(memberID: String) async throws {
