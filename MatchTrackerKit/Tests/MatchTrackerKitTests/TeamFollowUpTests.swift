@@ -17,7 +17,7 @@ final class TeamFollowUpTests: XCTestCase {
     func testTheOtherAnswersToAskingAgain() {
         XCTAssertTrue(AskAgainWrites.after(.letIn, membership: membership, hasNotice: false, playerName: "Sam").letIn)
         XCTAssertTrue(AskAgainWrites.after(.declined, membership: membership, hasNotice: false, playerName: "Sam").endsTeam)
-        XCTAssertEqual(AskAgainWrites.after(.stillWaiting, membership: membership, hasNotice: false, playerName: "Sam"),
+        XCTAssertEqual(AskAgainWrites.after(.stillWaiting(memberID: nil), membership: membership, hasNotice: false, playerName: "Sam"),
                        { var writes = AskAgainWrites(); writes.succeeded = true; return writes }())
     }
 

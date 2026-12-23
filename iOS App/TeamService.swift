@@ -285,7 +285,14 @@ enum TeamService {
                 case .active: settings.letIn(code)
                 case .declined: settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join."))
                 case .pending:
-                    if settings.team(code)?.requestMemberID != row.memberID { settings.updateTeam(code) { $0.requestMemberID = row.memberID } }
+                    if let current = settings.team(code),
+                       (current.requestMemberID, current.requestEarliestActionAt, current.requestObjected) != (row.memberID, row.earliestActionAt, row.objected) {
+                        settings.updateTeam(code) {
+                            $0.requestMemberID = row.memberID
+                            $0.requestEarliestActionAt = row.earliestActionAt
+                            $0.requestObjected = row.objected
+                        }
+                    }
                 // Asking again makes a fresh request.
                 case .expired: await askAgain(code)
                 }
@@ -308,6 +315,7 @@ enum TeamService {
         let writes = AskAgainWrites.after(answer, membership: settings.team(code), hasNotice: settings.teamNotFoundNotices[code] != nil,
                                           playerName: settings.playerName)
         if writes.succeeded { joinPlan.succeeded(code) }
+        if case .stillWaiting(let memberID) = answer { settings.updateTeam(code) { $0.startRequest(memberID: memberID) } }
         if writes.letIn { settings.letIn(code) }
         if writes.endsTeam { settings.turnedAway(code, because: String(localized: "The captain didn't accept your request to join.")) }
         if writes.recordsNotFound { joinPlan.record(APIError.teamNotFound, for: code, joinCode: joinCode) }
@@ -413,7 +421,7 @@ enum TeamService {
                 case .joined: settings.changeConfirmedTeams { $0.append(teamCode) }
                 case .pending:
                     settings.waitForCaptain(teamCode)
-                    settings.updateTeam(teamCode) { $0.requestMemberID = joined.memberID }
+                    settings.updateTeam(teamCode) { $0.startRequest(memberID: joined.memberID) }
                 }
                 settings.updateTeam(teamCode) { $0.isKnownToServer = true }
                 settings.teamNotFoundNotices[teamCode] = nil
