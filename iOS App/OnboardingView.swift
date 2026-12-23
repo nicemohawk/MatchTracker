@@ -400,7 +400,7 @@ private struct HealthPage: View {
                               detail: String(localized: "Workouts, routes, distance, energy and heart rate."))
                 OnboardingRow(symbol: "square.and.arrow.down", title: String(localized: "Saves your matches"),
                               detail: String(localized: "So the ones you record count in Health and Fitness."))
-                OnboardingRow(symbol: "switch.2", title: String(localized: "Tap Turn On All"),
+                OnboardingRow(symbol: "switch.2", title: String(localized: "Turn everything on"),
                               detail: String(localized: "On the next screen. Anything left off goes missing from your matches."))
             }
             Text("Your matches aren't sent to us unless you join a team, which then sees the ones you record.")

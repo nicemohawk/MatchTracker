@@ -279,6 +279,7 @@ private struct TeamMinutesRow: View {
 private struct TeamEventsPane: View {
     let model: TeamMatchesModel
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(EntitlementStore.self) private var entitlements
     @EnvironmentObject private var matches: MatchStore
     @State private var labeling: TeamEvent?
@@ -397,6 +398,7 @@ private struct TeamEventsPane: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.sentence(event))
+                if dynamicTypeSize.isAccessibilitySize { time(of: event) }
                 if let note = event.note, !note.isEmpty {
                     Text(note).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -404,13 +406,19 @@ private struct TeamEventsPane: View {
                     Text("Note: \(label)").font(.subheadline).foregroundStyle(Theme.turf)
                 }
             }
-            Spacer(minLength: 8)
-            Text(event.date, format: .dateTime.hour().minute())
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+                time(of: event)
+            }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func time(of event: TeamEvent) -> some View {
+        Text(event.date, format: .dateTime.hour().minute())
+            .font(.subheadline)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
     }
 }
 

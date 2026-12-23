@@ -212,6 +212,7 @@ struct PendingTeamView: View {
                 .controlSize(.large)
             }
             .canvasBackground()
+            .scrollsWhenTall()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
         }

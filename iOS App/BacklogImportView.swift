@@ -53,7 +53,7 @@ struct BacklogImportView: View {
             Button("Try Again") { startImport() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Nothing was imported. Make sure Match Tracks can read your workouts in the Health app.")
+            Text("Nothing was imported. Check Health in Match Tracks’ settings, then try again.")
         }
     }
 

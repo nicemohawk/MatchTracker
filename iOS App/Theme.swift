@@ -175,6 +175,14 @@ extension View {
     func canvasBackground() -> some View {
         scrollContentBackground(.hidden).background(Theme.background.ignoresSafeArea())
     }
+
+    /// Scrolls a message that doesn't fit, so its buttons stay in reach at the largest text sizes.
+    func scrollsWhenTall() -> some View {
+        ViewThatFits(in: .vertical) {
+            self
+            ScrollView { self }.canvasBackground()
+        }
+    }
 }
 
 /// Large titles in the names' type. Only the type: the bar itself stays the system's.
