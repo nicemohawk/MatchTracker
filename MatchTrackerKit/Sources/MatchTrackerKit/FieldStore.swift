@@ -92,8 +92,13 @@ public final class FieldStore {
     /// - Parameter completesTheList: for what the player does on the phone, and for the phone's list replacing this one.
     private func change(completesTheList: Bool = false, _ edit: () -> Void) throws {
         try prepareToChange()
+        let before = fields
         edit()
-        try persist()
+        do { try persist() } catch {
+            // What wasn't written isn't kept either, or the next change would write it.
+            fields = before
+            throw error
+        }
         isDamaged = false
         unreadableFieldCount = 0
         if completesTheList { try? FileManager.default.removeItem(at: incompleteMarkerURL) }
@@ -122,11 +127,7 @@ public final class FieldStore {
         guard let index = fields.firstIndex(where: { $0.id == id }) else { return nil }
         var renewed = fields[index]
         renewed.id = newID
-        let before = fields
-        do { try change { fields.insert(renewed, at: index + 1) } } catch {
-            fields = before
-            throw error
-        }
+        try change { fields.insert(renewed, at: index + 1) }
         try? change { fields.removeAll { $0.id == id } }
         return renewed
     }

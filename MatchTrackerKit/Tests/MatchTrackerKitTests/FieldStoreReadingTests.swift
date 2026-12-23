@@ -111,6 +111,22 @@ final class FieldStoreReadingTests: XCTestCase {
         XCTAssertFalse(store.isComplete)
     }
 
+    func testAChangeThatCouldNotBeWrittenIsNotKeptForTheNextOne() throws {
+        let folder = directory()
+        let store = FieldStore(directory: folder)
+        let kept = field("Kept")
+        try store.save(kept)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        XCTAssertThrowsError(try store.save(field("Not written")))
+        XCTAssertThrowsError(try store.delete(id: kept.id))
+        XCTAssertEqual(store.fields.map(\.name), ["Kept"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        try store.save(field("Written"))
+        let reopened = FieldStore(directory: folder)
+        try reopened.load()
+        XCTAssertEqual(reopened.fields.map(\.name), ["Kept", "Written"])
+    }
+
     func testTheSameDamageIsKeptOnceAndASecondOneNextToIt() throws {
         let (folder, _, damaged) = try damagedDirectory()
         let store = FieldStore(directory: folder)
