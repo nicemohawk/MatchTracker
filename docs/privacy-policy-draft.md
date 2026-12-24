@@ -120,6 +120,33 @@ Notes for whoever edits the page:
 
 (Confirm with the backend how long reports are kept, and put the period here.)
 
+## Add: Location (new section)
+
+> **Location**
+>
+> If you allow it, the app on your Apple Watch uses your location to recognize the field you start on,
+> to record your route while you play or referee, to notice when you come off, go back on or leave the
+> pitch, and to trace a field when you walk its edge. For a match, it starts when you open the start
+> screen, so that GPS is ready at kickoff, and stops if you leave the app before you start. Once a match
+> or a walk has started, it carries on with your wrist down until the match or the walk ends in the app.
+> Indoor matches have no route. Your watch may also suggest starting a match when you are at one of your
+> fields. To do that, the app gives your watch's system the location of up to ten of your fields.
+>
+> The app on your iPhone uses your location to show where you are on the Fields map. If you turn on
+> Share fields, the app sends our server the outlines of your fields, including ones it worked out from
+> where you played. It also looks for fields near you when you open that map, and sends the outlines of
+> those. It doesn't send the position of your iPhone to our server, but the fields it finds near you
+> show roughly where you were, and when. If you turn Share fields off, the app stops sending outlines,
+> apart from any already on their way. The ones already shared stay on our server. What we receive about
+> your matches is listed below.
+>
+> Maps, satellite pictures and field names come from Apple Maps. To get them, your iPhone tells Apple
+> which area to show or look up: the part of the map you are looking at, the area around a field or a
+> match, or, with Share fields on, the area around you. Your route itself isn't sent to Apple Maps.
+>
+> Location is optional. Without it, or with Precise Location turned off, matches are recorded without a
+> route, a heat map or sprints. You can turn it off at any time in the Settings app.
+
 ## Change: What is stored on our server
 
 Check the existing wording still matches. The app sends to the Match Tracks server, only when you
@@ -130,7 +157,8 @@ join or share with a team, or turn on Share fields:
   recognised the pitch, your average position on it, which is relative to the pitch and not a map
   coordinate (a match without GPS, or played indoors, sends none). Your team's members see these, and
   the average position in the team's formation. Also the match's start time, its sport and the field
-  it was played on (a number, not a name), and every event of the match: the goals, cards, flags and
+  it was played on (a number, not a name; if that field's outline has been shared with us, the number
+  shows where you played), and every event of the match: the goals, cards, flags and
   notes you log, and the substitutions, half time, start and end that the app detects.
 - The app doesn't send your route to our server. Routes sent by earlier test versions will be
   deleted when our updated server goes live. The only location the app sends is the outline of a pitch, and only if you turn on Share fields.
