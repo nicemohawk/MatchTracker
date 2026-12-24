@@ -14,7 +14,7 @@ final class LiveStreamer {
     static let messageKey = "liveUpdate"
 
     private var streamTask: Task<Void, Never>?
-    private var sequence = 0
+    private let sequence = LiveSequence(defaults: AppGroupStorage.defaults)
     private var sentTrackCount = 0
     /// Kind last streamed for each event: an event can be changed or undone after it was sent.
     private var sentEventKinds: [UUID: MatchEventKind] = [:]
@@ -27,7 +27,6 @@ final class LiveStreamer {
     /// Starts the send loop. The closure snapshots current match state on the main actor.
     func start(snapshot: @escaping @MainActor @Sendable () -> LiveMatchUpdate?) {
         stop()
-        sequence = 0
         sentTrackCount = 0
         sentEventKinds = [:]
         reportedSendFailure = false
@@ -57,10 +56,7 @@ final class LiveStreamer {
     }
 
     @MainActor
-    var nextSequence: Int {
-        sequence += 1
-        return sequence
-    }
+    var nextSequence: Int { sequence.next() }
 
     /// One guaranteed final update (e.g. carrying matchEnd) before the streamer stops; skips the
     /// cadence gate so it survives an unreachable phone. Takes an already-built update rather than

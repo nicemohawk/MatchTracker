@@ -527,7 +527,8 @@ final class TeamMatchesModel {
     /// This phone's own watch is fresher than the trip through the server.
     private func mergeOwnMatch(_ liveMatches: LiveMatchStore) {
         // Only the team this match is shared with: the other one isn't watching it.
-        guard liveMatches.isLive, let update = liveMatches.latest, SettingsStore.shared.teamCode == teamCode else { return }
+        guard liveMatches.isLive, let update = liveMatches.latest,
+              AppEnvironment.current?.uploads.liveTeamCode(for: update) == teamCode else { return }
         let name = SettingsStore.shared.playerName.isEmpty ? String(localized: "You") : SettingsStore.shared.playerName
         everyonePlaying.removeAll { $0.playerName == name }
         everyonePlaying.append(LivePlayerStatus(playerName: name, updatedAt: update.timestamp,

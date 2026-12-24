@@ -231,6 +231,28 @@ final class MatchRepairTests: XCTestCase {
         XCTAssertTrue(update(nil, sequence: 1, minute: 200, elapsed: 0).startsNewMatch(after: update(nil, sequence: 900, minute: 90, elapsed: 90)))
     }
 
+    func testUpdatesAfterARestartAreNews() throws {
+        let name = "LiveSequence-\(UUID())"
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        func number(at minute: Double) throws -> Int {
+            LiveSequence(defaults: try XCTUnwrap(UserDefaults(suiteName: name))).next(now: at(minute))
+        }
+        let first = try number(at: 0)
+        XCTAssertGreaterThan(try number(at: 0), first, "twice in a second")
+        let last = try number(at: 90)
+        XCTAssertGreaterThan(try number(at: -600), last, "the clock was set back")
+        UserDefaults().removePersistentDomain(forName: name)
+        XCTAssertGreaterThan(try number(at: 91), last, "the stored number is gone")
+        XCTAssertGreaterThan(first, 100_000, "above what builds that counted from 1 have sent")
+    }
+
+    func testAnUpdateSaysWhichTeamTheMatchIsFor() throws {
+        let sent = LiveMatchUpdate(matchID: UUID(), matchStart: at(0), teamCode: "BLUES1", sequence: 1, timestamp: at(1), elapsed: 60, distanceMeters: 0, onPitch: true)
+        let received = try MatchTrackerJSON.decoder().decode(LiveMatchUpdate.self, from: MatchTrackerJSON.encoder().encode(sent))
+        XCTAssertEqual(received.teamCode, "BLUES1")
+        XCTAssertEqual(received.matchStart, at(0))
+    }
+
     func testLiveSprintsOnlyEverCountUp() {
         var counter = LiveSprintCounter()
         let speeds = [2.0, 6, 6, 2, 6, 6.2, 5, 6, 6, 3, 6, 6, 6.1, 12, 12, 12, 2]

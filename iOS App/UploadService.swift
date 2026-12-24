@@ -288,19 +288,31 @@ final class UploadService: ObservableObject {
         // Per-tick relay: skip entirely while the breaker is open so a broken endpoint isn't hit on
         // every live update.
         guard breaker.allowsRequest(), !isHoldingForServerDeletion else { return }
-        guard let client,
-              let teamCode = settings.teamCode.isEmpty ? nil : settings.teamCode,
-              settings.team(teamCode)?.isPending != true,
-              liveRelayPausedUntil[teamCode].map({ $0 < Date() }) ?? true else { return }
-        guard let first = liveRelay.offer(update) else { return }
-        Task { await sendLive(first, client: client, teamCode: teamCode) }
+        guard let client, liveTeamCodeToSend(for: update) != nil, let first = liveRelay.offer(update) else { return }
+        Task { await sendLive(first, client: client) }
+    }
+
+    /// The team that sees this match live: the one it will go to when it's finished. Choosing nobody stops it at once.
+    func liveTeamCode(for update: LiveMatchUpdate) -> String? {
+        let start = update.matchStart ?? update.timestamp.addingTimeInterval(-update.elapsed)
+        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start),
+              settings.team(code)?.isPending != true else { return nil }
+        return code
+    }
+
+    /// The same, unless the server has just said that nobody on that team can watch.
+    private func liveTeamCodeToSend(for update: LiveMatchUpdate) -> String? {
+        guard let code = liveTeamCode(for: update), liveRelayPausedUntil[code].map({ $0 < Date() }) ?? true else { return nil }
+        return code
     }
 
     /// One request at a time: while this is in flight only the newest update that arrives is kept, and
     /// it goes next, so a slow connection never stacks tasks up or delivers an older state late.
-    private func sendLive(_ first: LiveMatchUpdate, client: DeviceRegistrar, teamCode: String) async {
+    private func sendLive(_ first: LiveMatchUpdate, client: DeviceRegistrar) async {
         var current: LiveMatchUpdate? = first
         while let update = current {
+            // Asked for each: the one that waited may be the next match's, and the player may have left the team.
+            guard let teamCode = liveTeamCodeToSend(for: update) else { return liveRelay.cancel() }
             do {
                 let matchUUID = update.matchID ?? deviceScopedLiveMatchID
                 try await client.perform { try await $0.postLive(update, matchUUID: matchUUID, teamCode: teamCode) }
@@ -518,10 +530,14 @@ final class UploadService: ObservableObject {
     /// The team a match goes to, or nil for nobody. The watch may not have heard yet that its player
     /// left a team, and a match can reach the phone long after it was played.
     private func teamCode(for summary: MatchSummary) -> String? {
-        TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode, chosenAt: settings.teamChosenAt,
-                         start: summary.startDate, choices: settings.teamChoices,
+        teamCode(recorded: summary.record?.teamCode, start: summary.startDate, isMissingEvents: summary.record?.isMissingEvents ?? false)
+    }
+
+    private func teamCode(recorded: String?, start: Date, isMissingEvents: Bool = false) -> String? {
+        TeamSharing.code(recorded: recorded, chosen: settings.teamCode, chosenAt: settings.teamChosenAt,
+                         start: start, choices: settings.teamChoices,
                          memberships: settings.teamMemberships, aliases: settings.teamAliases,
-                         isMissingEvents: summary.record?.isMissingEvents ?? false)
+                         isMissingEvents: isMissingEvents)
     }
 
     /// Every code a team's matches may carry, for a team the player is on or has left.

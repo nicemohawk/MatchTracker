@@ -12,9 +12,13 @@ import Foundation
 /// for the watch -> phone link (so the phone can extend its track and event list live); the phone
 /// strips them before relaying to the backend (see `APIClient.postLive`).
 public struct LiveMatchUpdate: Codable, Sendable {
-    /// Which match this belongs to (watch -> phone only): `sequence` starts over with each one.
-    /// Nil from watches that predate it.
+    /// Which match this belongs to (watch -> phone only). Nil from watches that predate it.
     public var matchID: UUID?
+    /// The match's kickoff, and the team the watch believed in then, empty for nobody (watch -> phone only).
+    /// Nil from watches that predate them.
+    public var matchStart: Date?
+    public var teamCode: String?
+    /// Always higher than the one before in the same match (see `LiveSequence`): what isn't is taken for old news.
     public var sequence: Int
     public var timestamp: Date
     public var elapsed: TimeInterval
@@ -33,12 +37,14 @@ public struct LiveMatchUpdate: Codable, Sendable {
     /// Events sent before and undone since (watch -> phone only).
     public var removedEventIDs: [UUID]?
 
-    public init(matchID: UUID? = nil, sequence: Int, timestamp: Date, elapsed: TimeInterval, heartRate: Double? = nil,
+    public init(matchID: UUID? = nil, matchStart: Date? = nil, teamCode: String? = nil, sequence: Int, timestamp: Date, elapsed: TimeInterval, heartRate: Double? = nil,
                 distanceMeters: Double, currentSpeed: Double? = nil, onPitch: Bool,
                 latestPoints: [TrackPoint] = [], newEvents: [MatchEvent] = [],
                 usGoals: Int? = nil, themGoals: Int? = nil, removedEventIDs: [UUID]? = nil) {
         self.removedEventIDs = removedEventIDs
         self.matchID = matchID
+        self.matchStart = matchStart
+        self.teamCode = teamCode
         self.sequence = sequence
         self.timestamp = timestamp
         self.elapsed = elapsed
@@ -54,6 +60,8 @@ public struct LiveMatchUpdate: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case matchID = "match_id"
+        case matchStart = "match_start"
+        case teamCode = "team_code"
         case sequence
         case timestamp
         case elapsed = "elapsed_s"
@@ -82,6 +90,25 @@ public extension LiveMatchUpdate {
     func follows(_ previous: LiveMatchUpdate) -> Bool {
         if let matchID, let previousID = previous.matchID, matchID != previousID { return false }
         return sequence > previous.sequence
+    }
+}
+
+/// Numbers live updates. It counts on from one match and one launch to the next: starting over in a match picked up
+/// after a restart would make all its updates old news, to the phone and to the team.
+public struct LiveSequence {
+    private let defaults: UserDefaults
+    private static let key = "liveSequence"
+
+    public init(defaults: UserDefaults) {
+        self.defaults = defaults
+    }
+
+    /// The seconds since 2001, unless that isn't higher: updates go out more slowly than that, so it is right without the
+    /// stored number too, and the stored number is right when the clock was set back.
+    public func next(now: Date = Date()) -> Int {
+        let number = max(defaults.integer(forKey: Self.key) + 1, Int(now.timeIntervalSinceReferenceDate))
+        defaults.set(number, forKey: Self.key)
+        return number
     }
 }
 
