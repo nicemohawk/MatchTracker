@@ -117,4 +117,20 @@ final class MatchReliabilityChecksTests: XCTestCase {
         XCTAssertTrue(MatchReliabilityChecks.gpsComplete(fixTimes: [], isOutdoor: false, from: start, to: end))
         XCTAssertFalse(MatchReliabilityChecks.gpsComplete(fixTimes: [], isOutdoor: true, from: start, to: end))
     }
+
+    func testTheWatchsCopyStandsInOnlyWhenHealthHasClearlyFewerReadings() {
+        func readings(_ count: Int, bpm: Double) -> [HeartRateSample] {
+            (0..<count).map { HeartRateSample(date: start.addingTimeInterval(Double($0) * 5), bpm: bpm) }
+        }
+        let copy = readings(100, bpm: 150)
+        func source(health count: Int, copy: [HeartRateSample]?) -> Double? {
+            HeartRateSample.moreComplete(health: readings(count, bpm: 120), copy: copy).first?.bpm
+        }
+        XCTAssertEqual(source(health: 0, copy: copy), 150)
+        XCTAssertEqual(source(health: 40, copy: copy), 150, "Health stopped part of the way")
+        XCTAssertEqual(source(health: 95, copy: copy), 120, "about as many: Health's own")
+        XCTAssertEqual(source(health: 100, copy: nil), 120, "a match that wasn't interrupted has no copy")
+        XCTAssertNil(source(health: 0, copy: nil))
+        XCTAssertEqual(HeartRateSample.moreComplete(health: [], copy: copy.reversed()).map(\.date), copy.map(\.date), "in order")
+    }
 }

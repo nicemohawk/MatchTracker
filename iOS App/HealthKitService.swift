@@ -216,7 +216,7 @@ extension HealthKitService {
 
     /// The workout's route, or the record's redundant copy when that is missing or only the tail of
     /// the match. Throws when the route can't be read and there is no copy: that is not the same as
-    /// there being none. Heart rate degrades to none, unless the phone is locked.
+    /// there being none. Heart rate degrades to the watch's copy or none, unless the phone is locked.
     func fetchSamples(for workout: HKWorkout?, record: MatchRecord?, recorded: DateInterval,
                       played: DateInterval) async throws -> MatchSamples {
         async let fetchedHeartRate = fetchHeartRateSeries(from: recorded.start, to: recorded.end)
@@ -241,6 +241,7 @@ extension HealthKitService {
         } catch {
             MatchLog.error("heart rate fetch failed: \(error.localizedDescription)", category: "healthkit")
         }
+        heartRate = HeartRateSample.moreComplete(health: heartRate, copy: record?.recoveredHeartRates)
         return MatchSamples(track: track, heartRate: heartRate, distanceMeters: await distance)
     }
 
