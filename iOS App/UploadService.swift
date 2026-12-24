@@ -561,11 +561,10 @@ final class UploadService: ObservableObject {
         updateCounts()
     }
 
-    /// A match the player deleted is no longer sent, held for a team or waiting offline, under either of its ids.
-    func discardUploads(of summary: MatchSummary) {
+    /// A match the player deleted is no longer sent, held for a team or waiting offline, under any of its ids.
+    func discardUploads(of ids: Set<UUID>) {
         makeQueueIfNeeded()
-        let ids = [summary.id, summary.record?.originalID ?? summary.id]
-        queue?.discardMatches(ids: Set(ids))
+        queue?.discardMatches(ids: ids)
         matchesToOffer.subtract(ids)
         updateCounts()
     }

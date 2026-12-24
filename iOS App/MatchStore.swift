@@ -189,7 +189,7 @@ final class MatchStore: ObservableObject {
     /// Called when a record moved to its workout's id, with the old id and the new one.
     var onMatchMoved: ((UUID, UUID) -> Void)?
     /// Called once a match is deleted, with the match as it was.
-    var onMatchDeleted: ((MatchSummary) -> Void)?
+    var onMatchDeleted: ((Set<UUID>) -> Void)?
     /// Invoked whenever the list has been read again.
     var onRefreshed: (() -> Void)?
 
@@ -1012,15 +1012,16 @@ final class MatchStore: ObservableObject {
             others: rows.filter { $0.id != summary.id })
         // First, and for good: the watch may still send this match, and it mustn't come back.
         // Under the id the watch sent it with as well, if the phone moved it to its workout's id.
-        writtenDownAsDeleted.formUnion([summary.id, summary.record?.originalID ?? summary.id])
-        let isRemembered = AppGroup.deletedMatchRecords.insert(summary.id, summary.record?.originalID ?? summary.id)
+        let deletedIDs = DeletedMatches.ids(of: summary.id, recordFirstID: summary.record?.originalID, in: rows)
+        writtenDownAsDeleted.formUnion(deletedIDs)
+        let isRemembered = AppGroup.deletedMatchRecords.insert(deletedIDs)
         if !isRemembered, mayHide {
             // The list couldn't be written: the match is hidden on this phone instead.
             MatchLog.error("deleted match \(summary.id) not remembered, hiding it", category: "matchstore")
             hiddenMatchIDs.insert(summary.id)
             Self.writeHiddenMatchIDs(hiddenMatchIDs)
         }
-        onMatchDeleted?(summary)
+        onMatchDeleted?(deletedIDs)
         try? FileManager.default.removeItem(at: AppGroup.matchRecordURL(for: summary.id))
         changedDuringRefresh?[summary.id] = .some(nil)
         SidelineVideoStore.shared.removeAll(for: summary.id)

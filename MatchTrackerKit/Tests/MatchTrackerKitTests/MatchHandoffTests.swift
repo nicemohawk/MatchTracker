@@ -234,6 +234,14 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertNil(deleted.currentID(of: chosen, in: [row(record: chosen)]))
     }
 
+    func testDeletingOneOfTwoCopiesKeepsTheOther() {
+        // The watch sent the match under its first id and under its workout's, and the two haven't been joined.
+        let firstID = UUID(), workoutID = UUID()
+        XCTAssertEqual(DeletedMatches.ids(of: workoutID, recordFirstID: firstID, in: [row(firstID), row(workoutID, record: firstID)]), [workoutID])
+        XCTAssertEqual(DeletedMatches.ids(of: workoutID, recordFirstID: firstID, in: [row(workoutID, record: firstID), row()]), [workoutID, firstID])
+        XCTAssertEqual(DeletedMatches.ids(of: firstID, recordFirstID: nil, in: [row(firstID)]), [firstID])
+    }
+
     func testARowBesideADeletedMatchKeepsItsWorkout() {
         let id = UUID(), start = Date(timeIntervalSinceReferenceDate: 0), end = start.addingTimeInterval(3000)
         func covers(_ others: DeletedMatches.Row...) -> Bool {

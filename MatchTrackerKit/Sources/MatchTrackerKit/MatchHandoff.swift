@@ -109,7 +109,10 @@ public struct DeletedMatchRecords: Sendable {
     /// before that brings it back.
     /// - Returns: whether the ids are on disk.
     @discardableResult
-    public func insert(_ ids: UUID...) -> Bool {
+    public func insert(_ ids: UUID...) -> Bool { insert(Set(ids)) }
+
+    @discardableResult
+    public func insert(_ ids: Set<UUID>) -> Bool {
         Self.lock.withLock {
             var known = load() ?? []
             if load() == nil, FileManager.default.fileExists(atPath: file.path) {
@@ -181,6 +184,13 @@ public struct DeletedMatches: Equatable, Sendable {
         if rows.contains(where: { $0.id == chosen }) { return chosen }
         let moved = contains(chosen) ? [] : rows.filter { $0.recordFirstID == chosen }
         return moved.count == 1 ? moved[0].id : nil
+    }
+
+    /// The ids a deletion is written down under: the row's, and the one the watch sent the match with, so that it
+    /// doesn't come back when the watch sends it again. Not when that is another row's: the player kept that one.
+    public static func ids(of id: UUID, recordFirstID: UUID?, in rows: [Row]) -> Set<UUID> {
+        guard let recordFirstID, !rows.contains(where: { $0.id == recordFirstID }) else { return [id] }
+        return [id, recordFirstID]
     }
 
     /// Whether every workout named after a match may be left out with it. Only when no other row can be one of them:
