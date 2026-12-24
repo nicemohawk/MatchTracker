@@ -625,10 +625,11 @@ final class WorkoutManager: NSObject {
     /// Snapshot of live state for the sideline stream; nil ends the current send quietly.
     @MainActor
     private func makeLiveUpdate() -> LiveMatchUpdate? {
-        guard phase == .active else { return nil }
+        // With events missing, a team's goals and playing time would be wrong for good: the match is never sent to correct them.
+        guard phase == .active, !isMissingEarlierEvents else { return nil }
         let deltas = liveStreamer.deltas(track: track, events: events)
         let score = score
-        let hasScore = score.us + score.them > 0 && !isMissingEarlierEvents
+        let hasScore = score.us + score.them > 0
         return LiveMatchUpdate(
             matchID: matchID,
             sequence: liveStreamer.nextSequence,
