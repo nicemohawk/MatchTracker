@@ -281,6 +281,13 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertEqual(nextLaunch.workoutsToRemove(among: workouts, deleted: deleted, hasRecord: { _ in false }), [deletedID])
     }
 
+    func testTheCleanupIsOnlyOnWhenTheLaunchAsksForIt() {
+        XCTAssertFalse(DeletionCleanup.isOn(launchArguments: ["MatchTracker"]))
+        XCTAssertFalse(DeletionCleanup.isOn(launchArguments: ["MatchTracker", "-finishDeletions"]))
+        XCTAssertFalse(DeletionCleanup.isOn(launchArguments: ["MatchTracker", "-finishDeletions", "NO"]))
+        XCTAssertTrue(DeletionCleanup.isOn(launchArguments: ["MatchTracker", "-hasOnboarded", "YES", "-finishDeletions", "YES"]))
+    }
+
     func testNothingIsRemovedWhileTheCleanupIsOff() {
         let id = UUID()
         var launch = DeletionCleanup(isOn: false)

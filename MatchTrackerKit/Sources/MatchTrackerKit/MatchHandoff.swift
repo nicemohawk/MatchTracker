@@ -227,10 +227,12 @@ public struct DeletionCleanup: Sendable {
         }
     }
 
-    /// Off for testers and in the App Store until the removal has been tried on a real iPhone. On in a development build.
-    public static var isOnInThisBuild: Bool {
+    /// Off, until the removal has been tried on a real iPhone: it takes workouts out of the player's Health for good.
+    /// On only for a launch of a development build with `-finishDeletions YES`.
+    public static func isOn(launchArguments: [String]) -> Bool {
         #if DEBUG
-        return true
+        guard let option = launchArguments.firstIndex(of: "-finishDeletions") else { return false }
+        return launchArguments.dropFirst(option + 1).first == "YES"
         #else
         return false
         #endif

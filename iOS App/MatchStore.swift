@@ -125,7 +125,8 @@ final class MatchStore: ObservableObject {
     private var deletedMatches: DeletedMatches { DeletedMatches(writtenDown: writtenDownAsDeleted, hidden: hiddenMatchIDs) }
     /// `AppGroup.deletedMatchRecords`, read at launch and at each refresh.
     private var writtenDownAsDeleted: Set<UUID>
-    private var deletionCleanup = DeletionCleanup(isOn: DeletionCleanup.isOnInThisBuild)
+    private var deletionCleanup = DeletionCleanup(
+        isOn: DeletionCleanup.isOn(launchArguments: ProcessInfo.processInfo.arguments))
     @Published private(set) var isLoading = false
     @Published var loadError: String?
     /// True once a full HealthKit refresh has completed at least once this launch. The Matches list
