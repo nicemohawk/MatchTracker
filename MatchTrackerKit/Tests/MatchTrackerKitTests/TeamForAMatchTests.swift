@@ -12,8 +12,21 @@ final class TeamForAMatchTests: XCTestCase {
     }
 
     private func code(recorded: String? = nil, chosen: String = "", chosenAt: Date? = nil,
-                      memberships: [TeamMembership], aliases: [String: String] = [:]) -> String? {
-        TeamSharing.code(recorded: recorded, chosen: chosen, chosenAt: chosenAt, start: start, memberships: memberships, aliases: aliases)
+                      memberships: [TeamMembership], aliases: [String: String] = [:],
+                      isMissingEvents: Bool = false) -> String? {
+        TeamSharing.code(recorded: recorded, chosen: chosen, chosenAt: chosenAt, start: start, memberships: memberships, aliases: aliases,
+                         isMissingEvents: isMissingEvents)
+    }
+
+    /// Sending by itself, again by hand and Upload All ask `code`; a refresh and joining a team have a list before it.
+    func testAMatchMissingEventsGoesToNobody() {
+        XCTAssertNil(code(chosen: "BLUES1", chosenAt: before, memberships: [team("BLUES1")], isMissingEvents: true))
+        XCTAssertNil(code(recorded: "BLUES1", chosen: "BLUES1", memberships: [team("BLUES1")], isMissingEvents: true))
+        XCTAssertNil(code(recorded: "BLUES1", chosen: "REDS22", chosenAt: after, memberships: [team("BLUES1"), team("REDS22")], isMissingEvents: true), "after a change of team")
+        let match = UUID()
+        XCTAssertTrue(MatchesToOffer.stillToOffer(waiting: [match], sent: [], deleted: [], notForATeam: [match]).isEmpty, "not offered at a refresh")
+        let joined = DeviceTeam(teamCode: "BLUES1", joinCode: nil)
+        XCTAssertTrue(TeamMatchRequeue.matchesToSendAgain([(match, nil)], team: joined, leftAs: "BLUES1", aliases: [:]).isEmpty, "nor sent again on joining")
     }
 
     func testTheChosenTeamWhenItWasChosenBeforeKickoff() {

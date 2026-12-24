@@ -518,11 +518,10 @@ final class UploadService: ObservableObject {
     /// The team a match goes to, or nil for nobody. The watch may not have heard yet that its player
     /// left a team, and a match can reach the phone long after it was played.
     private func teamCode(for summary: MatchSummary) -> String? {
-        // Its goals and playing time are incomplete, and a result given later doesn't correct them for the team.
-        guard summary.record?.isMissingEvents != true else { return nil }
         TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode, chosenAt: settings.teamChosenAt,
                          start: summary.startDate, choices: settings.teamChoices,
-                         memberships: settings.teamMemberships, aliases: settings.teamAliases)
+                         memberships: settings.teamMemberships, aliases: settings.teamAliases,
+                         isMissingEvents: summary.record?.isMissingEvents ?? false)
     }
 
     /// Every code a team's matches may carry, for a team the player is on or has left.
