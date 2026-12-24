@@ -880,10 +880,9 @@ final class MatchStore: ObservableObject {
 
         // The watch writes the match's own id into the workout, so identity beats any guess.
         let workoutsByMatchID = Dictionary(
-            workouts.compactMap { workout in
-                (workout.metadata?[HKMetadataKeyExternalUUID] as? String)
-                    .flatMap(UUID.init(uuidString:)).map { ($0, workout) }
-            }, uniquingKeysWith: { first, second in isDeleted(first) ? second : first })
+            // Not a workout the player deleted: a record that is still here is a row they kept.
+            workouts.filter { !isDeleted($0) }.compactMap { workout in Self.watchID(of: workout).map { ($0, workout) } },
+            uniquingKeysWith: { first, _ in first })
 
         for var record in orphans {
             if let workout = workoutsByMatchID[record.id], let existing = records[workout.uuid] {
@@ -1003,16 +1002,18 @@ final class MatchStore: ObservableObject {
         let summary = matches.first { $0.id == currentID } ?? tapped
         let workout = summary.workout ?? (summary.id == tapped.id ? tapped.workout : nil)
         MatchLog.info("deleting match \(summary.id)", category: "matchstore")
+        let others = rows.filter { $0.id != summary.id }
         // Hiding a workout's own id hides that workout alone. The id the watch gave the match can hide several.
         let isWorkoutID = workout != nil || summary.cached?.hasWorkout == true
             || summary.record?.originalID.map { $0 != summary.id } == true
         let mayHide = isWorkoutID || DeletedMatches.coversEveryWorkout(
             of: summary.id, start: summary.startDate,
             end: max(summary.recordedInterval.end, summary.startDate.addingTimeInterval(summary.duration)),
-            others: rows.filter { $0.id != summary.id })
+            others: others)
         // First, and for good: the watch may still send this match, and it mustn't come back.
         // Under the id the watch sent it with as well, if the phone moved it to its workout's id.
-        let deletedIDs = DeletedMatches.ids(of: summary.id, recordFirstID: summary.record?.originalID, in: rows)
+        let deletedIDs = DeletedMatches.ids(
+            of: summary.id, firstIDs: [summary.record?.originalID, workout.flatMap(Self.watchID(of:))], others: others)
         writtenDownAsDeleted.formUnion(deletedIDs)
         let isRemembered = AppGroup.deletedMatchRecords.insert(deletedIDs)
         if !isRemembered, mayHide {

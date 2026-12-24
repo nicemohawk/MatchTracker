@@ -187,10 +187,12 @@ public struct DeletedMatches: Equatable, Sendable {
     }
 
     /// The ids a deletion is written down under: the row's, and the one the watch sent the match with, so that it
-    /// doesn't come back when the watch sends it again. Not when that is another row's: the player kept that one.
-    public static func ids(of id: UUID, recordFirstID: UUID?, in rows: [Row]) -> Set<UUID> {
-        guard let recordFirstID, !rows.contains(where: { $0.id == recordFirstID }) else { return [id] }
-        return [id, recordFirstID]
+    /// doesn't come back when the watch sends it again. Not when another row has that one too: the player kept that row,
+    /// and what the watch still sends may be its record.
+    public static func ids(of id: UUID, firstIDs: [UUID?], others: [Row]) -> Set<UUID> {
+        Set(firstIDs.compactMap { $0 }.filter { firstID in
+            !others.contains { [$0.id, $0.recordFirstID, $0.workoutFirstID].contains(firstID) }
+        } + [id])
     }
 
     /// Whether every workout named after a match may be left out with it. Only when no other row can be one of them:

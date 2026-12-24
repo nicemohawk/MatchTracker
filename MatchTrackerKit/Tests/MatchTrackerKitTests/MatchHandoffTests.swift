@@ -234,12 +234,19 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertNil(deleted.currentID(of: chosen, in: [row(record: chosen)]))
     }
 
-    func testDeletingOneOfTwoCopiesKeepsTheOther() {
-        // The watch sent the match under its first id and under its workout's, and the two haven't been joined.
+    func testADeletionIsWrittenDownUnderTheIdTheWatchSendsUnlessAnotherRowHasIt() {
         let firstID = UUID(), workoutID = UUID()
-        XCTAssertEqual(DeletedMatches.ids(of: workoutID, recordFirstID: firstID, in: [row(firstID), row(workoutID, record: firstID)]), [workoutID])
-        XCTAssertEqual(DeletedMatches.ids(of: workoutID, recordFirstID: firstID, in: [row(workoutID, record: firstID), row()]), [workoutID, firstID])
-        XCTAssertEqual(DeletedMatches.ids(of: firstID, recordFirstID: nil, in: [row(firstID)]), [firstID])
+        func written(_ firstIDs: UUID?..., others: DeletedMatches.Row...) -> Set<UUID> {
+            DeletedMatches.ids(of: workoutID, firstIDs: firstIDs, others: others)
+        }
+        XCTAssertEqual(written(firstID, firstID, others: row()), [workoutID, firstID])
+        XCTAssertEqual(written(nil, firstID), [workoutID, firstID], "its record hasn't come yet")
+        XCTAssertEqual(written(nil, nil), [workoutID])
+        // The watch sent the match under both ids, and the two haven't been joined.
+        XCTAssertEqual(written(firstID, others: row(firstID)), [workoutID])
+        // The other workout of an interrupted recording, whose record may still come.
+        XCTAssertEqual(written(firstID, others: row(workout: firstID)), [workoutID])
+        XCTAssertEqual(written(firstID, others: row(record: firstID)), [workoutID])
     }
 
     func testARowBesideADeletedMatchKeepsItsWorkout() {
