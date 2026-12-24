@@ -24,6 +24,7 @@ struct TeamView: View {
     @State private var team = TeamModel()
     @State private var path: [TeamDestination] = []
     @State private var selection: TeamDestination? = .leaderboard
+    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     /// What's open on top of the sidebar's selection.
     @State private var detailPath: [TeamDestination] = []
     @State private var sheet: TeamSheet?
@@ -221,7 +222,7 @@ struct TeamView: View {
     // MARK: iPad
 
     private var splitView: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: Binding(get: { selection }, set: { selection = $0; detailPath = [] })) {
                 RemovedPlayerChoiceSection()
                 TeamNotFoundSection(teamCode: code)
@@ -260,6 +261,10 @@ struct TeamView: View {
             .id(selection)
         }
         .navigationSplitViewStyle(.balanced)
+        // The question where new matches go is in the sidebar, so a hidden one opens for it.
+        .onChange(of: settings.isAskingForATeam, initial: true) { _, isAsking in
+            if isAsking { columnVisibility = .all }
+        }
     }
 
     // MARK: Shared pieces

@@ -334,6 +334,8 @@ struct RootTabView: View {
             .tint(Theme.turf)
     }
 
+    private var teamBadge: Int { joinApprovals.waitingCount + (settings.isAskingForATeam ? 1 : 0) }
+
     @ViewBuilder
     private var tabs: some View {
         if #available(iOS 18.0, *) {
@@ -341,7 +343,7 @@ struct RootTabView: View {
                 Tab("Summary", systemImage: "soccerball", value: AppTab.summary) { HomeView(openedMatch: $openedMatch) }
                 Tab("Matches", systemImage: "list.bullet", value: AppTab.matches) { MatchesView() }
                 Tab("Team", systemImage: "person.3.fill", value: AppTab.team) { TeamView() }
-                    .badge(joinApprovals.waitingCount)
+                    .badge(teamBadge)
                 Tab(value: AppTab.search, role: .search) { MatchesView(isSearchTab: true) }
             }
             .modifier(LiveAccessoryPresenter(isLive: liveMatches.isLive, showingLive: $showingLive))
@@ -350,7 +352,7 @@ struct RootTabView: View {
                 HomeView(openedMatch: $openedMatch).tabItem { Label("Summary", systemImage: "soccerball") }.tag(AppTab.summary)
                 MatchesView().tabItem { Label("Matches", systemImage: "list.bullet") }.tag(AppTab.matches)
                 TeamView().tabItem { Label("Team", systemImage: "person.3.fill") }.tag(AppTab.team)
-                    .badge(joinApprovals.waitingCount)
+                    .badge(teamBadge)
             }
         }
     }
