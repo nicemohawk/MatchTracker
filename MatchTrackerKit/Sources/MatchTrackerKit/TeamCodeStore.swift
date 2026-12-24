@@ -13,8 +13,8 @@ public final class TeamCodeStore {
     /// the same code is stored again.
     private let didChange: (String) -> Void
 
-    /// How many choices are kept.
-    public static let choicesKept = 8
+    /// How many choices are kept. Plenty, since a match the player kept to themselves is known only by its pick.
+    public static let choicesKept = 100
 
     public init(defaults: UserDefaults, codeKey: String, chosenAtKey: String, choicesKey: String = "teamChoices",
                 now: @escaping () -> Date = { Date() }, didChange: @escaping (String) -> Void) {
@@ -32,7 +32,7 @@ public final class TeamCodeStore {
     /// When sharing last moved to another team, or to nobody.
     public var chosenAt: Date? { defaults.object(forKey: chosenAtKey) as? Date }
 
-    /// The last few choices, oldest first. What an earlier build saved, a code and the date of its last choice, is one.
+    /// The last choices, oldest first. What an earlier build saved, a code and the date of its last choice, is one.
     public var choices: [TeamChoice] {
         if let data = defaults.data(forKey: choicesKey), let saved = try? JSONDecoder().decode([TeamChoice].self, from: data) { return saved }
         return chosenAt.map { [TeamChoice(code: code, at: $0)] } ?? []
@@ -50,9 +50,15 @@ public final class TeamCodeStore {
 
     /// - Parameter aliases: team codes the server changed, old to new. Moving to the new code of the same team isn't a
     ///   new choice: the date stays, and older matches keep the team they were recorded for.
-    public func store(_ code: String, aliases: [String: String]) {
+    /// - Parameter isPlayersPick: the player chose it, rather than the app for them.
+    public func store(_ code: String, aliases: [String: String], isPlayersPick: Bool = false) {
         let previousCode = self.code
-        guard code != previousCode else { return }
+        guard code != previousCode else {
+            // Already so, but not by the player: their pick is written down as theirs.
+            let date = now()
+            if isPlayersPick { saveChoices(choices.filter { $0.at <= date } + [TeamChoice(code: code, at: date, isPlayersPick: true)]) }
+            return
+        }
         let isNewChoice = TeamSharing.isNewChoice(from: self.code, to: code, aliases: aliases)
         let choices = self.choices
         defaults.set(code, forKey: codeKey)
@@ -60,10 +66,10 @@ public final class TeamCodeStore {
             let date = now()
             defaults.set(date, forKey: chosenAtKey)
             // A clock that was ahead and then corrected: choices dated after now are not from a time that has come.
-            saveChoices(choices.filter { $0.at <= date } + [TeamChoice(code: code, at: date)])
+            saveChoices(choices.filter { $0.at <= date } + [TeamChoice(code: code, at: date, isPlayersPick: isPlayersPick ? true : nil)])
         } else {
             // The same team under another code: the list follows, and no choice was made.
-            saveChoices(choices.map { $0.code == previousCode ? TeamChoice(code: code, at: $0.at) : $0 })
+            saveChoices(choices.map { $0.code == previousCode ? TeamChoice(code: code, at: $0.at, isPlayersPick: $0.isPlayersPick) : $0 })
         }
         didChange(code)
     }

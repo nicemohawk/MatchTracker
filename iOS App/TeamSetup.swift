@@ -666,7 +666,7 @@ struct TeamManageSheet: View {
                 Text("Nobody").tag("")
             }
         } footer: {
-            Text("You can see your teams either way.")
+            Text("You can see your teams either way. If you choose Nobody during a match, the finished match isn't sent to your team, then or later.")
         }
     }
 

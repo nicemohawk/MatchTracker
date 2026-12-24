@@ -13,15 +13,15 @@ final class TeamChosenAtKickoffTests: XCTestCase {
         return (TeamCodeStore(defaults: defaults, codeKey: "teamCode", chosenAtKey: "teamChosenAt", now: { [unowned self] in clock }, didChange: { _ in }), defaults)
     }
 
-    private func choose(_ code: String, at seconds: Double, in store: TeamCodeStore, aliases: [String: String] = [:]) {
+    private func choose(_ code: String, at seconds: Double, in store: TeamCodeStore, aliases: [String: String] = [:], byPlayer: Bool = false) {
         clock = date(seconds)
-        store.store(code, aliases: aliases)
+        store.store(code, aliases: aliases, isPlayersPick: byPlayer)
     }
 
     private func team(_ code: String) -> TeamMembership { TeamMembership(code: code, joinedAt: date(1)) }
 
-    private func team(of store: TeamCodeStore, recorded: String?, start: Double, among teams: [String], aliases: [String: String] = [:]) -> String? {
-        TeamSharing.code(recorded: recorded, chosen: store.code, chosenAt: store.chosenAt, start: date(start), choices: store.choices,
+    private func team(of store: TeamCodeStore, recorded: String?, start: Double, end: Double? = nil, among teams: [String], aliases: [String: String] = [:]) -> String? {
+        TeamSharing.code(recorded: recorded, chosen: store.code, chosenAt: store.chosenAt, start: date(start), end: end.map(date), choices: store.choices,
                          memberships: teams.map(team), aliases: aliases)
     }
 
@@ -105,5 +105,69 @@ final class TeamChosenAtKickoffTests: XCTestCase {
         XCTAssertEqual(store.choices, [TeamChoice(code: "AAAAA1", at: date(10)), TeamChoice(code: "AAAAA1", at: date(100))])
         choose("BBBBB2", at: 200, in: store)
         XCTAssertEqual(team(of: store, recorded: nil, start: 300, among: ["AAAAA1", "BBBBB2"]), "BBBBB2", "the newest choice is the one made last")
+    }
+
+    /// A match from 100 to 200, for a player who chose team A long before.
+    private func matchTeam(_ store: TeamCodeStore) -> String? {
+        team(of: store, recorded: "AAAAA1", start: 100, end: 200, among: ["AAAAA1", "BBBBB2"])
+    }
+
+    func testPickingNobodyDuringAMatchKeepsItFromTheTeam() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store, byPlayer: true)
+        choose("", at: 150, in: store, byPlayer: true)
+        XCTAssertNil(matchTeam(store))
+        choose("AAAAA1", at: 300, in: store, byPlayer: true)
+        XCTAssertNil(matchTeam(store), "a later pick is for later matches")
+        XCTAssertEqual(team(of: store, recorded: "AAAAA1", start: 20, end: 90, among: ["AAAAA1"]), "AAAAA1", "an earlier match keeps its team")
+    }
+
+    func testTheLastPickBeforeTheEndCounts() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store, byPlayer: true)
+        choose("", at: 150, in: store, byPlayer: true)
+        choose("BBBBB2", at: 160, in: store, byPlayer: true)
+        XCTAssertEqual(matchTeam(store), "AAAAA1", "a team again: the one from kickoff")
+        choose("", at: 201, in: store, byPlayer: true)
+        XCTAssertEqual(matchTeam(store), "AAAAA1", "after the end")
+    }
+
+    func testTheAppChoosingNobodyKeepsNothingBack() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store, byPlayer: true)
+        choose("", at: 150, in: store)       // the team waits for its captain
+        XCTAssertEqual(matchTeam(store), "AAAAA1")
+        choose("", at: 160, in: store, byPlayer: true)
+        XCTAssertNil(matchTeam(store), "the player picks what already stood")
+        choose("AAAAA1", at: 170, in: store)
+        XCTAssertNil(matchTeam(store), "the app choosing a team doesn't undo it")
+        choose("AAAAA1", at: 180, in: store, byPlayer: true)
+        XCTAssertEqual(matchTeam(store), "AAAAA1")
+    }
+
+    func testWhoPickedSurvivesATeamsNewCodeAndIsUnknownForAnEarlierBuild() throws {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store, byPlayer: true)
+        choose("AAAAA9", at: 20, in: store, aliases: ["AAAAA1": "AAAAA9"])
+        XCTAssertEqual(store.choices, [TeamChoice(code: "AAAAA9", at: date(10), isPlayersPick: true)])
+        let saved = try JSONDecoder().decode(TeamChoice.self, from: Data(#"{"code":"","at":150}"#.utf8))
+        XCTAssertNil(saved.isPlayersPick)
+    }
+
+    func testAMatchKeptBackStaysSoAfterManyLaterChoices() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store, byPlayer: true)
+        choose("", at: 150, in: store, byPlayer: true)
+        for number in 0..<30 { choose(number.isMultiple(of: 2) ? "BBBBB2" : "AAAAA1", at: 300 + Double(number), in: store) }
+        XCTAssertNil(matchTeam(store))
+    }
+
+    func testPickingWhatAlreadyStoodChangesNothingForAnEarlierMatch() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store)
+        choose("", at: 60, in: store)
+        choose("", at: 150, in: store, byPlayer: true)
+        XCTAssertEqual(store.chosenAt, date(60))
+        XCTAssertEqual(team(of: store, recorded: "AAAAA1", start: 20, end: 90, among: ["AAAAA1"]), "AAAAA1")
     }
 }

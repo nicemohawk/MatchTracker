@@ -12269,13 +12269,13 @@
         }
       }
     },
-    "You can see your teams either way." : {
+    "You can see your teams either way. If you choose Nobody during a match, the finished match isn't sent to your team, then or later." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "You can see your teams either way."
+            "value" : "You can see your teams either way. If you choose Nobody during a match, the finished match isn't sent to your team, then or later."
           }
         }
       }

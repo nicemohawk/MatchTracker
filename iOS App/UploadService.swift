@@ -295,7 +295,7 @@ final class UploadService: ObservableObject {
     /// The team that sees this match live: the one it will go to when it's finished. Choosing nobody stops it at once.
     func liveTeamCode(for update: LiveMatchUpdate) -> String? {
         let start = update.matchStart ?? update.timestamp.addingTimeInterval(-update.elapsed)
-        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start),
+        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start, end: update.timestamp),
               settings.team(code)?.isPending != true else { return nil }
         return code
     }
@@ -537,12 +537,14 @@ final class UploadService: ObservableObject {
     /// The team a match goes to, or nil for nobody. The watch may not have heard yet that its player
     /// left a team, and a match can reach the phone long after it was played.
     private func teamCode(for summary: MatchSummary) -> String? {
-        teamCode(recorded: summary.record?.teamCode, start: summary.startDate, isMissingEvents: summary.record?.isMissingEvents ?? false)
+        teamCode(recorded: summary.record?.teamCode, start: summary.startDate,
+                 end: summary.workout?.endDate ?? summary.record?.endDate ?? summary.startDate.addingTimeInterval(summary.duration),
+                 isMissingEvents: summary.record?.isMissingEvents ?? false)
     }
 
-    private func teamCode(recorded: String?, start: Date, isMissingEvents: Bool = false) -> String? {
+    private func teamCode(recorded: String?, start: Date, end: Date, isMissingEvents: Bool = false) -> String? {
         TeamSharing.code(recorded: recorded, chosen: settings.teamCode, chosenAt: settings.teamChosenAt,
-                         start: start, choices: settings.teamChoices,
+                         start: start, end: end, choices: settings.teamChoices,
                          memberships: settings.teamMemberships, aliases: settings.teamAliases,
                          isMissingEvents: isMissingEvents)
     }
