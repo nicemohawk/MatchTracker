@@ -120,6 +120,17 @@ Notes for whoever edits the page:
 
 (Confirm with the backend how long reports are kept, and put the period here.)
 
+## Add: Location (new section)
+
+> **Location**
+>
+> If you allow it, the app on your Apple Watch uses your location to recognize the field you start on,
+> to record your route during a match, and to trace a field when you walk its edge. The app on your
+> iPhone uses it to show where you are on the map and to find fields nearby. To find and name fields,
+> your iPhone asks Apple Maps about the area around you or around a field. Location is optional:
+> without it, matches are recorded without a route or a heat map. You can turn it off at any time in
+> Settings.
+
 ## Change: What is stored on our server
 
 Check the existing wording still matches. The app sends to the Match Tracks server, only when you
