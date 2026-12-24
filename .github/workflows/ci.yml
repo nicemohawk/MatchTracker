@@ -6,6 +6,8 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # Everything, for the exact commit a build is made from: run it by hand on that branch or tag.
+  workflow_dispatch:
   # Not on push: a pull request's commits would get a second run without a Mac job to judge, and
   # GitHub takes a skipped CI passed on the same commit as a pass.
 
@@ -24,6 +26,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       builds: ${{ steps.changes.outputs.builds }}
+      tests: ${{ steps.changes.outputs.tests }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -36,42 +39,59 @@ jobs:
         run: |
           python3 scripts/ci-checks.py --self-test
           python3 scripts/ci-checks.py
+          python3 scripts/ci-changes.py --self-test
       - name: The Mac check script is there and runnable
         run: test -x scripts/ci-local.sh && bash -n scripts/ci-local.sh
-      - name: Does this change affect the build?
+      - name: What does this change need?
         id: changes
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           STACKED: ${{ github.event.pull_request.base.ref != github.event.repository.default_branch }}
+          EVENT: ${{ github.event_name }}
         run: |
+          everything() { echo "builds=true"; echo "tests=$1"; }
+          # By hand, before a build: all of it, the phone's smoke tests too.
+          if [ "$EVENT" = workflow_dispatch ]; then everything --ui >> "$GITHUB_OUTPUT"; exit 0; fi
           # Compared with another branch, words only says nothing about what would reach master.
-          if [ "$STACKED" = true ]; then echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          changed=$(git diff --name-only --no-renames "$BASE" HEAD)
+          if [ "$STACKED" = true ]; then everything --driving >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then everything --driving >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git -c core.quotepath=off diff --name-only --no-renames "$BASE" HEAD)
           printf '%s\n' "$changed"
-          # Words alone don't need a Mac; everything else, the CI itself included, does.
-          builds=$(printf '%s\n' "$changed" | grep -vE '^(docs/.*|.*\.md|LICENSE)$' | grep -c . || true)
-          echo "builds=$([ "$builds" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          needs=$(printf '%s\n' "$changed" | python3 scripts/ci-changes.py)
+          printf '%s\n' "$needs"
+          grep '^builds=' <<<"$needs" >> "$GITHUB_OUTPUT"
+          case "$needs" in
+            *driving=true*) echo "tests=--driving" ;;
+            *watch=true*) echo "tests=--watch" ;;
+            *) echo "tests=" ;;
+          esac >> "$GITHUB_OUTPUT"
 
   build-and-test:
     name: Kit tests and app builds (mini)
-    # Job level, so an unrelated label event can't cancel a running build; the label is in the group
-    # name too, so an event that will be skipped never cancels one that will run.
+    # First the quick checks: they say which tests this change needs, and a Mac isn't started if they fail.
+    needs: checks
+    # The label is in the group name, so an event that will be skipped never cancels one that will run.
+    # Any other label added after ready-to-merge starts this again, and a push replaces a running
+    # build only once its own quick checks have passed.
     concurrency:
-      group: mac-${{ github.event.pull_request.number }}-${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}
+      group: mac-${{ github.event.pull_request.number || github.sha }}-${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}
       cancel-in-progress: true
     # Only pull requests from this repository: the runner executes their code as Ben's user.
     if: >-
-      contains(github.event.pull_request.labels.*.name, 'ready-to-merge') &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'ready-to-merge') &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macOS, mini]
-    timeout-minutes: 30
+    # The watch tests take up to 45 minutes of it, and only run for the changes in scripts/ci-changes.py.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # No secrets, signing certificates or deploys here. The other UI tests stay out until they pass on the mini.
-      - name: Kit tests, iOS and watch builds, and the launch tests
+      # No secrets, signing certificates or deploys here.
+      - name: Kit tests, iOS and watch builds, and the tests this change needs
+        env:
+          TESTS: ${{ needs.checks.outputs.tests }}
         # exec, so that cancelling the job reaches the script, which then shuts its simulator down.
-        run: exec scripts/ci-local.sh
+        run: exec scripts/ci-local.sh ${TESTS:+"$TESTS"}
 
   # The one check the branch rules require. A skipped Mac job counts as passing on GitHub, so this
   # fails unless the Mac job really ran green, or the change touches nothing that's built.
