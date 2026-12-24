@@ -49,6 +49,10 @@ final class WorkoutManager: NSObject {
     var matchFormat: MatchFormat = .match
     /// Whether goals are being counted, settled when the match starts.
     private(set) var keepsScore = true
+    /// The match went on after its file couldn't be read: goals from before that are missing.
+    private(set) var isMissingEarlierEvents = false
+    /// Said once, when that happens.
+    var showsMissingEventsNotice = false
 
     // MARK: Live metrics (updated on the main queue)
 
@@ -391,6 +395,7 @@ final class WorkoutManager: NSObject {
     }
 
     private static let lowBatteryDeclinedMatchKey = "lowBatteryDeclinedMatchID"
+    private static let missingEventsMatchKey = "missingEventsMatchID"
 
     /// Back to streaming, and not switched on again for this match.
     @MainActor
@@ -1289,6 +1294,8 @@ final class WorkoutManager: NSObject {
         heartRates = []
         batteryAtStart = nil
         recoveredThisMatch = false
+        isMissingEarlierEvents = false
+        showsMissingEventsNotice = false
         lowBatteryMode = false
         lowBatteryModeDeclined = false
         lastCheckpoint = Date()
@@ -1450,6 +1457,7 @@ final class WorkoutManager: NSObject {
             if let recovered = answer.value { handleLateRecovery(recovered) }
             return
         }
+        if let recovered = answer.value, goOnUnread(recovered) { return }
         if let recovered = answer.value {
             let interrupted = interruptedMatch().flatMap { $0.hasEnded || AppGroupStorage.recordingPermission.endsRecording ? nil : $0 }
             switch recovered.asRecovered.step(interrupted: interrupted.map { RecoveredWorkout.Match($0.record) },
@@ -1471,6 +1479,26 @@ final class WorkoutManager: NSObject {
         } else {
             salvageInterruptedMatch()
         }
+    }
+
+    /// The match being played goes on in its workout when its file can't be read, without what was entered before.
+    @MainActor
+    private func goOnUnread(_ recovered: HKWorkoutSession) -> Bool {
+        let workout = recovered.asRecovered
+        guard AppGroupStorage.isInProgressUnreadable, !AppGroupStorage.recordingPermission.endsRecording, let id = workout.matchID,
+              workout.goesOnUnread(isSaved: AppGroupStorage.setAsideMatches.isSaved(id) || AppGroupStorage.finishedRecord(of: workout) != nil,
+                                   isRunning: recovered.state == .running || recovered.state == .paused) else { return false }
+        // Sets the file aside: this match writes to the same one.
+        salvageInterruptedMatch()
+        AppGroupStorage.defaults.set(id.uuidString, forKey: Self.missingEventsMatchKey)
+        var record = MatchRecord(id: id, startDate: workout.start)
+        let format: MatchFormat = recovered.workoutConfiguration.locationType == .indoor ? .indoor : .match
+        record.format = format
+        record.keepsScore = WatchSettings.refereeMode || WatchSettings.keepsScore(format) ? nil : false
+        restore(recovered, saved: record)
+        persistInProgress()
+        showsMissingEventsNotice = true
+        return true
     }
 
     /// A session HealthKit returned after the wait was given up on.
@@ -1579,6 +1607,7 @@ final class WorkoutManager: NSObject {
         recoveredThisMatch = true
         matchID = saved?.id ?? matchID
         lowBatteryModeDeclined = AppGroupStorage.defaults.string(forKey: Self.lowBatteryDeclinedMatchKey) == matchID.uuidString
+        isMissingEarlierEvents = AppGroupStorage.defaults.string(forKey: Self.missingEventsMatchKey) == matchID.uuidString
         matchStartDate = saved?.startDate ?? sessionStart
         fieldID = saved?.fieldID
         matchTeamCode = saved?.teamCode

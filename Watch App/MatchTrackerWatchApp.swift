@@ -124,7 +124,13 @@ struct RootView: View {
             case .countdown:
                 CountdownView()
             case .active:
+                // Over the match, which goes on behind it.
                 SessionView()
+                    .alert("Still recording", isPresented: Bindable(workoutManager).showsMissingEventsNotice) {
+                        Button("OK") {}
+                    } message: {
+                        Text("The score and events from before the restart couldn't be read. You can fix the score after the match.")
+                    }
             case .summary:
                 SummaryView()
             }

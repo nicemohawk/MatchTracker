@@ -55,6 +55,17 @@ final class SetAsideMatchesTests: XCTestCase {
         XCTAssertEqual(filesKept, 0)
     }
 
+    /// It went on under the same id without its file: the player's version stands.
+    func testAMatchThatWentOnWithoutItsFileIsNotSavedTwice() throws {
+        let match = record()
+        try putAside(match, isReadable: true)
+        XCTAssertFalse(setAside.isSaved(match.id))
+        setAside.noteSaved([UUID(), match.id], now: now)
+        XCTAssertTrue(setAside.isSaved(match.id))
+        XCTAssertTrue(setAside.readable(now: now).isEmpty)
+        XCTAssertEqual(filesKept, 0)
+    }
+
     /// Saved under another id, or the app closed before the id was noted: the finished record itself says so.
     func testAMatchWithAFinishedRecordOnTheWatchIsNotSavedAgain() throws {
         let match = record()

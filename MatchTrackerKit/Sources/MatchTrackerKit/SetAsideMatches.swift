@@ -43,6 +43,11 @@ public struct SetAsideMatches: Sendable {
         }
     }
 
+    /// Whether this match was saved, also once its record has left the watch.
+    public func isSaved(_ id: UUID) -> Bool {
+        FileManager.default.fileExists(atPath: savedIDs.appendingPathComponent(id.uuidString).path)
+    }
+
     /// The ones that can be read now and weren't saved otherwise, with when each was last known alive. Drops what was
     /// saved already, and unreadable ones that are too old or too many.
     /// - Parameter isSaved: whether a finished record of this match is on the watch.
@@ -57,7 +62,7 @@ public struct SetAsideMatches: Sendable {
                     if unreadable > Self.limit || now.timeIntervalSince1970 - setAside >= Self.keptFor { try? FileManager.default.removeItem(at: file) }
                     return nil
                 }
-                if FileManager.default.fileExists(atPath: savedIDs.appendingPathComponent(record.id.uuidString).path) || isSaved(record) {
+                if self.isSaved(record.id) || isSaved(record) {
                     try? FileManager.default.removeItem(at: file)
                     return nil
                 }

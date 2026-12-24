@@ -58,6 +58,7 @@ struct SummaryView: View {
         }
         .onAppear {
             field = AppGroupStorage.fieldStore.resolve(recordFieldID: workoutManager.fieldID, track: track)
+            enteredScore = FinalScore(us: workoutManager.score.us, them: workoutManager.score.them)
             promptForFieldIfNeeded()
         }
         .task(id: record?.id) { await analyzeIndoors() }
@@ -92,12 +93,19 @@ struct SummaryView: View {
             .padding(.bottom, 18)
             .background { Cloth(cornerRadius: 14) }
             .padding(.bottom, 6)
+            if workoutManager.isMissingEarlierEvents, workoutManager.keepsScore, workoutManager.finalScore == nil {
+                Label("Check score", systemImage: "exclamationmark.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(WatchTheme.sprint)
+            }
             saveState
         }
     }
 
     private var score: FinalScore? {
         let logged = workoutManager.score
+        // Goals are missing: asked for, not claimed.
+        if workoutManager.isMissingEarlierEvents, !hasSkippedScore { return workoutManager.finalScore }
         return workoutManager.finalScore ?? (logged.us + logged.them > 0 ? FinalScore(us: logged.us, them: logged.them) : nil)
     }
 

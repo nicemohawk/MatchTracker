@@ -224,6 +224,9 @@ private struct LiveStatusLine: View {
         if workoutManager.healthCollectionStalled {
             return Warning(text: String(localized: "No heart rate"), systemImage: "heart.slash.fill")
         }
+        if workoutManager.isMissingEarlierEvents, workoutManager.keepsScore {
+            return Warning(text: String(localized: "Check score"), systemImage: "exclamationmark.circle.fill")
+        }
         return nil
     }
 

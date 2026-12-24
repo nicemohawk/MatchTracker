@@ -379,6 +379,14 @@ final class MatchRepairTests: XCTestCase {
         XCTAssertEqual(workout.match(among: [earlier, moved]), moved, "saved under its workout's id")
     }
 
+    func testAMatchWhoseFileCannotBeReadGoesOnOnlyInItsOwnRunningWorkout() {
+        let own = RecoveredWorkout(matchID: UUID(), start: at(10))
+        XCTAssertTrue(own.goesOnUnread(isSaved: false, isRunning: true))
+        XCTAssertFalse(own.goesOnUnread(isSaved: true, isRunning: true), "a saved match isn't opened again")
+        XCTAssertFalse(own.goesOnUnread(isSaved: false, isRunning: false))
+        XCTAssertFalse(RecoveredWorkout(matchID: nil, start: at(10)).goesOnUnread(isSaved: false, isRunning: true), "without an id it could be another's")
+    }
+
     func testWithoutAnIDItTakesTheOnlyMatchThatStartedThenOrNone() {
         let kickoff = at(10)
         let workout = RecoveredWorkout(matchID: nil, start: kickoff)
