@@ -52,4 +52,18 @@ final class TeamCodeStoreTests: XCTestCase {
         store.store("REDS22", aliases: [:])
         XCTAssertEqual(store.chosenAt, Date(timeIntervalSince1970: 2_000))
     }
+
+    func testAListWithoutTheChosenTeamMovesToTheFirstOnItAndAnEmptyOneToNobody() {
+        let store = store()
+        store.store("BLUES1", aliases: [:])
+        store.followMemberships(["REDS22", "BLUES1"], aliases: [:])
+        XCTAssertEqual(store.code, "BLUES1", "still on the list")
+        store.followMemberships(["REDS22"], aliases: [:])
+        XCTAssertEqual(store.code, "REDS22")
+        clock = Date(timeIntervalSince1970: 2_000)
+        store.followMemberships([], aliases: [:])
+        XCTAssertEqual(store.code, "")
+        XCTAssertEqual(store.chosenAt, clock)
+        XCTAssertEqual(told, ["BLUES1", "REDS22", ""])
+    }
 }

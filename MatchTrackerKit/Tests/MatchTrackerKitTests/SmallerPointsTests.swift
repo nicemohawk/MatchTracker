@@ -128,7 +128,7 @@ final class SmallerPointsTests: XCTestCase {
         XCTAssertTrue(queue.pending.filter { $0.kind == .match }.allSatisfy { !mentions(original.id, $0) && mentions(renewedID, $0) })
     }
 
-    func testANewUUIDForAFieldIsSavedBeforeTheOldOneGoesAndAFailedSaveChangesNothing() throws {
+    func testANewUUIDForAFieldTakesTheOldOnesPlaceOnDiskAndAFailedSaveChangesNothing() throws {
         let folder = directory()
         let store = FieldStore(directory: folder)
         let original = field()
@@ -152,13 +152,22 @@ final class SmallerPointsTests: XCTestCase {
     }
 
     func testAfterACrashBetweenSavingAndDeletingTheNewFieldIsKeptAndTheOldDropped() throws {
-        let store = FieldStore(directory: directory())
+        func ids(onDisk folder: URL) throws -> [UUID] {
+            let reloaded = FieldStore(directory: folder)
+            try reloaded.load()
+            return reloaded.fields.map(\.id)
+        }
+        let folder = directory()
+        let store = FieldStore(directory: folder)
         let old = field(), new = field()
         try store.save(old); try store.save(new)
+        XCTAssertEqual(try ids(onDisk: folder), [old.id, new.id], "the crash left both")
         store.dropReissuedOriginals([old.id: new.id])
         XCTAssertEqual(store.fields.map(\.id), [new.id])
+        XCTAssertEqual(try ids(onDisk: folder), [new.id])
         store.dropReissuedOriginals([old.id: new.id])     // and the new one alone is never dropped
         XCTAssertEqual(store.fields.map(\.id), [new.id])
+        XCTAssertEqual(try ids(onDisk: folder), [new.id])
     }
 
     // MARK: field_busy

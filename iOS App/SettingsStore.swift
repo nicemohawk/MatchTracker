@@ -221,9 +221,7 @@ final class SettingsStore: ObservableObject {
                 defaults.set(data, forKey: Key.teamMemberships)
             }
             // Keep the legacy default-team code in sync for the watch + uploads.
-            if let code = TeamSharing.fallbackCode(chosen: teamCode, among: newValue.map(\.code)) {
-                share(with: code)
-            }
+            storedTeamCode.followMemberships(newValue.map(\.code), aliases: teamAliases)
             if openTeamChoice != nil, RemovedPlayerChoice.afterTeamsChanged(teams: newValue.count, open: openTeamChoice) == nil {
                 openTeamChoice = nil
             }
