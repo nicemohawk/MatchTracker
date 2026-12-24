@@ -292,10 +292,10 @@ final class UploadService: ObservableObject {
         Task { await sendLive(first, client: client) }
     }
 
-    /// The team that sees this match live: the one it will go to when it's finished.
+    /// The team that sees this match live: the one it will go to when it's finished. Choosing nobody stops it at once.
     func liveTeamCode(for update: LiveMatchUpdate) -> String? {
         let start = update.matchStart ?? update.timestamp.addingTimeInterval(-update.elapsed)
-        guard let code = teamCode(recorded: update.teamCode, start: start), settings.team(code)?.isPending != true,
+        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start), settings.team(code)?.isPending != true,
               liveRelayPausedUntil[code].map({ $0 < Date() }) ?? true else { return nil }
         return code
     }
