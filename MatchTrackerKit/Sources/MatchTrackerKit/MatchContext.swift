@@ -58,4 +58,11 @@ public struct HeartRateSample: Codable, Sendable {
         self.date = date
         self.bpm = bpm
     }
+
+    /// Health's readings, or the copy the watch wrote to disk when Health has none or clearly fewer: a match that lost
+    /// its workout session. The same measure as for its route.
+    public static func moreComplete(health: [HeartRateSample], copy: [HeartRateSample]?) -> [HeartRateSample] {
+        guard let copy, Double(copy.count) > Double(health.count) * 1.1 else { return health }
+        return copy.sorted { $0.date < $1.date }
+    }
 }

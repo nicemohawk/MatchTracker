@@ -170,8 +170,9 @@ extension ActivityExport {
             events: detail.events,
             halftime: detail.analytics?.halftime,
             distanceMeters: detail.analytics?.distanceMeters,
-            activeEnergyKilocalories: summary.workout?.statistics(for: HKQuantityType(.activeEnergyBurned))?
-                .sumQuantity().map { $0.doubleValue(for: .kilocalorie()) * detail.playedShare }
+            activeEnergyKilocalories: (summary.workout?.statistics(for: HKQuantityType(.activeEnergyBurned))?
+                .sumQuantity()?.doubleValue(for: .kilocalorie()) ?? summary.record?.recoveredActiveEnergy)
+                .map { $0 * detail.playedShare }
         )
     }
 }
