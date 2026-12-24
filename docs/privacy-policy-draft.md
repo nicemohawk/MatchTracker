@@ -134,8 +134,9 @@ Notes for whoever edits the page:
 > The app on your iPhone uses your location to show where you are on the Fields map. If you turn on
 > Share fields, it also looks for fields near you when you open that map, and sends the outlines of the
 > ones it finds to our server. It doesn't send the position of your iPhone to our server, but the
-> fields it finds are near you, so they show roughly where you were. What we receive about your matches
-> is listed below.
+> fields it finds are near you, so they show roughly where you were. If you turn Share fields off, the
+> app stops sending outlines. The ones already shared stay on our server. What we receive about your
+> matches is listed below.
 >
 > Maps, satellite pictures and field names come from Apple Maps. To get them, your iPhone tells Apple
 > which area to show or look up: the part of the map you are looking at, the area around a field or a
