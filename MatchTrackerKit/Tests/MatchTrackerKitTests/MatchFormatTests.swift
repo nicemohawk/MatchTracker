@@ -352,6 +352,9 @@ final class MatchFormatTests: XCTestCase {
         XCTAssertFalse(whole.keepingEdits(from: copy(recoveryRan: true, detection: 1)).hasEveryEvent, "opened on the phone: its events stay")
         XCTAssertTrue(whole.keepingEdits(from: copy(recoveryRan: false, detection: 1)).hasEveryEvent)
         XCTAssertTrue(whole.keepingEdits(from: copy(recoveryRan: true, detection: nil)).hasEveryEvent, "the new copy's events are used")
+        var cutShort = copy(recoveryRan: false, detection: 1)
+        cutShort.isMissingEvents = true
+        XCTAssertFalse(whole.keepingEdits(from: cutShort).hasEveryEvent)
     }
 
     func testMatchPayloadOmitsFormatWhenNil() throws {
