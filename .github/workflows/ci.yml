@@ -70,8 +70,9 @@ jobs:
     name: Kit tests and app builds (mini)
     # First the quick checks: they say which tests this change needs, and a Mac isn't started if they fail.
     needs: checks
-    # Job level, so an unrelated label event can't cancel a running build; the label is in the group
-    # name too, so an event that will be skipped never cancels one that will run.
+    # The label is in the group name, so an event that will be skipped never cancels one that will run.
+    # Any other label added after ready-to-merge starts this again, and a push replaces a running
+    # build only once its own quick checks have passed.
     concurrency:
       group: mac-${{ github.event.pull_request.number || github.sha }}-${{ contains(github.event.pull_request.labels.*.name, 'ready-to-merge') }}
       cancel-in-progress: true

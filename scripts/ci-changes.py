@@ -26,9 +26,12 @@ DRIVING = CI_ITSELF + (
     "MatchTracker.xcodeproj/",
     "MatchTrackerKit/Package.swift",
     "Watch App/AppGroupStorage.swift",
+    "Watch App/ConnectivityManager.swift",
     "Watch App/ControlsView.swift",
     "Watch App/CountdownView.swift",
+    "Watch App/EventsView.swift",
     "Watch App/Info.plist",
+    "Watch App/LiveStreamer.swift",
     "Watch App/MatchTracker Watch App.entitlements",
     "Watch App/MatchTrackerWatchApp.swift",
     "Watch App/MetricsView.swift",
@@ -38,24 +41,32 @@ DRIVING = CI_ITSELF + (
     "Watch App/StartView.swift",
     "Watch App/SummaryView.swift",
     "Watch App/WatchSettings.swift",
+    "Watch App/WatchTheme.swift",
     "Watch App/WorkoutManager.swift",
+    # The phone takes over a finished match, and the watch then lets go of its copy.
+    "iOS App/ConnectivityManager.swift",
 ) + tuple("MatchTrackerKit/Sources/MatchTrackerKit/" + name for name in (
     "AgeGate.swift",
     "Analytics.swift",
     "AutoSubDetector.swift",
     "FieldModel.swift",
+    "FieldStore.swift",
     "Geometry.swift",
     "GeometrySupport.swift",
     "IndoorSubDetector.swift",
     "MatchCheckpoint.swift",
     "MatchContext.swift",
+    "MatchHandoff.swift",
     "MatchRepair.swift",
     "MotionTrace.swift",
     "PeriodDetector.swift",
     "RouteJournal.swift",
+    "Sharing.swift",
+    "SportProfile.swift",
     "StillPlaying.swift",
     "Track.swift",
     "TrackSmoother.swift",
+    "Units.swift",
 ))
 
 
@@ -85,7 +96,7 @@ def self_test():
     assert names() == []
     assert names("docs/CI.md", "README.md", "MatchTrackerKit/README.md") == []
     assert names("iOS App/SettingsView.swift") == ["builds"]
-    assert names("docs/CI.md", "Watch App/WatchTheme.swift") == ["builds", "watch"]
+    assert names("docs/CI.md", "Watch App/WatchSettingsView.swift") == ["builds", "watch"]
     assert names("MatchTrackerKit/Sources/MatchTrackerKit/Teams.swift") == ["builds", "watch"]
     for path in DRIVING:
         assert names(path + "file" if path.endswith("/") else path) == ["builds", "watch", "driving"], path

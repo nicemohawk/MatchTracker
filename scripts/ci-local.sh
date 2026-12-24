@@ -121,7 +121,8 @@ detail() { # The test count, where the step ran tests.
     [ -n "$counts" ] && echo ": $counts"
 }
 ran_tests() { # step name: xcodebuild also succeeds when it finds no test to run.
-    grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" "$LOGS/$(echo "$1" | tr ' A-Z' '-a-z').log" ||
+    # The last line is the total; each class has a line of its own before it.
+    grep -E "Executed [0-9]+ tests?," "$LOGS/$(echo "$1" | tr ' A-Z' '-a-z').log" | tail -1 | grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" ||
         { SUMMARY+=("FAIL  $1: none ran, or some were skipped"); FAILED=1; }
 }
 simulator() { # name, device type: this repo's long-lived device, made only the first time.
@@ -180,6 +181,8 @@ if [ -f MatchTrackerKit/Package.swift ]; then
         WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
         pair_simulators
         step "Boot simulators" boot_simulators
+        # A cancelled run leaves it allowed, and then the launch tests couldn't see an app that asks too early.
+        location reset
         IOS_BUILT=false
         # Signed for the simulator (the default, which needs no certificate): an unsigned app crashes in CloudKit.
         if step "iOS build" xcodebuild build-for-testing -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
@@ -214,12 +217,13 @@ if [ -f MatchTrackerKit/Package.swift ]; then
             # Without location the tests get no route. Granted, not reset: the pair brings an old answer back after a reset.
             location grant
             driving=(testDrivingOffEndsAtThePitch testDrivingAwayAndBackKeepsTheMatch)
-            watch_tests "Watch smoke tests" -only-testing:"MatchTracker Watch UITests/UnderThirteenTests" \
-                -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" "${driving[@]/#/-skip-testing:MatchTracker Watch UITests/WatchSmokeTests/}"
+            # Whatever isn't left out runs, so a new or renamed class can't be missed.
+            watch_tests "Watch smoke tests" -only-testing:"MatchTracker Watch UITests" \
+                -skip-testing:"MatchTracker Watch UITests/WatchLaunchTests" "${driving[@]/#/-skip-testing:MatchTracker Watch UITests/WatchSmokeTests/}"
             if $RUN_DRIVING; then
                 watch_tests "Watch driving tests" "${driving[@]/#/-only-testing:MatchTracker Watch UITests/WatchSmokeTests/}"
             fi
-            # With the apps still there it holds: the next run's launch tests must not find location allowed.
+            # While the apps are there it holds: the next run's launch tests must not find location allowed.
             location reset
         fi
     else

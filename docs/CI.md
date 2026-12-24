@@ -5,12 +5,14 @@ GitHub-hosted macOS runners aren't used: they burn minutes too fast.
 - **Linux, on every pull request event:** workflow lint (`actionlint`) and `scripts/ci-checks.py` (property lists, privacy manifests, version numbers, no tracked match data, no merge markers, no unsigned test runs).
 - **Mac, on the self-hosted runner on the mini:** `scripts/ci-local.sh` runs the Kit tests, builds both apps and opens them on a paired phone and watch simulator (`LaunchTests`, `WatchLaunchTests`): it fails if a first screen doesn't appear or an app closes just after it. For some changes it also runs the watch's other tests; see below. It runs once per pull request, when the pull request carries the `ready-to-merge` label, and again on later pushes while the label stays. A job skipped for want of the label shows as skipped, which GitHub counts as passing, so check that it actually ran green on the head commit before merging.
 
-The mini job runs more of the watch tests when a pull request could break them. `scripts/ci-changes.py` holds the lists of files, and fails if one of them is renamed or removed without changing the list:
+The mini job runs more of the watch tests when a pull request could break them. `scripts/ci-changes.py` holds the lists of files for `scripts/ci-local.sh` to run by, and fails if one of them is renamed or removed without changing the list:
 
 | The pull request changes | Also runs | Adds about |
 | --- | --- | --- |
-| the watch app or its widgets, its tests, the Kit, the project file or the CI | the watch's smoke tests and `UnderThirteenTests` | 20 minutes |
-| how a match is recorded or ends, those tests, the project file or the CI | also the two tests that drive off the pitch, played in real time | 22 more |
+| the watch app or its widgets, its tests, the Kit, the project file, the workflows or these two scripts | the watch's other tests, except the two below | 20 minutes |
+| what decides how a match is recorded, saved or ended, those tests, the project file, the workflows or these two scripts | also the two tests that drive off the pitch, played in real time | 22 more |
+
+That can hold the mini for about an hour, so add any other label before `ready-to-merge`: one added later starts the job again.
 
 **Before every build**, run everything on GitHub at the exact commit the build is made from: Actions, CI, Run workflow, on that branch or tag (`gh workflow run ci.yml --ref <branch or tag>`). That includes the phone's smoke tests. Check that the run's commit is the one you build.
 
@@ -30,4 +32,4 @@ It ends with a summary block (commit, Xcode, each step, test counts) for the pul
 
 The launch and UI tests use this repository's own paired simulators, made the first time and kept: `MatchTracker-local` and `MatchTracker-local-watch`, or `MatchTracker-ci` and `MatchTracker-ci-watch` on the runner. Afterwards it takes the app off and shuts them down (a cancelled run only shuts them down), but never deletes or erases them, because a new simulator's first boot is slow and heavy. It touches no other simulator. The phone's smoke tests aren't part of the runner job for a pull request: run them locally. The watch tests need the phone app on the paired phone, or watchOS takes the watch app off, which looks like a crash.
 
-Before the watch smoke tests the script grants the location permission on both simulators: without a location fix the tests that drive off the pitch can't pass. It resets it afterwards, so the next launch tests start without an answer. Resetting it before isn't enough, because an old answer comes back when the watch app is installed again. From Xcode, grant it yourself, on the phone and on the watch, for `com.nicemohawk.MatchTracker` and for `com.nicemohawk.MatchTracker.watchkitapp`: `xcrun simctl privacy <simulator> grant location <app>`.
+Before the watch smoke tests the script grants the location permission on both simulators: without a location fix the tests that drive off the pitch can't pass. It resets it afterwards, and at the start in case a run was cancelled, so the launch tests start without an answer. Resetting it before isn't enough, because an old answer comes back when the watch app is installed again. From Xcode, grant it yourself, on the phone and on the watch, for `com.nicemohawk.MatchTracker` and for `com.nicemohawk.MatchTracker.watchkitapp`: `xcrun simctl privacy <simulator> grant location <app>`.
