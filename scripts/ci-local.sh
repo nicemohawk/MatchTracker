@@ -125,6 +125,9 @@ ran_tests() { # step name: xcodebuild also succeeds when it finds no test to run
     grep -E "Executed [0-9]+ tests?," "$LOGS/$(echo "$1" | tr ' A-Z' '-a-z').log" | tail -1 | grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" ||
         { SUMMARY+=("FAIL  $1: none ran, or some were skipped"); FAILED=1; }
 }
+left_out() { # step name, whether it was asked for: asked for and not run is a failure, never a silent pass
+    if $2; then SUMMARY+=("FAIL  $1: should have run, but its build failed"); FAILED=1; else SUMMARY+=("skip  $1: not asked for"); fi
+}
 simulator() { # name, device type: this repo's long-lived device, made only the first time.
     local id
     id=$(xcrun simctl list devices available | sed -nE "s/^ *$1 \(([0-9A-F-]{36})\).*/\1/p" | head -1)
@@ -211,6 +214,8 @@ if [ -f MatchTrackerKit/Package.swift ]; then
                 -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/SmokeTests" -parallel-testing-enabled NO \
                 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
             ran_tests "Phone smoke tests"
+        else
+            left_out "Phone smoke tests" $RUN_PHONE_SMOKE
         fi
         # Always in this order, so a test that leaves something behind shows up the same way every time.
         if $RUN_WATCH && $WATCH_BUILT; then
@@ -222,9 +227,14 @@ if [ -f MatchTrackerKit/Package.swift ]; then
                 -skip-testing:"MatchTracker Watch UITests/WatchLaunchTests" "${driving[@]/#/-skip-testing:MatchTracker Watch UITests/WatchSmokeTests/}"
             if $RUN_DRIVING; then
                 watch_tests "Watch driving tests" "${driving[@]/#/-only-testing:MatchTracker Watch UITests/WatchSmokeTests/}"
+            else
+                left_out "Watch driving tests" false
             fi
             # While the apps are there it holds: the next run's launch tests must not find location allowed.
             location reset
+        else
+            left_out "Watch smoke tests" $RUN_WATCH
+            left_out "Watch driving tests" $RUN_DRIVING
         fi
     else
         SUMMARY+=("skip  iOS and watch builds: --quick")
