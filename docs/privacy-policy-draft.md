@@ -126,17 +126,19 @@ Notes for whoever edits the page:
 >
 > If you allow it, the app on your Apple Watch uses your location to recognize the field you start on,
 > to record your route while you play or referee, to notice when you come off, go back on or leave the
-> pitch, and to trace a field when you walk its edge. It starts when you open the start screen, so that
-> GPS is ready at kickoff, and carries on with your wrist down until the match or the walk ends in the
-> app. Indoor matches have no route. Your watch may also suggest starting a match when you are at one
-> of your fields. To do that, the app gives your watch's system up to ten of your fields.
+> pitch, and to trace a field when you walk its edge. For a match, it starts when you open the start
+> screen, so that GPS is ready at kickoff, and stops if you leave the app before you start. Once a match
+> or a walk has started, it carries on with your wrist down until the match or the walk ends in the app.
+> Indoor matches have no route. Your watch may also suggest starting a match when you are at one of your
+> fields. To do that, the app gives your watch's system the location of up to ten of your fields.
 >
 > The app on your iPhone uses your location to show where you are on the Fields map. If you turn on
-> Share fields, it also looks for fields near you when you open that map, and sends the outlines of the
-> ones it finds to our server. It doesn't send the position of your iPhone to our server, but the
-> fields it finds are near you, so they show roughly where you were. If you turn Share fields off, the
-> app stops sending outlines. The ones already shared stay on our server. What we receive about your
-> matches is listed below.
+> Share fields, the app sends our server the outlines of your fields, including ones it worked out from
+> where you played. It also looks for fields near you when you open that map, and sends the outlines of
+> those. It doesn't send the position of your iPhone to our server, but the fields it finds near you
+> show roughly where you were, and when. If you turn Share fields off, the app stops sending outlines,
+> apart from any already on their way. The ones already shared stay on our server. What we receive about
+> your matches is listed below.
 >
 > Maps, satellite pictures and field names come from Apple Maps. To get them, your iPhone tells Apple
 > which area to show or look up: the part of the map you are looking at, the area around a field or a
