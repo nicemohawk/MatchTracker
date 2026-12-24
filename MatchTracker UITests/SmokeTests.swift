@@ -166,13 +166,17 @@ final class SmokeTests: XCTestCase {
 
     /// Newer matches, such as those a watch test left in Health, can push a row off the screen, and a list only has the rows on it.
     private func find(_ row: XCUIElement) -> Bool {
-        if row.waitForExistence(timeout: 20) { return true }
         // Slowly: a fast swipe can jump past the row, and a row above the screen isn't found.
-        for _ in 0..<30 {
+        var isFound = row.waitForExistence(timeout: 20)
+        for _ in 0..<30 where !isFound {
             app.swipeUp(velocity: .slow)
-            if row.exists { return true }
+            isFound = row.exists
         }
-        return false
+        guard isFound else { return false }
+        // Not under the status bar or the tab bar, where a tap would scroll the list back to its top.
+        if row.frame.midY < app.frame.height * 0.2 { app.swipeDown(velocity: .slow) }
+        if row.frame.midY > app.frame.height * 0.85 { app.swipeUp(velocity: .slow) }
+        return row.exists
     }
 
     private func generateSeason() {
