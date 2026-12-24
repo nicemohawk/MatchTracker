@@ -23,6 +23,7 @@ final class SmokeTests: XCTestCase {
         generateSeason()
 
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
+        showOnlyDemoPark()
         let rows = app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Demo Park'"))
         XCTAssertTrue(find(rows.firstMatch), "The made-up season should be listed")
         rows.firstMatch.tap()
@@ -34,6 +35,7 @@ final class SmokeTests: XCTestCase {
 
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
+        showOnlyDemoPark()
         let scored = app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Won 7 to 0'")).firstMatch
         XCTAssertTrue(find(scored), "The result outlives the app")
 
@@ -47,6 +49,7 @@ final class SmokeTests: XCTestCase {
 
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
+        showOnlyDemoPark()
         XCTAssertTrue(find(rows.firstMatch), "The other matches are still there")
         XCTAssertFalse(scored.exists, "A deleted match stays deleted")
     }
@@ -164,15 +167,39 @@ final class SmokeTests: XCTestCase {
 
     // MARK: - Steps
 
+    /// Matches that watch tests left in Health can fill many screens above the made-up ones.
+    private func showOnlyDemoPark() {
+        let demoPark = app.buttons["Demo Park"]
+        // The menu lists a field once its matches have been worked out.
+        for _ in 0..<6 where !demoPark.exists {
+            app.buttons["Filter"].tap()
+            let field = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Field'")).firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            if demoPark.waitForExistence(timeout: 5) { break }
+            // On the title: closes the menus, and does nothing once they are closed.
+            for _ in 0..<2 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.16)).tap() }
+        }
+        XCTAssertTrue(demoPark.exists, "The filter offers the field of the made-up matches")
+        demoPark.tap()
+        XCTAssertTrue(demoPark.waitForNonExistence(timeout: 5))
+        let row = app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Demo Park'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "The list shows the made-up matches")
+    }
+
     /// Newer matches, such as those a watch test left in Health, can push a row off the screen, and a list only has the rows on it.
     private func find(_ row: XCUIElement) -> Bool {
-        if row.waitForExistence(timeout: 20) { return true }
         // Slowly: a fast swipe can jump past the row, and a row above the screen isn't found.
-        for _ in 0..<30 {
+        var isFound = row.waitForExistence(timeout: 20)
+        for _ in 0..<30 where !isFound {
             app.swipeUp(velocity: .slow)
-            if row.exists { return true }
+            isFound = row.exists
         }
-        return false
+        guard isFound else { return false }
+        // Not under the status bar or the tab bar, where a tap would scroll the list back to its top.
+        if row.frame.midY < app.frame.height * 0.2 { app.swipeDown(velocity: .slow) }
+        if row.frame.midY > app.frame.height * 0.85 { app.swipeUp(velocity: .slow) }
+        return row.exists
     }
 
     private func generateSeason() {
