@@ -13,8 +13,8 @@ public final class TeamCodeStore {
     /// the same code is stored again.
     private let didChange: (String) -> Void
 
-    /// How many choices are kept.
-    public static let choicesKept = 8
+    /// How many choices are kept. Plenty, since a match the player kept to themselves is known only by its pick.
+    public static let choicesKept = 100
 
     public init(defaults: UserDefaults, codeKey: String, chosenAtKey: String, choicesKey: String = "teamChoices",
                 now: @escaping () -> Date = { Date() }, didChange: @escaping (String) -> Void) {

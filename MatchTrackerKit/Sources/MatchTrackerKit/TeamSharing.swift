@@ -64,7 +64,7 @@ public enum TeamSharing {
     /// code, and only if the player had joined by the time the match started. A team that hasn't let this
     /// player in yet is returned: the upload queue holds its matches. A team the player has left is not.
     /// - Parameters:
-    ///   - end: when it ended, or now for one still being played.
+    ///   - end: when it ended, or the time of the update for one still being played.
     ///   - memberships: the teams this phone is on or has asked to join.
     ///   - aliases: team codes the server has changed, old to new.
     ///   - isMissingEvents: its goals and playing time are incomplete (see `MatchRecord.isMissingEvents`). It goes to

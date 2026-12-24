@@ -153,4 +153,21 @@ final class TeamChosenAtKickoffTests: XCTestCase {
         let saved = try JSONDecoder().decode(TeamChoice.self, from: Data(#"{"code":"","at":150}"#.utf8))
         XCTAssertNil(saved.isPlayersPick)
     }
+
+    func testAMatchKeptBackStaysSoAfterManyLaterChoices() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store, byPlayer: true)
+        choose("", at: 150, in: store, byPlayer: true)
+        for number in 0..<30 { choose(number.isMultiple(of: 2) ? "BBBBB2" : "AAAAA1", at: 300 + Double(number), in: store) }
+        XCTAssertNil(matchTeam(store))
+    }
+
+    func testPickingWhatAlreadyStoodChangesNothingForAnEarlierMatch() {
+        let (store, _) = store()
+        choose("AAAAA1", at: 10, in: store)
+        choose("", at: 60, in: store)
+        choose("", at: 150, in: store, byPlayer: true)
+        XCTAssertEqual(store.chosenAt, date(60))
+        XCTAssertEqual(team(of: store, recorded: "AAAAA1", start: 20, end: 90, among: ["AAAAA1"]), "AAAAA1")
+    }
 }

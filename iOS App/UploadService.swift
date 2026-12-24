@@ -295,7 +295,7 @@ final class UploadService: ObservableObject {
     /// The team that sees this match live: the one it will go to when it's finished. Choosing nobody stops it at once.
     func liveTeamCode(for update: LiveMatchUpdate) -> String? {
         let start = update.matchStart ?? update.timestamp.addingTimeInterval(-update.elapsed)
-        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start, end: Date()),
+        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start, end: update.timestamp),
               settings.team(code)?.isPending != true else { return nil }
         return code
     }
@@ -531,7 +531,7 @@ final class UploadService: ObservableObject {
     /// left a team, and a match can reach the phone long after it was played.
     private func teamCode(for summary: MatchSummary) -> String? {
         teamCode(recorded: summary.record?.teamCode, start: summary.startDate,
-                 end: summary.workout?.endDate ?? summary.startDate.addingTimeInterval(summary.duration),
+                 end: summary.workout?.endDate ?? summary.record?.endDate ?? summary.startDate.addingTimeInterval(summary.duration),
                  isMissingEvents: summary.record?.isMissingEvents ?? false)
     }
 
