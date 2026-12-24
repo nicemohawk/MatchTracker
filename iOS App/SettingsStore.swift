@@ -115,10 +115,11 @@ final class SettingsStore: ObservableObject {
     func chooseTeam(_ code: String) {
         openTeamChoice = nil
         chosenBeforeWaiting = ""
-        teamCode = code
+        storedTeamCode.store(code, aliases: teamAliases, isPlayersPick: true)
+        bump()
     }
 
-    /// The last few choices with their dates, oldest first.
+    /// The last choices with their dates, oldest first.
     var teamChoices: [TeamChoice] { storedTeamCode.choices }
 
     /// The one place the team code is stored: the watch is told whenever it really changes.
