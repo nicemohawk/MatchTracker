@@ -411,11 +411,6 @@ final class UploadService: ObservableObject {
     }
 
     private func upload(summaries: [MatchSummary], markUploaded: Bool, onlyToTeams: Bool = false) async {
-        // One left out here is offered when its record arrives, which announces it as new.
-        let summaries = summaries.filter {
-            !MatchesToOffer.waitsForItsRecord(isOurs: $0.isOurs, hasRecord: $0.record != nil,
-                                              end: $0.workout?.endDate ?? $0.startDate.addingTimeInterval($0.duration))
-        }
         let discardCount = discardedAllUploadsCount
         let deletionCount = ServerDataDeletion.requestCount(in: defaults)
         guard !isHoldingForServerDeletion else { return }
@@ -423,6 +418,13 @@ final class UploadService: ObservableObject {
             status = String(localized: "Teams aren't available on this device")
             return
         }
+        let waiting = Set(summaries.filter {
+            MatchesToOffer.waitsForItsRecord(isOurs: $0.isOurs, record: $0.record,
+                                             end: $0.workout?.endDate ?? $0.startDate.addingTimeInterval($0.duration))
+        }.map(\.id))
+        // Offered again after each refresh, until the record is there or the day is over.
+        matchesToOffer.formUnion(waiting)
+        let summaries = summaries.filter { !waiting.contains($0.id) }
         guard !summaries.isEmpty else { return }
         isUploading = true
         defer { isUploading = false }

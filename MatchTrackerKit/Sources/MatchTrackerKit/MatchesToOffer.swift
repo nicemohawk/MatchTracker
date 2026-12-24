@@ -17,10 +17,12 @@ public enum MatchesToOffer {
 
     /// Whether a match isn't sent yet because the watch's record of it, with its events, hasn't arrived: without it the
     /// match would go out with none, and count as sent when the record comes. That holds for a day after the match,
-    /// since a record can also never come. An end later than now is a clock that was wrong, and holds nothing.
-    /// - Parameter isOurs: recorded with Match Tracks. Another app's workout never has a record.
-    public static func waitsForItsRecord(isOurs: Bool, hasRecord: Bool, end: Date, now: Date = Date()) -> Bool {
-        isOurs && !hasRecord && (-300..<86_400).contains(now.timeIntervalSince(end))
+    /// since a record can also never come. An end more than five minutes from now is a wrong clock, and holds nothing.
+    /// - Parameters:
+    ///   - isOurs: recorded with Match Tracks. Another app's workout never has a record.
+    ///   - record: one the iPhone made, for an edit or to leave out the way home, isn't the watch's.
+    public static func waitsForItsRecord(isOurs: Bool, record: MatchRecord?, end: Date, now: Date = Date()) -> Bool {
+        isOurs && (record == nil || record?.startedOnPhone == true) && (-300..<86_400).contains(now.timeIntervalSince(end))
     }
 
     /// The ids an upload may still use after loading: those of matches that have not moved to another id since it began.
@@ -35,7 +37,9 @@ public enum MatchesToOffer {
     ///   - held: the ids the running uploads hold.
     ///   - sent: the ids marked as sent.
     public static func moving(_ waiting: Set<UUID>, from oldID: UUID, to newID: UUID, held: Set<UUID> = [], sent: Set<UUID> = []) -> Set<UUID> {
-        guard waiting.contains(oldID) || (held.contains(oldID) && !sent.contains(oldID)) else { return waiting }
+        // Sent already: the new id, which may have waited for the record, has nothing left to send.
+        if sent.contains(oldID) { return waiting.subtracting([oldID, newID]) }
+        guard waiting.contains(oldID) || held.contains(oldID) else { return waiting }
         return waiting.subtracting([oldID]).union([newID])
     }
 }
