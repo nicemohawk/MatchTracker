@@ -58,7 +58,9 @@ final class RouteRecorder: NSObject {
 
     /// Get a fix before anyone needs it. Foreground only, and cheap to call repeatedly.
     func warmUp() {
-        guard !isArmed, isAuthorized, !isUpdating else { return }
+        guard !isArmed, !isUpdating else { return }
+        // Leaving the app cleared what the start screen says about it.
+        guard isAuthorized else { return refreshSignal() }
         monitor = GPSSignalMonitor(startedAt: Date())
         startUpdates()
         startWatchdog()

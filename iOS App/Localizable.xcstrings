@@ -6378,13 +6378,13 @@
         }
       }
     },
-    "Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them." : {
+    "Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them. That includes fields the app finds near you." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them."
+            "value" : "Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them. That includes fields the app finds near you."
           }
         }
       }
@@ -9217,13 +9217,13 @@
         }
       }
     },
-    "Share this pitch’s outline so teammates and nearby players get it automatically?" : {
+    "Share your fields’ outlines so teammates and nearby players get them automatically?" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Share this pitch’s outline so teammates and nearby players get it automatically?"
+            "value" : "Share your fields’ outlines so teammates and nearby players get them automatically?"
           }
         }
       }
@@ -10859,6 +10859,17 @@
         }
       }
     },
+    "This includes fields the app finds near you. You can turn it off in Settings." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This includes fields the app finds near you. You can turn it off in Settings."
+          }
+        }
+      }
+    },
     "This iPhone can no longer reach our server, so the deletion can’t be sent from here. Write to us and we’ll delete your data." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -12034,6 +12045,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Whole squad"
+          }
+        }
+      }
+    },
+    "With location off here, the watch can’t record routes." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "With location off here, the watch can’t record routes."
           }
         }
       }

@@ -13,7 +13,7 @@
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Match Tracks saves your match as a workout in Health.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Match Tracks uses your location to record your route on the pitch, to trace a field when you walk its edge, and to recognize the field you start a match on.</string>
+	<string>Match Tracks records your route during a match, traces a field when you walk its edge, and recognizes the field you start on. On iPhone it shows where you are on the map and, if you share fields, looks for fields near you.</string>
 	<!-- BOTH keys are required, for different frameworks. WKBackgroundModes/workout-processing
 	     lets HKWorkoutSession start on a physical watch (sim doesn't enforce it). CoreLocation
 	     separately checks UIBackgroundModes/location before allowsBackgroundLocationUpdates —

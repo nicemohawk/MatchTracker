@@ -41,6 +41,14 @@ struct StartView: View {
                         ForEach(MatchFormat.allCases.filter { $0 != likelyFormat }, id: \.self) { format in
                             startButton(format, prominent: false)
                         }
+                        if workoutManager.routeRecorder.signal == .denied {
+                            // Only Settings on the phone showed a switch for it.
+                            Text("Location is off. To turn it on, open Settings on your iPhone, then Privacy & Security, Location Services, Match Tracks.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 4)
+                        }
                     }
 
                     // Training a field walks the touchline with GPS and a workout: only when recording is allowed.
