@@ -99,6 +99,12 @@ enum AppGroupStorage {
         return try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data)
     }
 
+    /// Matches whose file couldn't be read, tried again at each launch.
+    static let setAsideMatches = SetAsideMatches(directory: containerURL.appendingPathComponent("setAsideMatches", isDirectory: true))
+
+    /// There is a match on disk, but not one that can be read.
+    static var isInProgressUnreadable: Bool { isMatchInProgress && loadInProgress() == nil }
+
     /// Whether a match is being recorded (or was, and hasn't been settled yet).
     static var isMatchInProgress: Bool {
         FileManager.default.fileExists(atPath: inProgressMatchURL.path)
@@ -154,6 +160,7 @@ enum AppGroupStorage {
             MatchLog.error("Finished record write failed", category: "workout")
             return nil
         }
+        setAsideMatches.noteSaved([record.id, record.originalID].compactMap { $0 })
         return url
     }
 
