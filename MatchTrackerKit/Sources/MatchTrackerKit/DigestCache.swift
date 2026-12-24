@@ -95,10 +95,13 @@ public extension MatchRecord {
         stripped.track = nil
         stripped.notes = nil
         stripped.motion = nil
+        stripped.recoveredHeartRates = nil
         stripped.reviewedAt = nil
         let encoder = MatchTrackerJSON.encoder()
         encoder.outputFormatting = .sortedKeys
-        return "\(track?.count ?? 0)\(motion == nil ? "" : "m")-" + stableHash((try? encoder.encode(stripped)) ?? Data())
+        // Marked, so a digest from before the copy was read is computed again.
+        let heartRates = recoveredHeartRates.map { "h\($0.count)" } ?? ""
+        return "\(track?.count ?? 0)\(motion == nil ? "" : "m")\(heartRates)-" + stableHash((try? encoder.encode(stripped)) ?? Data())
     }
 }
 

@@ -406,6 +406,23 @@ final class MatchAnalysisTests: XCTestCase {
         XCTAssertFalse(outdated.isCurrent(record.id, record: nil, fields: [field]))
     }
 
+    func testADigestFromBeforeTheWatchsHeartRateWasReadIsComputedAgain() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(3600), fieldID: nil, events: [], teamCode: nil)
+        let digest = MatchDigest(id: record.id, interval: DateInterval(start: start, duration: 3600), format: .match, record: record, analytics: nil)
+        func isCurrent(stamp: String? = nil) -> Bool {
+            var entry = DigestCache.Entry(digest: digest, record: record, center: nil, fields: [])
+            if let stamp { entry.recordStamp = stamp }
+            return DigestCache(entries: [record.id: entry]).isCurrent(record.id, record: record, fields: [])
+        }
+        let earlier = record.digestStamp
+        XCTAssertTrue(earlier.hasPrefix("0-"), "without a copy the stamp is what it always was")
+        record.recoveredHeartRates = [HeartRateSample(date: start, bpm: 140)]
+        XCTAssertTrue(record.digestStamp.hasPrefix("0h1-"))
+        XCTAssertFalse(isCurrent(stamp: earlier))
+        XCTAssertTrue(isCurrent())
+    }
+
     func testOneBadCacheEntryDoesNotCostTheRest() throws {
         let digest = MatchDigest(id: UUID(), startDate: start, endDate: start, format: .match)
         let data = try JSONEncoder().encode(DigestCache(entries: [digest.id: .init(digest: digest, record: nil, center: nil, fields: [])]))

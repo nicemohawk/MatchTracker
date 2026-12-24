@@ -241,7 +241,8 @@ extension HealthKitService {
         } catch {
             MatchLog.error("heart rate fetch failed: \(error.localizedDescription)", category: "healthkit")
         }
-        heartRate = HeartRateSample.moreComplete(health: heartRate, copy: record?.recoveredHeartRates)
+        heartRate = HeartRateSample.moreComplete(
+            health: heartRate, copy: record?.recoveredHeartRates?.filter { recorded.contains($0.date) })
         return MatchSamples(track: track, heartRate: heartRate, distanceMeters: await distance)
     }
 
