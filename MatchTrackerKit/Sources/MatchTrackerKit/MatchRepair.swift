@@ -299,6 +299,15 @@ public struct WorkoutSpan: Sendable {
         record?.hasWatchData == true || (source.map(isOurs) ?? remembered ?? false)
     }
 
+    /// Whether a record without a workout may be taken for this workout's because their times agree. Not when the
+    /// workout is ours and says it belongs to another match: two short recordings can start minutes apart.
+    /// - Parameter watchID: the match's id, which the watch writes into the workouts it saves. Nil when there is none
+    ///   that can be read, and then time is all there is to go by.
+    public static func mayPairByTime(_ record: MatchRecord, watchID: UUID?, source: String) -> Bool {
+        guard let watchID, isOurs(source) else { return true }
+        return watchID == record.id || watchID == record.originalID
+    }
+
     /// Workouts another source's workout already covers.
     public static func duplicates(among spans: [WorkoutSpan]) -> Set<UUID> {
         func preference(_ span: WorkoutSpan) -> (Int, TimeInterval) {

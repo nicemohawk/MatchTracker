@@ -283,7 +283,12 @@ final class MatchStore: ObservableObject {
     }
 
     private func isDeleted(_ workout: HKWorkout) -> Bool {
-        deletedMatches.containsMatch(workout.uuid, firstID: (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:)))
+        deletedMatches.containsMatch(workout.uuid, firstID: Self.watchID(of: workout))
+    }
+
+    /// The match's id, which the watch writes into the workout.
+    private static func watchID(of workout: HKWorkout) -> UUID? {
+        (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:))
     }
 
     func refresh() async {
@@ -895,6 +900,7 @@ final class MatchStore: ObservableObject {
             let candidate = workoutsByMatchID[record.id] ?? workouts
                 // Nor with a workout the player deleted: the record is a match they didn't.
                 .filter { records[$0.uuid] == nil && !isDeleted($0) }
+                .filter { WorkoutSpan.mayPairByTime(record, watchID: Self.watchID(of: $0), source: $0.sourceIdentifier) }
                 .filter { abs($0.startDate.timeIntervalSince(record.startDate)) <= 180 }
                 // Start to end, not `duration`: that excludes pauses, and the record doesn't.
                 .filter { workout in
