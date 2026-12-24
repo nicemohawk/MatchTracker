@@ -56,7 +56,9 @@ final class SmokeTests: XCTestCase {
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         XCTAssertTrue(find(rows.firstMatch), "The other matches are still there")
-        XCTAssertFalse(scored.exists || deleted.exists, "A deleted match stays deleted")
+        // The list starts from what was last saved. A workout left in Health comes back only once Health and its route are read.
+        XCTAssertTrue(scored.waitForNonExistence(timeout: 20) && deleted.waitForNonExistence(timeout: 20), "A deleted match goes")
+        XCTAssertFalse(deleted.waitForExistence(timeout: 20), "A deleted match stays deleted")
     }
 
     func testTabsRender() {
