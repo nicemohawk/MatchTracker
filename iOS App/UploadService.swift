@@ -288,15 +288,21 @@ final class UploadService: ObservableObject {
         // Per-tick relay: skip entirely while the breaker is open so a broken endpoint isn't hit on
         // every live update.
         guard breaker.allowsRequest(), !isHoldingForServerDeletion else { return }
-        guard let client, liveTeamCode(for: update) != nil, let first = liveRelay.offer(update) else { return }
+        guard let client, liveTeamCodeToSend(for: update) != nil, let first = liveRelay.offer(update) else { return }
         Task { await sendLive(first, client: client) }
     }
 
     /// The team that sees this match live: the one it will go to when it's finished. Choosing nobody stops it at once.
     func liveTeamCode(for update: LiveMatchUpdate) -> String? {
         let start = update.matchStart ?? update.timestamp.addingTimeInterval(-update.elapsed)
-        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start), settings.team(code)?.isPending != true,
-              liveRelayPausedUntil[code].map({ $0 < Date() }) ?? true else { return nil }
+        guard !settings.teamCode.isEmpty, let code = teamCode(recorded: update.teamCode, start: start),
+              settings.team(code)?.isPending != true else { return nil }
+        return code
+    }
+
+    /// The same, unless the server has just said that nobody on that team can watch.
+    private func liveTeamCodeToSend(for update: LiveMatchUpdate) -> String? {
+        guard let code = liveTeamCode(for: update), liveRelayPausedUntil[code].map({ $0 < Date() }) ?? true else { return nil }
         return code
     }
 
@@ -306,7 +312,7 @@ final class UploadService: ObservableObject {
         var current: LiveMatchUpdate? = first
         while let update = current {
             // Asked for each: the one that waited may be the next match's, and the player may have left the team.
-            guard let teamCode = liveTeamCode(for: update) else { return liveRelay.cancel() }
+            guard let teamCode = liveTeamCodeToSend(for: update) else { return liveRelay.cancel() }
             do {
                 let matchUUID = update.matchID ?? deviceScopedLiveMatchID
                 try await client.perform { try await $0.postLive(update, matchUUID: matchUUID, teamCode: teamCode) }
