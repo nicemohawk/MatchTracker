@@ -384,6 +384,26 @@ public struct RecoveredWorkout: Sendable {
         belongs(to: match) && (matchID != nil || isResumed)
     }
 
+    /// What to do with it at launch.
+    public enum Step: Equatable, Sendable {
+        /// The match on disk goes on in it.
+        case resume
+        /// It is another match's: finish it, and let the match on disk go on in a workout of its own.
+        case finishAndResumeWithout
+        /// Finish it. The match on disk, if there is one, is over.
+        case finish
+    }
+
+    /// - Parameters:
+    ///   - interrupted: the match on disk that was never ended, if there is one that may go on.
+    ///   - isRecent: it was seen recently enough to go on without its workout.
+    ///   - isRunning: this workout hasn't been stopped.
+    public func step(interrupted: Match?, isRecent: Bool, isRunning: Bool) -> Step {
+        guard let interrupted else { return .finish }
+        if belongs(to: interrupted) { return isRunning ? .resume : .finish }
+        return isRecent ? .finishAndResumeWithout : .finish
+    }
+
     /// When it ended: with its match, unless that isn't after its own start. HealthKit refuses such an end, and the
     /// whole workout would be lost.
     public func end(matchEnd: Date?, workoutEnd: Date?, now: Date) -> Date {

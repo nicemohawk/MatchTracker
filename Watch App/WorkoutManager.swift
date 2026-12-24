@@ -1443,14 +1443,16 @@ final class WorkoutManager: NSObject {
             return
         }
         if let recovered = answer.value {
-            if belongsToInterruptedMatch(recovered) {
+            let interrupted = interruptedMatch().flatMap { $0.hasEnded || AppGroupStorage.recordingPermission.endsRecording ? nil : $0 }
+            switch recovered.asRecovered.step(interrupted: interrupted.map { RecoveredWorkout.Match($0.record) },
+                                              isRecent: interrupted.map(isResumable) ?? false,
+                                              isRunning: recovered.state == .running || recovered.state == .paused) {
+            case .resume:
                 restore(recovered)
-            } else if let interrupted = interruptedMatch(), isResumable(interrupted),
-                      !recovered.asRecovered.belongs(to: RecoveredWorkout.Match(interrupted.record)) {
-                // Another match's workout: it is finished, and the match on disk carries on without it.
+            case .finishAndResumeWithout:
                 settle(recovered)
                 restore(nil)
-            } else {
+            case .finish:
                 // In this order: the workout takes its end and its route from the finished record.
                 salvageInterruptedMatch()
                 settle(recovered)
@@ -1476,13 +1478,6 @@ final class WorkoutManager: NSObject {
         } else {
             settle(late)
         }
-    }
-
-    /// Whether a recovered session is the match on disk, still being played.
-    private func belongsToInterruptedMatch(_ recovered: HKWorkoutSession) -> Bool {
-        guard !AppGroupStorage.recordingPermission.endsRecording, recovered.state == .running || recovered.state == .paused,
-              let interrupted = interruptedMatch(), !interrupted.hasEnded else { return false }
-        return recovered.asRecovered.belongs(to: RecoveredWorkout.Match(interrupted.record))
     }
 
     /// A recovered session whose match is already over: save its workout, never reopen it.

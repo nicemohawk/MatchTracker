@@ -413,6 +413,17 @@ final class MatchRepairTests: XCTestCase {
         XCTAssertFalse(RecoveredWorkout(matchID: nil, start: at(5)).continues(current, isResumed: true))
     }
 
+    func testWhatHappensToAWorkoutFoundAtLaunch() {
+        let onDisk = RecoveredWorkout.Match(id: UUID(), start: at(10))
+        let its = RecoveredWorkout(matchID: onDisk.id, start: at(10)), another = RecoveredWorkout(matchID: UUID(), start: at(9))
+        XCTAssertEqual(its.step(interrupted: onDisk, isRecent: true, isRunning: true), .resume, "the app was closed during a match")
+        XCTAssertEqual(its.step(interrupted: onDisk, isRecent: false, isRunning: true), .resume, "it was running all along")
+        XCTAssertEqual(its.step(interrupted: onDisk, isRecent: true, isRunning: false), .finish)
+        XCTAssertEqual(another.step(interrupted: onDisk, isRecent: true, isRunning: true), .finishAndResumeWithout)
+        XCTAssertEqual(another.step(interrupted: onDisk, isRecent: false, isRunning: true), .finish)
+        XCTAssertEqual(its.step(interrupted: nil, isRecent: false, isRunning: true), .finish, "closed while it was being saved")
+    }
+
     func testPlayingIsNeverLeaving() {
         let recorded = DateInterval(start: at(0), end: at(90))
         for track in [journey([(90, 0, 0, 2.6)]),
