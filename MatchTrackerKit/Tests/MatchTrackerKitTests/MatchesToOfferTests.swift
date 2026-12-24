@@ -44,4 +44,18 @@ final class MatchesToOfferTests: XCTestCase {
         XCTAssertEqual(MatchesToOffer.moving([other], from: watchID, to: workoutID, held: [other], sent: []), [other], "not held")
         XCTAssertEqual(MatchesToOffer.moving([watchID], from: watchID, to: workoutID), [workoutID], "on the list: as before")
     }
+
+    func testAMatchWaitsADayForItsRecord() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func waits(isOurs: Bool = true, hasRecord: Bool = false, hoursSinceTheEnd hours: Double) -> Bool {
+            MatchesToOffer.waitsForItsRecord(isOurs: isOurs, hasRecord: hasRecord, end: now.addingTimeInterval(-hours * 3600), now: now)
+        }
+        XCTAssertTrue(waits(hoursSinceTheEnd: 0))
+        XCTAssertTrue(waits(hoursSinceTheEnd: 23.9))
+        XCTAssertFalse(waits(hoursSinceTheEnd: 24), "it may never come")
+        XCTAssertFalse(waits(hasRecord: true, hoursSinceTheEnd: 0))
+        XCTAssertFalse(waits(isOurs: false, hoursSinceTheEnd: 0), "another app's workout never has one")
+        XCTAssertTrue(waits(hoursSinceTheEnd: -0.05), "a watch a little ahead of the iPhone")
+        XCTAssertFalse(waits(hoursSinceTheEnd: -10), "a wrong clock doesn't hold it for longer")
+    }
 }

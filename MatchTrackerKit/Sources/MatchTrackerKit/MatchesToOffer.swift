@@ -15,6 +15,14 @@ public enum MatchesToOffer {
         waiting.subtracting(sent).subtracting(deleted).subtracting(notForATeam)
     }
 
+    /// Whether a match isn't sent yet because the watch's record of it, with its events, hasn't arrived: without it the
+    /// match would go out with none, and count as sent when the record comes. That holds for a day after the match,
+    /// since a record can also never come. An end later than now is a clock that was wrong, and holds nothing.
+    /// - Parameter isOurs: recorded with Match Tracks. Another app's workout never has a record.
+    public static func waitsForItsRecord(isOurs: Bool, hasRecord: Bool, end: Date, now: Date = Date()) -> Bool {
+        isOurs && !hasRecord && (-300..<86_400).contains(now.timeIntervalSince(end))
+    }
+
     /// The ids an upload may still use after loading: those of matches that have not moved to another id since it began.
     /// A match that moved is offered under its new id at the next refresh.
     public static func stillTheSameMatch(_ ids: [UUID], movedAway: Set<UUID>) -> [UUID] {
