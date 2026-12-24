@@ -406,7 +406,9 @@ public struct RecoveredWorkout: Sendable {
 
     /// When it ended: with its match, unless that isn't after its own start. HealthKit refuses such an end, and the
     /// whole workout would be lost.
-    public func end(matchEnd: Date?, workoutEnd: Date?, now: Date) -> Date {
-        [matchEnd, workoutEnd].compactMap { $0 }.first { $0 > start } ?? now
+    /// - Parameter nextStart: kickoff of the match being played instead. With no end of its own it stops there, or it
+    ///   would run on into that one.
+    public func end(matchEnd: Date?, workoutEnd: Date?, nextStart: Date?, now: Date) -> Date {
+        [matchEnd, workoutEnd, nextStart].compactMap { $0 }.first { $0 > start } ?? now
     }
 }

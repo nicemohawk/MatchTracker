@@ -1448,10 +1448,10 @@ final class WorkoutManager: NSObject {
                                               isRecent: interrupted.map(isResumable) ?? false,
                                               isRunning: recovered.state == .running || recovered.state == .paused) {
             case .resume:
-                restore(recovered)
+                restore(recovered, saved: interrupted?.record)
             case .finishAndResumeWithout:
-                settle(recovered)
-                restore(nil)
+                settle(recovered, nextStart: interrupted?.record.startDate)
+                restore(nil, saved: interrupted?.record)
             case .finish:
                 // In this order: the workout takes its end and its route from the finished record.
                 salvageInterruptedMatch()
@@ -1459,7 +1459,7 @@ final class WorkoutManager: NSObject {
             }
         } else if let interrupted = interruptedMatch(), isResumable(interrupted) {
             // The session is gone (or HealthKit isn't answering), but the match isn't.
-            restore(nil)
+            restore(nil, saved: interrupted.record)
         } else {
             salvageInterruptedMatch()
         }
@@ -1469,20 +1469,21 @@ final class WorkoutManager: NSObject {
     @MainActor
     private func handleLateRecovery(_ late: HKWorkoutSession) {
         guard late !== session else { return }
+        let workout = late.asRecovered, current = RecoveredWorkout.Match(id: matchID, start: matchStartDate)
         if isRecording, session == nil, late.state == .running || late.state == .paused,
-           late.asRecovered.continues(RecoveredWorkout.Match(id: matchID, start: matchStartDate), isResumed: recoveredThisMatch) {
+           workout.continues(current, isResumed: recoveredThisMatch) {
             MatchLog.info("recovery: late session adopted", category: "workout")
             startToken = nil
             sessionLost = false
             attach(late)
         } else {
-            settle(late)
+            settle(late, nextStart: isRecording && workout.matchID != matchID ? matchStartDate : nil)
         }
     }
 
     /// A recovered session whose match is already over: save its workout, never reopen it.
     @MainActor
-    private func settle(_ recovered: HKWorkoutSession) {
+    private func settle(_ recovered: HKWorkoutSession, nextStart: Date? = nil) {
         let builder = recovered.associatedWorkoutBuilder()
         // A field walk's throwaway session, or one that never collected: nothing to save.
         guard recovered.workoutConfiguration.activityType != .walking, builder.startDate != nil,
@@ -1497,7 +1498,7 @@ final class WorkoutManager: NSObject {
         healthSavesInFlight += 1
         let finishing = Task.detached(priority: .userInitiated) { () -> Void? in
             let record = AppGroupStorage.finishedRecord(of: workout)
-            let end = workout.end(matchEnd: record?.endDate, workoutEnd: recovered.endDate, now: Date())
+            let end = workout.end(matchEnd: record?.endDate, workoutEnd: recovered.endDate, nextStart: nextStart, now: Date())
             recovered.stopActivity(with: end)
             try? await Task.sleep(for: .seconds(2))
             do {
@@ -1554,8 +1555,7 @@ final class WorkoutManager: NSObject {
     /// events from the in-progress record, the route from its journal.
     /// Without a session, the match carries on from disk alone and asks HealthKit for a new one.
     @MainActor
-    private func restore(_ recovered: HKWorkoutSession?) {
-        let saved = AppGroupStorage.loadInProgress()
+    private func restore(_ recovered: HKWorkoutSession?, saved: MatchRecord?) {
         let sessionStart = recovered?.startDate ?? saved?.startDate ?? Date()
 
         // Falls back to the config's location type, which distinguishes indoor from outdoor.

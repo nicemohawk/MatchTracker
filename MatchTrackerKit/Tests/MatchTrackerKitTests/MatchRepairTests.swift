@@ -391,9 +391,16 @@ final class MatchRepairTests: XCTestCase {
 
     func testARecoveredWorkoutNeverEndsBeforeItStarts() {
         let workout = RecoveredWorkout(matchID: nil, start: at(10))
-        XCTAssertEqual(workout.end(matchEnd: at(9), workoutEnd: at(11), now: at(20)), at(11))
-        XCTAssertEqual(workout.end(matchEnd: at(10), workoutEnd: nil, now: at(20)), at(20))
-        XCTAssertEqual(workout.end(matchEnd: at(12), workoutEnd: at(11), now: at(20)), at(12), "its match knows best")
+        XCTAssertEqual(workout.end(matchEnd: at(9), workoutEnd: at(11), nextStart: nil, now: at(20)), at(11))
+        XCTAssertEqual(workout.end(matchEnd: at(10), workoutEnd: nil, nextStart: nil, now: at(20)), at(20))
+        XCTAssertEqual(workout.end(matchEnd: at(12), workoutEnd: at(11), nextStart: nil, now: at(20)), at(12), "its match knows best")
+    }
+
+    func testARecoveredWorkoutWithNoEndStopsWhereTheNextMatchStarts() {
+        let workout = RecoveredWorkout(matchID: UUID(), start: at(10))
+        XCTAssertEqual(workout.end(matchEnd: nil, workoutEnd: nil, nextStart: at(12), now: at(20)), at(12))
+        XCTAssertEqual(workout.end(matchEnd: at(11), workoutEnd: nil, nextStart: at(12), now: at(20)), at(11))
+        XCTAssertEqual(workout.end(matchEnd: nil, workoutEnd: nil, nextStart: at(8), now: at(20)), at(20), "the other match began first")
     }
 
     /// Seen in the simulator too: Health answered half a minute late, and the workout of the match before went on in
