@@ -73,6 +73,73 @@ final class SmallerPointsTests: XCTestCase {
         XCTAssertEqual(sentFieldUUIDs().count, 1)
     }
 
+    private func waitingFields(_ queue: UploadQueue) throws -> [FieldModel] {
+        try UploadQueue.payloadDecoder.decode([FieldModel].self, from: XCTUnwrap(queue.pending.first).payloadJSON)
+    }
+
+    func testABusyFieldGoesAgainLaterUnderTheSameUUID() async throws {
+        answer { #"{"rejected_fields":[{"uuid":"\#($0.uppercased())","reason":"field_busy"}]}"# }
+        let folder = directory(), pitch = field()
+        var queue = UploadQueue(directory: folder, client: client(), reissueField: { _, _ in XCTFail("not for this reason"); return nil })
+        try queue.enqueue(fields: [pitch, field()])
+        _ = await queue.flush(); _ = await queue.flush()
+        XCTAssertEqual(sentFieldUUIDs().count, 1, "not again at once")
+        XCTAssertEqual(try waitingFields(queue).map(\.id), [pitch.id], "the other one was taken")
+        XCTAssertGreaterThan(try XCTUnwrap(queue.pending.first).nextAttempt, Date().addingTimeInterval(50))
+
+        // Still waiting after a relaunch, and done once the server takes it.
+        queue = UploadQueue(directory: folder, client: client())
+        queue.makeDue()
+        _ = await queue.flush()
+        XCTAssertEqual(sentFieldUUIDs().map { UUID(uuidString: $0) }, [pitch.id, pitch.id])
+        answer { _ in "{}" }
+        queue.makeDue()
+        _ = await queue.flush()
+        XCTAssertTrue(queue.pending.isEmpty)
+    }
+
+    func testABusyFieldChangedMeanwhileGoesAsItIsNow() async throws {
+        let busy = field()
+        var changed = busy
+        changed.name = "Another Made-up Pitch"
+        let edited = changed, holder = LockedList<UploadQueue>()
+        RoutedURLProtocol.reset { _, _ in
+            try? holder.values.first?.enqueue(fields: [edited])
+            return .init(status: 200, body: #"{"rejected_fields":[{"uuid":"\#(busy.id)","reason":"field_busy"}]}"#)
+        }
+        let queue = UploadQueue(directory: directory(), client: client())
+        try queue.enqueue(fields: [busy])
+        holder.append(queue)
+        _ = await queue.flush()
+        XCTAssertEqual(try waitingFields(queue).map(\.name), [edited.name])
+    }
+
+    func testABusyFieldAndARefusedOneInTheSameBatchBothWait() async throws {
+        let busy = field(), refused = field()
+        RoutedURLProtocol.reset { _, _ in
+            .init(status: 200, body: #"{"rejected_fields":[{"uuid":"\#(busy.id)","reason":"field_busy"},{"uuid":"\#(refused.id)","reason":"different_field"}]}"#)
+        }
+        let queue = UploadQueue(directory: directory(), client: client(), reissueField: { _, new in self.field(new) })
+        try queue.enqueue(fields: [busy, refused])
+        _ = await queue.flush(); _ = await queue.flush()
+        XCTAssertEqual(sentFieldUUIDs().count, 1)
+        XCTAssertEqual(Set(try waitingFields(queue).map(\.id)), [busy.id, try XCTUnwrap(queue.fieldReissues[refused.id])])
+        XCTAssertGreaterThan(try XCTUnwrap(queue.pending.first).nextAttempt, Date().addingTimeInterval(50))
+    }
+
+    func testABusyFieldDoesNotComeBackAfterTheQueueWasEmptied() async throws {
+        let holder = LockedList<UploadQueue>(), pitch = field()
+        RoutedURLProtocol.reset { _, _ in
+            holder.values.first?.discardAll()
+            return .init(status: 200, body: #"{"rejected_fields":[{"uuid":"\#(pitch.id)","reason":"field_busy"}]}"#)
+        }
+        let queue = UploadQueue(directory: directory(), client: client())
+        try queue.enqueue(fields: [pitch])
+        holder.append(queue)
+        _ = await queue.flush()
+        XCTAssertTrue(queue.pending.isEmpty)
+    }
+
     func testTheReissuedUUIDIsRememberedAcrossARelaunch() async throws {
         answer { #"{"rejected_fields":[{"uuid":"\#($0)","reason":"different_field"}]}"# }
         let folder = directory()

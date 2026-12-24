@@ -716,7 +716,7 @@ public final class UploadQueue {
                 case .waitingForApproval, .needsRejoin, .unknown, .notOnTeam, .storedWithoutTeam: continue
                 }
             }
-            var renewedFields: [FieldModel] = []
+            var renewedFields: [FieldModel] = [], busyFields: [FieldModel] = []
             do {
                 switch item.kind {
                 case .match:
@@ -739,12 +739,12 @@ public final class UploadQueue {
                     let fields = try Self.payloadDecoder.decode([FieldModel].self, from: item.payloadJSON)
                     let result = try await client.perform { try await $0.post(fields: fields) }
                     renewedFields = await newUUIDs(for: result.rejectedFields)
+                    let busy = Set(result.rejectedFields.filter { FieldRefusal.isOnlyForNow(reason: $0.reason) }.compactMap { UUID(uuidString: $0.id) })
+                    busyFields = fields.filter { busy.contains($0.id) }
                 }
                 breaker.recordSuccess()
                 // An item queued again with other content while this was on its way keeps the newer content.
-                removeAfterSend(item)
-                // After the batch is gone, because they are queued as the next one.
-                if !renewedFields.isEmpty { try? enqueue(fields: renewedFields) }
+                removeAfterSend(item, renewed: renewedFields, busy: busyFields)
             } catch {
                 // Cut short (a background task ran out of time): not the server's doing, so no backoff.
                 if Task.isCancelled { break }
@@ -755,7 +755,7 @@ public final class UploadQueue {
     }
 
     /// A field the server refused as another field or as taken is sent once more under a new uuid; if that is
-    /// refused too, it stops there. Other refusals are final.
+    /// refused too, it stops there. Other refusals are final, except one that is only for now (see `FieldRefusal`).
     private func newUUIDs(for rejected: [RejectedUpload]) async -> [FieldModel] {
         var renewedFields: [FieldModel] = []
         for field in rejected where FieldRefusal.mayBeSentUnderANewUUID(reason: field.reason) {
@@ -937,11 +937,31 @@ public final class UploadQueue {
 
     /// Takes a sent item off the queue, unless it was queued again with other content meanwhile: that stays, due at once,
     /// and the running flush goes round again to send it.
-    private func removeAfterSend(_ sent: PendingUpload) {
+    /// Fields to be sent again take the place of the batch that was sent, together with what was queued meanwhile:
+    /// - Parameters:
+    ///   - renewed: under a new uuid, at the next flush.
+    ///   - busy: the server can't take them just now. The batch goes in a minute at the earliest, and a copy queued
+    ///     meanwhile stays as it is.
+    private func removeAfterSend(_ sent: PendingUpload, renewed: [FieldModel] = [], busy: [FieldModel] = []) {
         lock.lock()
         defer { lock.unlock() }
         guard let index = storage.firstIndex(where: { $0.id == sent.id }) else { return }
-        guard storage[index].payloadJSON == sent.payloadJSON else {
+        let queuedMeanwhile = storage[index].payloadJSON == sent.payloadJSON ? nil : storage[index]
+        if !renewed.isEmpty || !busy.isEmpty {
+            let waiting = queuedMeanwhile.flatMap { try? Self.payloadDecoder.decode([FieldModel].self, from: $0.payloadJSON) } ?? []
+            let renewedIDs = Set(renewed.map(\.id))
+            var fields = waiting.filter { !renewedIDs.contains($0.id) } + renewed
+            let ids = Set(fields.map(\.id))
+            fields += busy.filter { !ids.contains($0.id) }
+            if let data = try? Self.payloadEncoder.encode(fields) {
+                storage[index] = PendingUpload(id: sent.id, kind: .fields, payloadJSON: data,
+                                               nextAttempt: Date().addingTimeInterval(busy.isEmpty ? 0 : 60))
+                try? writeFile(storage[index])
+                if queuedMeanwhile != nil { flushWasRequestedAgain = true }
+                return
+            }
+        }
+        guard queuedMeanwhile == nil else {
             storage[index].nextAttempt = Date(timeIntervalSince1970: 0)
             try? writeFile(storage[index])
             flushWasRequestedAgain = true
@@ -1077,5 +1097,10 @@ public enum FieldRefusal {
     /// Once more under a new uuid: the server has another field under this one, or the uuid is taken.
     public static func mayBeSentUnderANewUUID(reason: String) -> Bool {
         reason == "different_field" || reason == "uuid_taken"
+    }
+
+    /// The same field again later, under the same uuid: the server can't take it just now.
+    public static func isOnlyForNow(reason: String) -> Bool {
+        reason == "field_busy"
     }
 }
