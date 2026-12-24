@@ -993,13 +993,22 @@ final class MatchStore: ObservableObject {
     /// Delete a match everywhere we can: its on-disk record, its HKWorkout (when HealthKit lets
     /// us), and every in-memory / persisted cache entry. Idempotent — deleting an already-gone
     /// match is a harmless no-op pass over the same steps.
-    func delete(_ summary: MatchSummary) async -> DeleteOutcome {
+    func delete(_ tapped: MatchSummary) async -> DeleteOutcome {
+        // The list may have found its workout since the player tapped it.
+        let summary = matches.first { $0.id == tapped.id }
+            ?? matches.first { $0.record?.originalID == tapped.id } ?? tapped
         MatchLog.info("deleting match \(summary.id)", category: "matchstore")
+        // Without a workout to delete, workouts that come later under its id stay out too.
+        let hidesLaterWorkouts = summary.workout == nil && DeletedMatches.coversEveryWorkout(
+            of: summary.id, start: summary.startDate, end: summary.startDate.addingTimeInterval(summary.duration),
+            others: matches.filter { $0.id != summary.id }.map { other in
+                .init(firstID: other.workout.flatMap(Self.watchID(of:)) ?? other.record?.originalID, start: other.startDate)
+            })
         // First, and for good: the watch may still send this match, and it mustn't come back.
         // Under the id the watch sent it with as well, if the phone moved it to its workout's id.
         writtenDownAsDeleted.formUnion([summary.id, summary.record?.originalID ?? summary.id])
         let isRemembered = AppGroup.deletedMatchRecords.insert(summary.id, summary.record?.originalID ?? summary.id)
-        if !isRemembered {
+        if !isRemembered, summary.workout != nil || hidesLaterWorkouts {
             // The list couldn't be written: the match stays hidden on this phone instead.
             MatchLog.error("deleted match \(summary.id) not remembered, hiding it", category: "matchstore")
             hiddenMatchIDs.insert(summary.id)
@@ -1024,7 +1033,7 @@ final class MatchStore: ObservableObject {
             // delete it with, so hide the id to keep the workout from resurfacing later.
             outcome = .hiddenOnly
         }
-        if outcome == .hiddenOnly {
+        if outcome == .hiddenOnly, summary.workout != nil || hidesLaterWorkouts {
             hiddenMatchIDs.insert(summary.id)
             Self.writeHiddenMatchIDs(hiddenMatchIDs)
         }

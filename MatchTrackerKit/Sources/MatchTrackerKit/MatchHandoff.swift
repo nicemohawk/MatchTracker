@@ -158,6 +158,26 @@ public struct DeletedMatches: Equatable, Sendable {
     public func containsMatch(_ id: UUID, firstID: UUID?) -> Bool {
         contains(id) || firstID.map(hidden.contains) == true
     }
+
+    /// Another match in the list.
+    public struct Row: Sendable {
+        let firstID: UUID?
+        let start: Date
+
+        /// - Parameter firstID: the id the watch gave it at kickoff. Nil when that isn't known.
+        public init(firstID: UUID?, start: Date) {
+            self.firstID = firstID
+            self.start = start
+        }
+    }
+
+    /// Whether every workout named after a match may be left out with it. Only when no other row can be one of them:
+    /// the player deleted the row they chose, not the ones beside it. A row whose first id isn't known counts when it
+    /// starts within an hour of the match, since a recording that was interrupted goes on soon after.
+    public static func coversEveryWorkout(of id: UUID, start: Date, end: Date, others: [Row]) -> Bool {
+        let around = start.addingTimeInterval(-3600)...max(start, end).addingTimeInterval(3600)
+        return !others.contains { $0.firstID.map { $0 == id } ?? around.contains($0.start) }
+    }
 }
 
 // MARK: - Phone
