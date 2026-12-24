@@ -188,7 +188,7 @@ final class MatchStore: ObservableObject {
     var willAnnounceNewMatches: (([MatchSummary]) -> Void)?
     /// Called when a record moved to its workout's id, with the old id and the new one.
     var onMatchMoved: ((UUID, UUID) -> Void)?
-    /// Called once a match is deleted, with the match as it was.
+    /// Called once a match is deleted, with the ids it was written down under.
     var onMatchDeleted: ((Set<UUID>) -> Void)?
     /// Invoked whenever the list has been read again.
     var onRefreshed: (() -> Void)?
@@ -361,8 +361,8 @@ final class MatchStore: ObservableObject {
             let records = adoptOrphanRecords(loadedRecords, workouts: workouts, workoutIDs: workoutIDs)
 
             // Footage filmed during a match is filed under the id the watch gave it at kickoff.
-            for workout in workouts {
-                if let matchID = (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:)) {
+            for workout in workouts where !isDeleted(workout) {
+                if let matchID = Self.watchID(of: workout) {
                     SidelineVideoStore.shared.move(from: matchID, to: workout.uuid)
                 }
             }
