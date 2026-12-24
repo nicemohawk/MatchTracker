@@ -194,7 +194,11 @@ final class UploadService: ObservableObject {
         let reissues = queue.fieldReissues
         fields.dropReissuedOriginals(reissues)
         for (old, new) in reissues { matches.replaceFieldID(old, with: new) }
-        Task { [fields] in await queue.finishInterruptedReissues(fieldIDs: Set(await fields.fields.map(\.id))) }
+        // A field missing from a list that isn't complete is not one that was deleted.
+        Task { [fields] in
+            guard await fields.isComplete else { return }
+            await queue.finishInterruptedReissues(fieldIDs: Set(await fields.fields.map(\.id)))
+        }
         settings.recordEarlierBuildEndingsOnce(queuedTeamCodes: queue.queuedMatchTeamCodes)
         serverDeletion = ServerDataDeletion(defaults: defaults, queue: queue, deviceID: { DeviceRegistration.credentials.deviceID }) { [defaults] in
             try await client.requestServerDeletion(askedBy: ServerDataDeletion.askingDeviceID(in: defaults),

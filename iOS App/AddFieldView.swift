@@ -25,7 +25,7 @@ struct AddFieldView: View {
                 let field = FieldModel(id: UUID(), name: "New Field", createdAt: Date(),
                                        outline: corners.map(Coordinate2D.init), rectangle: rectangle,
                                        source: .trained, observationCount: 0)
-                fields.save(field)
+                fields.save(field, byPlayer: true)
                 dismiss()
                 onAdded(field)
             }
