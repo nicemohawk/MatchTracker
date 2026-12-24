@@ -4,7 +4,9 @@
 #   scripts/ci-local.sh            Linux checks, Kit tests, iOS and watch builds, and both apps opened on this
 #                                  repo's own simulators
 #   scripts/ci-local.sh --quick    Linux checks and Kit tests only: run before every push
-#   scripts/ci-local.sh --ui       also the phone and watch smoke tests, on this repo's own simulators
+#   scripts/ci-local.sh --watch    also the watch's other tests, without the two that drive off the pitch
+#   scripts/ci-local.sh --driving  also those two, which are played in real time
+#   scripts/ci-local.sh --ui       everything: also the phone smoke tests
 #
 # Exits non-zero if any step fails. Ends with a summary block to paste into the pull request.
 set -uo pipefail
@@ -19,12 +21,16 @@ LOGS="$ROOT/build/ci-local/logs"
 # No single step may run longer than this, so a hang can't eat the whole job.
 STEP_LIMIT="${CI_LOCAL_STEP_LIMIT:-1200}"
 RUN_BUILDS=true
-RUN_UI=false
+RUN_PHONE_SMOKE=false
+RUN_WATCH=false
+RUN_DRIVING=false
 case "${1:-}" in
     "") ;;
     --quick) RUN_BUILDS=false ;;
-    --ui) RUN_UI=true ;;
-    *) echo "usage: scripts/ci-local.sh [--quick | --ui]" >&2; exit 2 ;;
+    --watch) RUN_WATCH=true ;;
+    --driving) RUN_WATCH=true; RUN_DRIVING=true ;;
+    --ui) RUN_PHONE_SMOKE=true; RUN_WATCH=true; RUN_DRIVING=true ;;
+    *) echo "usage: scripts/ci-local.sh [--quick | --watch | --driving | --ui]" >&2; exit 2 ;;
 esac
 # The runner and local runs have their own simulators, so neither disturbs the other.
 SIMULATOR="MatchTracker-$([ "${GITHUB_ACTIONS:-}" = true ] && echo ci || echo local)"
@@ -139,6 +145,22 @@ lock_simulators() { # One run at a time: the first to finish would shut them dow
 boot_simulators() { # Before the tests, or xcodebuild boots the phone during the watch's and they sync apps under it.
     xcrun simctl bootstatus "$PHONE_ID" -b && xcrun simctl bootstatus "$WATCH_ID" -b
 }
+location() { # grant or reset, for both apps on both simulators
+    local device app
+    for device in "$PHONE_ID" "$WATCH_ID"; do
+        for app in com.nicemohawk.MatchTracker com.nicemohawk.MatchTracker.watchkitapp; do
+            xcrun simctl privacy "$device" "$1" location "$app" || true
+        done
+    done
+}
+watch_tests() { # name, xcodebuild's test selection...
+    local name=$1; shift
+    # Longer than any other step: these matches are played out.
+    STEP_LIMIT=2400 step "$name" xcodebuild test-without-building -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" \
+        -derivedDataPath "$DERIVED_SIGNED" "$@" -parallel-testing-enabled NO \
+        -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900
+    ran_tests "$name"
+}
 pair_simulators() { # Together, even if the watch is still paired with a phone that's gone.
     local pairs pair
     pairs=$(xcrun simctl list pairs)
@@ -170,34 +192,38 @@ if [ -f MatchTrackerKit/Package.swift ]; then
                 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
             ran_tests "Launch tests"
         fi
+        WATCH_BUILT=false
         # Opened only with the phone app on the paired phone: without it, watchOS takes the watch app off.
         if step "Watch build" xcodebuild build-for-testing -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
             -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests" -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO &&
             $IOS_BUILT; then
+            WATCH_BUILT=true
             step "Watch launch tests" xcodebuild test-without-building -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" \
                 -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchLaunchTests" -parallel-testing-enabled NO \
                 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
             ran_tests "Watch launch tests"
         fi
+        if $RUN_PHONE_SMOKE && $IOS_BUILT; then
+            step "Phone smoke tests" xcodebuild test-without-building -scheme MatchTracker -destination "id=$PHONE_ID" \
+                -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/SmokeTests" -parallel-testing-enabled NO \
+                -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
+            ran_tests "Phone smoke tests"
+        fi
+        # Always in this order, so a test that leaves something behind shows up the same way every time.
+        if $RUN_WATCH && $WATCH_BUILT; then
+            # Without location the tests get no route. Granted, not reset: the pair brings an old answer back after a reset.
+            location grant
+            driving=(testDrivingOffEndsAtThePitch testDrivingAwayAndBackKeepsTheMatch)
+            watch_tests "Watch smoke tests" -only-testing:"MatchTracker Watch UITests/UnderThirteenTests" \
+                -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" "${driving[@]/#/-skip-testing:MatchTracker Watch UITests/WatchSmokeTests/}"
+            if $RUN_DRIVING; then
+                watch_tests "Watch driving tests" "${driving[@]/#/-only-testing:MatchTracker Watch UITests/WatchSmokeTests/}"
+            fi
+            # With the apps still there it holds: the next run's launch tests must not find location allowed.
+            location reset
+        fi
     else
         SUMMARY+=("skip  iOS and watch builds: --quick")
-    fi
-
-    if $RUN_UI; then
-        step "Phone smoke tests" xcodebuild test -scheme MatchTracker -destination "id=$PHONE_ID" -jobs "$BUILD_JOBS" \
-            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/SmokeTests" -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
-        ran_tests "Phone smoke tests"
-        # Without location the tests get no route. Granted, not reset: the pair brings an old answer back after a reset.
-        for simulator in "$PHONE_ID" "$WATCH_ID"; do
-            for app in com.nicemohawk.MatchTracker com.nicemohawk.MatchTracker.watchkitapp; do
-                xcrun simctl privacy "$simulator" grant location "$app" || true
-            done
-        done
-        step "Watch smoke tests" xcodebuild test -scheme "MatchTracker Watch App" -destination "id=$WATCH_ID" -jobs "$BUILD_JOBS" \
-            -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchSmokeTests" -only-testing:"MatchTracker Watch UITests/UnderThirteenTests" -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900
-        ran_tests "Watch smoke tests"
     fi
 elif [ -d "iOS App" ] || grep -q "iOS Widgets" MatchTracker.xcodeproj/project.pbxproj 2>/dev/null; then
     SUMMARY+=("FAIL  The app is here but MatchTrackerKit isn't: nothing was built")
