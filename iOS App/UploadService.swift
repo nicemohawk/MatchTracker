@@ -366,7 +366,7 @@ final class UploadService: ObservableObject {
     private var beingOffered: Set<UUID> = []
 
     /// Matches that arrived from the watch and are not queued yet: Health had stopped sharing them, the app was closed
-    /// before they were offered, or sending wasn't possible. Offered again after each refresh until each is queued
+    /// before they were offered, the watch's record was missing, or sending wasn't possible. Offered again after each refresh until each is queued
     /// or turns out to go to no team. (The key keeps the name it had when it held only the first case.)
     private var matchesToOffer: Set<UUID> {
         get { Set((defaults.stringArray(forKey: "matchesWaitingForHealth") ?? []).compactMap(UUID.init(uuidString:))) }
@@ -430,6 +430,13 @@ final class UploadService: ObservableObject {
             status = String(localized: "Teams aren't available on this device")
             return
         }
+        let waiting = Set(summaries.filter {
+            MatchesToOffer.waitsForItsRecord(isOurs: $0.isOurs, record: $0.record,
+                                             end: $0.workout?.endDate ?? $0.startDate.addingTimeInterval($0.duration))
+        }.map(\.id))
+        // Offered again after each refresh, until the record is there or the day is over.
+        matchesToOffer.formUnion(waiting)
+        let summaries = summaries.filter { !waiting.contains($0.id) }
         guard !summaries.isEmpty else { return }
         isUploading = true
         defer { isUploading = false }
