@@ -11,6 +11,12 @@ import MatchTrackerKit
 final class FieldsModel: ObservableObject {
     let store: FieldStore
     @Published private(set) var fields: [FieldModel] = []
+    /// Whether `fields` is the player's whole list (see `FieldStore.isComplete`). While it isn't, the watch isn't sent the list
+    /// and nothing may take a field that is missing to mean "deleted".
+    @Published private(set) var isComplete = true
+    /// The player has not yet been told that some saved fields couldn't be read.
+    @Published private(set) var hasUnseenLoss = false
+    private static let lossPendingKey = "fieldsLossNoticePending", lossSeenKey = "fieldsLossNoticeSeen"
 
     /// Called after any local change so the connectivity layer can push the updated list to the watch.
     var onFieldsChanged: (() -> Void)?
@@ -20,9 +26,33 @@ final class FieldsModel: ObservableObject {
         reload()
     }
 
+    /// Also when the app becomes active: a list that couldn't be read, such as while the device was locked, is read again.
     func reload() {
         try? store.load()
         fields = store.fields
+        isComplete = store.isComplete
+        let defaults = AppGroup.defaults
+        if store.unreadableFieldCount > 0 {
+            if !defaults.bool(forKey: Self.lossSeenKey) { defaults.set(true, forKey: Self.lossPendingKey) }
+        } else if store.isComplete {
+            defaults.set(false, forKey: Self.lossSeenKey)
+        }
+        hasUnseenLoss = defaults.bool(forKey: Self.lossPendingKey)
+    }
+
+    /// On becoming active, while the list isn't complete: it is read again, and the watch hears of it once it is.
+    func reloadWhileIncomplete() {
+        guard !isComplete else { return }
+        reload()
+        if isComplete { onFieldsChanged?() }
+    }
+
+    /// The Fields list has been in front of the player.
+    func lossNoticeWasSeen() {
+        guard hasUnseenLoss else { return }
+        AppGroup.defaults.set(false, forKey: Self.lossPendingKey)
+        AppGroup.defaults.set(true, forKey: Self.lossSeenKey)
+        hasUnseenLoss = false
     }
 
     func field(id: UUID) -> FieldModel? {
@@ -33,13 +63,22 @@ final class FieldsModel: ObservableObject {
     /// resolved from its location (sports facility → park/area → street) asynchronously.
     private static let placeholderNames: Set<String> = ["", "New Field", "Match Field"]
 
-    func save(_ field: FieldModel, pushToWatch: Bool = true) {
+    /// - Parameter byPlayer: only what the player does themselves (adding a field, adjusting or renaming one) completes a list
+    ///   that couldn't be read in full; a field from the watch, a correction, an automatic name or an import doesn't.
+    func save(_ field: FieldModel, pushToWatch: Bool = true, byPlayer: Bool = false) {
+        do {
+            try store.save(field, completesTheList: byPlayer)
+        } catch {
+            // Refused (the file can't be read now, or can't be set aside first): nothing changed, so nothing is reported on.
+            MatchLog.error("field not saved: the fields file can't be changed now", category: "fields")
+            return
+        }
         MatchLog.info(String(format: "field saved: %.0f×%.0f m, source %@, observations %d",
                              field.rectangle.lengthMeters, field.rectangle.widthMeters,
                              field.source.rawValue, field.observationCount),
                       category: "fields")
-        try? store.save(field)
         fields = store.fields
+        isComplete = store.isComplete
         if pushToWatch { onFieldsChanged?() }
         if Self.placeholderNames.contains(field.name) {
             autoName(fieldID: field.id, center: field.rectangle.center.clCoordinate)
@@ -51,6 +90,7 @@ final class FieldsModel: ObservableObject {
     func reissueUUID(of id: UUID, as newID: UUID) -> FieldModel? {
         guard let renewed = try? store.reissue(id: id, as: newID) else { return nil }
         fields = store.fields
+        isComplete = store.isComplete
         onFieldsChanged?()
         return renewed
     }
@@ -59,6 +99,7 @@ final class FieldsModel: ObservableObject {
     func dropReissuedOriginals(_ reissues: [UUID: UUID]) {
         store.dropReissuedOriginals(reissues)
         fields = store.fields
+        isComplete = store.isComplete
     }
 
     /// Names whatever was saved before the player had said they're 13 or over.
@@ -85,13 +126,19 @@ final class FieldsModel: ObservableObject {
 
     func delete(id: UUID) {
         MatchLog.info("user: deleted field \(id)", category: "fields")
-        try? store.delete(id: id)
+        do { try store.delete(id: id) } catch {
+            MatchLog.error("field not deleted: the fields file can't be changed now", category: "fields")
+            return
+        }
         fields = store.fields
+        isComplete = store.isComplete
         onFieldsChanged?()
     }
 
     /// Encoded field list for the WatchConnectivity application context.
+    /// Nil while the list isn't complete: the watch is then sent no list at all, and keeps its own.
     func encodedFields() -> Data? {
-        try? MatchTrackerJSON.encoder().encode(fields)
+        guard isComplete else { return nil }
+        return try? MatchTrackerJSON.encoder().encode(fields)
     }
 }

@@ -144,6 +144,10 @@ enum WatchSettings {
     }
 
     static func setFormatsWithoutScore(_ formats: [String]) {
+        #if DEBUG
+        // A UI test's launch argument stands, whatever the paired phone sends meanwhile.
+        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[Key.formatsWithoutScore] != nil { return }
+        #endif
         write(\.formatsWithoutScore, Set(formats))
         store(formats, forKey: Key.formatsWithoutScore)
     }
