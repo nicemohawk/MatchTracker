@@ -126,7 +126,7 @@ ran_tests() { # step name: xcodebuild also succeeds when it finds no test to run
         { SUMMARY+=("FAIL  $1: none ran, or some were skipped"); FAILED=1; }
 }
 left_out() { # step name, whether it was asked for: asked for and not run is a failure, never a silent pass
-    if $2; then SUMMARY+=("FAIL  $1: should have run, but its build failed"); FAILED=1; else SUMMARY+=("skip  $1: not asked for"); fi
+    if $2; then SUMMARY+=("FAIL  $1: should have run, but a build it needs failed"); FAILED=1; else SUMMARY+=("skip  $1: not asked for"); fi
 }
 simulator() { # name, device type: this repo's long-lived device, made only the first time.
     local id
@@ -197,6 +197,8 @@ if [ -f MatchTrackerKit/Package.swift ]; then
                 -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker UITests/LaunchTests" -parallel-testing-enabled NO \
                 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
             ran_tests "Launch tests"
+        else
+            left_out "Launch tests" true
         fi
         WATCH_BUILT=false
         # Opened only with the phone app on the paired phone: without it, watchOS takes the watch app off.
@@ -208,6 +210,8 @@ if [ -f MatchTrackerKit/Package.swift ]; then
                 -derivedDataPath "$DERIVED_SIGNED" -only-testing:"MatchTracker Watch UITests/WatchLaunchTests" -parallel-testing-enabled NO \
                 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300
             ran_tests "Watch launch tests"
+        else
+            left_out "Watch launch tests" true
         fi
         if $RUN_PHONE_SMOKE && $IOS_BUILT; then
             step "Phone smoke tests" xcodebuild test-without-building -scheme MatchTracker -destination "id=$PHONE_ID" \
