@@ -183,7 +183,8 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(demoPark.exists, "The filter offers the field of the made-up matches")
         demoPark.tap()
         XCTAssertTrue(demoPark.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["Filter"].value as? String, "On", "The list shows only Demo Park")
+        let filterIsOn = expectation(for: NSPredicate(format: "value == 'On'"), evaluatedWith: app.buttons["Filter"])
+        XCTAssertEqual(XCTWaiter.wait(for: [filterIsOn], timeout: 10), .completed, "The list shows only Demo Park")
     }
 
     /// Newer matches, such as those a watch test left in Health, can push a row off the screen, and a list only has the rows on it.
