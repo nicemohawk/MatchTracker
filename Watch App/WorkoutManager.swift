@@ -632,6 +632,8 @@ final class WorkoutManager: NSObject {
         let hasScore = score.us + score.them > 0
         return LiveMatchUpdate(
             matchID: matchID,
+            matchStart: matchStartDate,
+            teamCode: matchTeamCode,
             sequence: liveStreamer.nextSequence,
             timestamp: Date(),
             elapsed: elapsedTime(at: Date()),
