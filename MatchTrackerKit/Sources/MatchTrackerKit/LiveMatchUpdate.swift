@@ -103,15 +103,12 @@ public struct LiveSequence {
         self.defaults = defaults
     }
 
-    public func next() -> Int {
-        let number = defaults.integer(forKey: Self.key) + 1
+    /// The seconds since 2001, unless that isn't higher: updates go out more slowly than that, so it is right without the
+    /// stored number too, and the stored number is right when the clock was set back.
+    public func next(now: Date = Date()) -> Int {
+        let number = max(defaults.integer(forKey: Self.key) + 1, Int(now.timeIntervalSinceReferenceDate))
         defaults.set(number, forKey: Self.key)
         return number
-    }
-
-    /// Before a launch's first update: the last few numbers may not have been saved when the watch went off.
-    public func skipAhead() {
-        defaults.set(defaults.integer(forKey: Self.key) + 100, forKey: Self.key)
     }
 }
 

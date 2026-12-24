@@ -293,7 +293,7 @@ final class UploadService: ObservableObject {
     }
 
     /// The team that sees this match live: the one it will go to when it's finished.
-    private func liveTeamCode(for update: LiveMatchUpdate) -> String? {
+    func liveTeamCode(for update: LiveMatchUpdate) -> String? {
         let start = update.matchStart ?? update.timestamp.addingTimeInterval(-update.elapsed)
         guard let code = teamCode(recorded: update.teamCode, start: start), settings.team(code)?.isPending != true,
               liveRelayPausedUntil[code].map({ $0 < Date() }) ?? true else { return nil }

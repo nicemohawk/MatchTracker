@@ -27,7 +27,6 @@ final class LiveStreamer {
     /// Starts the send loop. The closure snapshots current match state on the main actor.
     func start(snapshot: @escaping @MainActor @Sendable () -> LiveMatchUpdate?) {
         stop()
-        sequence.skipAhead()
         sentTrackCount = 0
         sentEventKinds = [:]
         reportedSendFailure = false

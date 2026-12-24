@@ -232,21 +232,18 @@ final class MatchRepairTests: XCTestCase {
     }
 
     func testUpdatesAfterARestartAreNews() throws {
-        let name = "LiveSequence-\(UUID())", match = UUID()
+        let name = "LiveSequence-\(UUID())"
         defer { UserDefaults().removePersistentDomain(forName: name) }
-        var sequence = LiveSequence(defaults: try XCTUnwrap(UserDefaults(suiteName: name)))
-        sequence.skipAhead()
-        var latest = update(match, sequence: sequence.next(), minute: 0, elapsed: 0)
-        // Neither the clock nor the time played says anything about the number: paused, and the clock set back.
-        for restart in 1...3 {
-            for _ in 0..<50 {
-                let next = update(match, sequence: sequence.next(), minute: -Double(restart), elapsed: 0)
-                XCTAssertTrue(next.follows(latest))
-                latest = next
-            }
-            sequence = LiveSequence(defaults: try XCTUnwrap(UserDefaults(suiteName: name)))
-            sequence.skipAhead()
+        func number(at minute: Double) throws -> Int {
+            LiveSequence(defaults: try XCTUnwrap(UserDefaults(suiteName: name))).next(now: at(minute))
         }
+        let first = try number(at: 0)
+        XCTAssertGreaterThan(try number(at: 0), first, "twice in a second")
+        let last = try number(at: 90)
+        XCTAssertGreaterThan(try number(at: -600), last, "the clock was set back")
+        UserDefaults().removePersistentDomain(forName: name)
+        XCTAssertGreaterThan(try number(at: 91), last, "the stored number is gone")
+        XCTAssertGreaterThan(first, 100_000, "above what builds that counted from 1 have sent")
     }
 
     func testAnUpdateSaysWhichTeamTheMatchIsFor() throws {
