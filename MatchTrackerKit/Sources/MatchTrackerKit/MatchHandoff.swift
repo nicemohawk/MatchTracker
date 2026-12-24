@@ -227,14 +227,26 @@ public struct DeletionCleanup: Sendable {
         }
     }
 
+    /// Off for testers and in the App Store until the removal has been tried on a real iPhone. On in a development build.
+    public static var isOnInThisBuild: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    private let isOn: Bool
     private var isDone = false
 
-    public init() {}
+    public init(isOn: Bool) {
+        self.isOn = isOn
+    }
 
     /// The workouts to remove from Health. None the second time: this launch has done its part.
     /// - Parameter hasRecord: whether a record is saved on the phone under this id.
     public mutating func workoutsToRemove(among workouts: [Workout], deleted: DeletedMatches, hasRecord: (UUID) -> Bool) -> Set<UUID> {
-        guard !isDone else { return [] }
+        guard isOn, !isDone else { return [] }
         isDone = true
         return Set(workouts.filter { workout in
             deleted.writtenDown.contains(workout.id) && WorkoutSpan.isOurs(workout.sourceIdentifier)
