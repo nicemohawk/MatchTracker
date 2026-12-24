@@ -87,6 +87,8 @@ public struct MatchPayload: Codable, Sendable {
     public var uuid: UUID
     public var recordedAt: Date
     public var events: [MatchEvent]
+    /// True when `events` is everything the watch recorded (`MatchRecord.hasEveryEvent`), left out otherwise.
+    public var eventsComplete: Bool?
     public var fieldUUID: UUID?
     public var teamCode: String?
     public var playerName: String?
@@ -97,10 +99,11 @@ public struct MatchPayload: Codable, Sendable {
     public var format: String?
     public var stats: MatchStats
 
-    public init(uuid: UUID, recordedAt: Date, events: [MatchEvent], fieldUUID: UUID?, teamCode: String?, playerName: String? = nil, sportID: String? = nil, format: String? = nil, stats: MatchStats) {
+    public init(uuid: UUID, recordedAt: Date, events: [MatchEvent], hasEveryEvent: Bool = false, fieldUUID: UUID?, teamCode: String?, playerName: String? = nil, sportID: String? = nil, format: String? = nil, stats: MatchStats) {
         self.uuid = uuid
         self.recordedAt = recordedAt
         self.events = events
+        eventsComplete = hasEveryEvent ? true : nil
         self.fieldUUID = fieldUUID
         self.teamCode = teamCode
         self.playerName = playerName
@@ -114,6 +117,7 @@ public struct MatchPayload: Codable, Sendable {
         case recordedAt = "recorded_at"
         case uuid
         case events
+        case eventsComplete = "events_complete"
         case fieldUUID = "field_uuid"
         case teamCode = "team_code"
         case playerName = "player_name"
@@ -133,6 +137,7 @@ public struct MatchPayload: Codable, Sendable {
         try container.encode(recordedAt, forKey: .recordedAt)
         try container.encode(uuid, forKey: .uuid)
         try container.encode(events, forKey: .events)
+        try container.encodeIfPresent(eventsComplete, forKey: .eventsComplete)
         try container.encodeIfPresent(fieldUUID, forKey: .fieldUUID)
         try container.encodeIfPresent(teamCode, forKey: .teamCode)
         try container.encodeIfPresent(playerName, forKey: .playerName)
@@ -147,6 +152,7 @@ public struct MatchPayload: Codable, Sendable {
         recordedAt = try container.decode(Date.self, forKey: .recordedAt)
         uuid = try container.decode(UUID.self, forKey: .uuid)
         events = try container.decodeIfPresent([MatchEvent].self, forKey: .events) ?? []
+        eventsComplete = try container.decodeIfPresent(Bool.self, forKey: .eventsComplete)
         fieldUUID = try container.decodeIfPresent(UUID.self, forKey: .fieldUUID)
         teamCode = try container.decodeIfPresent(String.self, forKey: .teamCode)
         playerName = try container.decodeIfPresent(String.self, forKey: .playerName)
