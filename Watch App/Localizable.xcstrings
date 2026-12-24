@@ -753,6 +753,17 @@
         }
       }
     },
+    "Location is off. To turn it on, open Settings on your iPhone, then Privacy & Security, Location Services, Match Tracks." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Location is off. To turn it on, open Settings on your iPhone, then Privacy & Security, Location Services, Match Tracks."
+          }
+        }
+      }
+    },
     "Lock" : {
       "comment" : "Button that locks the watch screen against taps",
       "extractionState" : "extracted_with_value",
