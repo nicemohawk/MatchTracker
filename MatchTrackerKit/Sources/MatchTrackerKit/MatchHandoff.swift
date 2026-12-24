@@ -207,6 +207,42 @@ public struct DeletedMatches: Equatable, Sendable {
     }
 }
 
+/// Which workouts are still to be removed from Health, when the app was closed while a match was being deleted.
+///
+/// A workout counts only when its own id is written down as deleted: never by time, by overlap or because it carries the
+/// match's id, which another workout can share, and never because it is merely hidden. It stays while its match is still
+/// on the phone under the id from kickoff: then the player deleted only one of two copies. What Health refuses is still
+/// written down, so the next launch tries it again. This one doesn't.
+public struct DeletionCleanup: Sendable {
+    public struct Workout: Sendable {
+        let id: UUID
+        let firstID: UUID?
+        let sourceIdentifier: String
+
+        /// - Parameter firstID: the id the watch gave its match at kickoff.
+        public init(id: UUID, firstID: UUID?, sourceIdentifier: String) {
+            self.id = id
+            self.firstID = firstID
+            self.sourceIdentifier = sourceIdentifier
+        }
+    }
+
+    private var isDone = false
+
+    public init() {}
+
+    /// The workouts to remove from Health. None the second time: this launch has done its part.
+    /// - Parameter hasRecord: whether a record is saved on the phone under this id.
+    public mutating func workoutsToRemove(among workouts: [Workout], deleted: DeletedMatches, hasRecord: (UUID) -> Bool) -> Set<UUID> {
+        guard !isDone else { return [] }
+        isDone = true
+        return Set(workouts.filter { workout in
+            deleted.writtenDown.contains(workout.id) && WorkoutSpan.isOurs(workout.sourceIdentifier)
+                && workout.firstID.map { !deleted.contains($0) && hasRecord($0) } != true
+        }.map(\.id))
+    }
+}
+
 // MARK: - Phone
 
 /// Where the phone keeps what the watch sent, until it has become a record.

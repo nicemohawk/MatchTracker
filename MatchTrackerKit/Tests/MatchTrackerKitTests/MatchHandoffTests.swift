@@ -266,6 +266,47 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertTrue(DeletedMatches.coversEveryWorkout(of: id, start: end, end: start, others: []), "an end before the start")
     }
 
+    // MARK: Finishing a deletion at launch
+
+    private let ours = "com.nicemohawk.MatchTracker.watchkitapp"
+
+    func testAWorkoutOfADeletedMatchIsRemovedOncePerLaunch() {
+        let deletedID = UUID(), other = UUID()
+        let deleted = DeletedMatches(writtenDown: [deletedID], hidden: [])
+        let workouts = [deletedID, other].map { DeletionCleanup.Workout(id: $0, firstID: nil, sourceIdentifier: ours) }
+        var launch = DeletionCleanup()
+        XCTAssertEqual(launch.workoutsToRemove(among: workouts, deleted: deleted, hasRecord: { _ in false }), [deletedID])
+        XCTAssertEqual(launch.workoutsToRemove(among: workouts, deleted: deleted, hasRecord: { _ in false }), [], "Health refused: not again in this launch")
+        var nextLaunch = DeletionCleanup()
+        XCTAssertEqual(nextLaunch.workoutsToRemove(among: workouts, deleted: deleted, hasRecord: { _ in false }), [deletedID])
+    }
+
+    func testNothingElseIsRemoved() {
+        func removed(_ id: UUID, source: String, writtenDown: Set<UUID>, hidden: Set<UUID> = []) -> Set<UUID> {
+            var launch = DeletionCleanup()
+            return launch.workoutsToRemove(among: [.init(id: id, firstID: nil, sourceIdentifier: source)],
+                                           deleted: .init(writtenDown: writtenDown, hidden: hidden), hasRecord: { _ in false })
+        }
+        let id = UUID(), firstID = UUID()
+        XCTAssertEqual(removed(id, source: ours, writtenDown: []), [])
+        XCTAssertEqual(removed(id, source: ours, writtenDown: [], hidden: [id]), [], "only hidden")
+        XCTAssertEqual(removed(id, source: ours, writtenDown: [firstID], hidden: [firstID]), [], "its own id wasn't deleted")
+        XCTAssertEqual(removed(id, source: "com.example.another-app", writtenDown: [id]), [], "another app's")
+    }
+
+    func testTheWorkoutOfAMatchThatIsStillInTheListStays() {
+        // The match was there twice, and the player deleted the copy under its workout's id.
+        let id = UUID(), firstID = UUID()
+        func removed(writtenDown: Set<UUID>, records: Set<UUID>) -> Set<UUID> {
+            var launch = DeletionCleanup()
+            return launch.workoutsToRemove(among: [.init(id: id, firstID: firstID, sourceIdentifier: ours)],
+                                           deleted: .init(writtenDown: writtenDown, hidden: []), hasRecord: records.contains)
+        }
+        XCTAssertEqual(removed(writtenDown: [id], records: [firstID]), [])
+        XCTAssertEqual(removed(writtenDown: [id], records: []), [id])
+        XCTAssertEqual(removed(writtenDown: [id, firstID], records: [firstID]), [id], "a file left over from the deleted match")
+    }
+
     func testWhatWasWrittenDownIsReadBackWhole() throws {
         let file = directory.appendingPathComponent("deleted.json")
         XCTAssertEqual(DeletedMatchRecords(file: file).ids, [])
