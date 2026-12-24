@@ -57,9 +57,13 @@ public enum TeamSharing {
     /// - Parameters:
     ///   - memberships: the teams this phone is on or has asked to join.
     ///   - aliases: team codes the server has changed, old to new.
+    ///   - isMissingEvents: its goals and playing time are incomplete (see `MatchRecord.isMissingEvents`). It goes to
+    ///     nobody: a result given later doesn't correct them for the team.
     /// - Returns: the code the membership is held under.
     public static func code(recorded: String?, chosen: String, chosenAt: Date?, start: Date,
-                            choices: [TeamChoice] = [], memberships: [TeamMembership], aliases: [String: String]) -> String? {
+                            choices: [TeamChoice] = [], memberships: [TeamMembership], aliases: [String: String],
+                            isMissingEvents: Bool = false) -> String? {
+        guard !isMissingEvents else { return nil }
         let code = code(recorded: recorded, chosen: chosen, chosenAt: chosenAt, start: start, choices: choices)
         // A code the team was once held under still finds it.
         let key = code.map { aliases[$0] ?? $0 }

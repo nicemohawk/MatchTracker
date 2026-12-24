@@ -146,6 +146,8 @@ public struct MatchRecord: Codable, Identifiable, Sendable {
     public var rejectedSubOuts: Int?
     /// False when nobody was counting, so goals are the wearer's own and there's no result.
     public var keepsScore: Bool?
+    /// The match went on after the watch couldn't read its file, so what was entered before that is missing.
+    public var isMissingEvents: Bool?
     /// The wearer's own, when not every one was logged.
     public var myGoals: Int?
     public var myAssists: Int?
@@ -208,9 +210,10 @@ public extension MatchRecord {
             || events.contains { $0.source == .manual && ($0.kind == .subIn || $0.kind == .subOut) }
     }
 
-    /// What was logged as it happened. Nil with no goals: that may be 0–0, or nobody counting.
+    /// What was logged as it happened. Nil with no goals: that may be 0–0, or nobody counting. Nil too when some may
+    /// be missing.
     var loggedScore: FinalScore? {
-        guard keepsScore != false else { return nil }
+        guard keepsScore != false, isMissingEvents != true else { return nil }
         let mine = events.filter { $0.kind == .goalMine }.count
         let us = mine + events.filter { $0.kind == .goalForUs }.count
         let them = events.filter { $0.kind == .goalAgainstUs }.count

@@ -92,12 +92,19 @@ struct SummaryView: View {
             .padding(.bottom, 18)
             .background { Cloth(cornerRadius: 14) }
             .padding(.bottom, 6)
+            if workoutManager.isMissingEarlierEvents, workoutManager.keepsScore, workoutManager.finalScore == nil {
+                Label("Check score", systemImage: "exclamationmark.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(WatchTheme.sprint)
+            }
             saveState
         }
     }
 
     private var score: FinalScore? {
         let logged = workoutManager.score
+        // Goals are missing: asked for, not claimed.
+        if workoutManager.isMissingEarlierEvents { return workoutManager.finalScore }
         return workoutManager.finalScore ?? (logged.us + logged.them > 0 ? FinalScore(us: logged.us, them: logged.them) : nil)
     }
 

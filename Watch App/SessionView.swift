@@ -41,6 +41,12 @@ struct SessionView: View {
                 .tag(Page.events)
         }
         .tabViewStyle(.verticalPage)
+        // Over the match, which goes on behind it.
+        .alert("Still recording", isPresented: Bindable(workoutManager).showsMissingEventsNotice) {
+            Button("OK") {}
+        } message: {
+            Text("The score and events from before the restart couldn't be read. You can fix the score after the match.")
+        }
         .onChange(of: workoutManager.autoSubNoticed) { _, noticed in
             if noticed != nil { withAnimation(.snappy) { selection = .metrics } }
         }

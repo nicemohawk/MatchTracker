@@ -40,7 +40,7 @@ public enum Games {
         }
         guard spans.count > 1 else { return [] }
         return spans.map { span in
-            GameResult(start: span.start, end: span.end, score: logged(events, in: span))
+            GameResult(start: span.start, end: span.end, score: record?.isMissingEvents == true ? nil : logged(events, in: span))
         }
     }
 
