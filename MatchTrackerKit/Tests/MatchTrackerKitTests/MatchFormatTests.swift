@@ -340,6 +340,20 @@ final class MatchFormatTests: XCTestCase {
         XCTAssertFalse(try json().contains("events_complete"))
     }
 
+    func testEventsKeptFromAnEarlierCopyAreNotCalledCompleteBecauseTheNewCopysAre() {
+        func copy(recoveryRan: Bool, detection: Int?) -> MatchRecord {
+            var record = MatchRecord(id: UUID(), startDate: start, endDate: nil, fieldID: nil, events: [], teamCode: nil)
+            record.reliability = .init(durationMinutes: 60, watchModel: "Watch7,1", watchOSVersion: "10.0", batteryAtStart: nil,
+                                       batteryAtEnd: nil, gpsComplete: true, heartRateComplete: true, recoveryRan: recoveryRan)
+            record.detection = detection
+            return record
+        }
+        let whole = copy(recoveryRan: false, detection: nil)
+        XCTAssertFalse(whole.keepingEdits(from: copy(recoveryRan: true, detection: 1)).hasEveryEvent, "opened on the phone: its events stay")
+        XCTAssertTrue(whole.keepingEdits(from: copy(recoveryRan: false, detection: 1)).hasEveryEvent)
+        XCTAssertTrue(whole.keepingEdits(from: copy(recoveryRan: true, detection: nil)).hasEveryEvent, "the new copy's events are used")
+    }
+
     func testMatchPayloadOmitsFormatWhenNil() throws {
         let payload = MatchPayload(uuid: UUID(), recordedAt: start, events: [], fieldUUID: nil, teamCode: nil, stats: MatchStats())
         let encoder = JSONEncoder()

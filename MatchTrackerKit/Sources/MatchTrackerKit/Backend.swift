@@ -87,7 +87,7 @@ public struct MatchPayload: Codable, Sendable {
     public var uuid: UUID
     public var recordedAt: Date
     public var events: [MatchEvent]
-    /// True when `events` is everything the watch recorded (`MatchRecord.hasEveryEvent`), left out otherwise.
+    /// True when no event is missing from `events` (`MatchRecord.hasEveryEvent`), left out otherwise.
     public var eventsComplete: Bool?
     public var fieldUUID: UUID?
     public var teamCode: String?
