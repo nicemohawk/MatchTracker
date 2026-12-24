@@ -1443,16 +1443,23 @@ final class WorkoutManager: NSObject {
             return
         }
         if let recovered = answer.value {
-            if belongsToInterruptedMatch(recovered) {
-                restore(recovered)
-            } else {
+            let interrupted = interruptedMatch().flatMap { $0.hasEnded || AppGroupStorage.recordingPermission.endsRecording ? nil : $0 }
+            switch recovered.asRecovered.step(interrupted: interrupted.map { RecoveredWorkout.Match($0.record) },
+                                              isRecent: interrupted.map(isResumable) ?? false,
+                                              isRunning: recovered.state == .running || recovered.state == .paused) {
+            case .resume:
+                restore(recovered, saved: interrupted?.record)
+            case .finishAndResumeWithout:
+                settle(recovered, nextStart: interrupted?.record.startDate)
+                restore(nil, saved: interrupted?.record)
+            case .finish:
                 // In this order: the workout takes its end and its route from the finished record.
                 salvageInterruptedMatch()
                 settle(recovered)
             }
         } else if let interrupted = interruptedMatch(), isResumable(interrupted) {
             // The session is gone (or HealthKit isn't answering), but the match isn't.
-            restore(nil)
+            restore(nil, saved: interrupted.record)
         } else {
             salvageInterruptedMatch()
         }
@@ -1462,27 +1469,23 @@ final class WorkoutManager: NSObject {
     @MainActor
     private func handleLateRecovery(_ late: HKWorkoutSession) {
         guard late !== session else { return }
-        if isRecording, session == nil, let start = late.startDate,
-           abs(start.timeIntervalSince(matchStartDate)) < 180, late.state == .running || late.state == .paused {
+        let workout = late.asRecovered, current = RecoveredWorkout.Match(id: matchID, start: matchStartDate)
+        // A match just started has only one session: this is it, under another object.
+        guard !isRecording || recoveredThisMatch || workout.matchID != matchID else { return }
+        let isItsOwn = workout.continues(current, isResumed: recoveredThisMatch)
+        if isRecording, session == nil, isItsOwn, late.state == .running || late.state == .paused {
             MatchLog.info("recovery: late session adopted", category: "workout")
             startToken = nil
             sessionLost = false
             attach(late)
         } else {
-            settle(late)
+            settle(late, nextStart: isRecording && !isItsOwn ? matchStartDate : nil)
         }
-    }
-
-    /// Whether a recovered session is the match on disk, still being played.
-    private func belongsToInterruptedMatch(_ recovered: HKWorkoutSession) -> Bool {
-        guard !AppGroupStorage.recordingPermission.endsRecording, recovered.state == .running || recovered.state == .paused,
-              let interrupted = interruptedMatch(), !interrupted.hasEnded else { return false }
-        return abs(interrupted.record.startDate.timeIntervalSince(recovered.startDate ?? Date())) < 180
     }
 
     /// A recovered session whose match is already over: save its workout, never reopen it.
     @MainActor
-    private func settle(_ recovered: HKWorkoutSession) {
+    private func settle(_ recovered: HKWorkoutSession, nextStart: Date? = nil) {
         let builder = recovered.associatedWorkoutBuilder()
         // A field walk's throwaway session, or one that never collected: nothing to save.
         guard recovered.workoutConfiguration.activityType != .walking, builder.startDate != nil,
@@ -1490,17 +1493,19 @@ final class WorkoutManager: NSObject {
             Self.discard(recovered, builder)
             return
         }
-        let start = recovered.startDate ?? builder.startDate ?? Date()
+        let workout = recovered.asRecovered
         let healthStore = healthStore
         MatchLog.info("recovery: finishing the workout of a match that already ended", category: "workout")
-        Task.detached(priority: .userInitiated) {
-            let record = AppGroupStorage.finishedRecord(startingNear: start)
-                ?? AppGroupStorage.loadInProgress().flatMap { abs($0.startDate.timeIntervalSince(start)) < 180 ? $0 : nil }
-            let end = record?.endDate ?? recovered.endDate ?? Date()
+        // Counted like any other save: the watch runs one session at a time, so a match starting now waits a moment for it.
+        healthSavesInFlight += 1
+        let finishing = Task.detached(priority: .userInitiated) { () -> Void? in
+            let record = AppGroupStorage.finishedRecord(of: workout)
+            let end = workout.end(matchEnd: record?.endDate, workoutEnd: recovered.endDate, nextStart: nextStart, now: Date())
             recovered.stopActivity(with: end)
             try? await Task.sleep(for: .seconds(2))
             do {
-                if let id = record?.id {
+                // The id it came with stays: it says whose it is, whatever is still on the watch.
+                if workout.matchID == nil, let id = record?.originalID ?? record?.id {
                     try? await builder.addMetadata([HKMetadataKeyExternalUUID: id.uuidString])
                 }
                 try await builder.endCollection(at: end)
@@ -1512,6 +1517,10 @@ final class WorkoutManager: NSObject {
                 MatchLog.error("recovery: finishing failed: \(error.localizedDescription)", category: "workout")
             }
             recovered.end()
+        }
+        Task { @MainActor [weak self] in
+            _ = await Self.value(of: finishing, within: 30)
+            self?.healthSavesInFlight -= 1
         }
     }
 
@@ -1548,8 +1557,7 @@ final class WorkoutManager: NSObject {
     /// events from the in-progress record, the route from its journal.
     /// Without a session, the match carries on from disk alone and asks HealthKit for a new one.
     @MainActor
-    private func restore(_ recovered: HKWorkoutSession?) {
-        let saved = AppGroupStorage.loadInProgress()
+    private func restore(_ recovered: HKWorkoutSession?, saved: MatchRecord?) {
         let sessionStart = recovered?.startDate ?? saved?.startDate ?? Date()
 
         // Falls back to the config's location type, which distinguishes indoor from outdoor.
@@ -1680,6 +1688,15 @@ final class WorkoutManager: NSObject {
         routeRecorder.removeJournal(matchID: record.id)
         removeCheckpoints(matchID: record.id)
         AppGroupStorage.clearInProgress()
+    }
+}
+
+private extension HKWorkoutSession {
+    /// What says which match it belongs to: the id written at kickoff, and its start.
+    var asRecovered: RecoveredWorkout {
+        let builder = associatedWorkoutBuilder()
+        return RecoveredWorkout(matchID: (builder.metadata[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:)),
+                                start: startDate ?? builder.startDate ?? Date())
     }
 }
 
