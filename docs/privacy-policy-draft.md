@@ -125,11 +125,23 @@ Notes for whoever edits the page:
 > **Location**
 >
 > If you allow it, the app on your Apple Watch uses your location to recognize the field you start on,
-> to record your route during a match, and to trace a field when you walk its edge. The app on your
-> iPhone uses it to show where you are on the map and to find fields nearby. To find and name fields,
-> your iPhone asks Apple Maps about the area around you or around a field. Location is optional:
-> without it, matches are recorded without a route or a heat map. You can turn it off at any time in
-> Settings.
+> to record your route while you play or referee, to notice when you come off, go back on or leave the
+> pitch, and to trace a field when you walk its edge. It starts when you open the start screen, so that
+> GPS is ready at kickoff, and carries on with your wrist down until the match or the walk ends in the
+> app. Indoor matches have no route. Your watch may also suggest starting a match when you are at one
+> of your fields.
+>
+> The app on your iPhone uses your location to show where you are on the Fields map. If you turn on
+> Share fields, it also looks for fields near you when you open that map, and sends the outlines of the
+> ones it finds to our server. It doesn't send your own location to our server.
+>
+> Maps, satellite pictures and field names come from Apple Maps. To get them, your iPhone tells Apple
+> which area to show or look up: the part of the map you are looking at, the area around a field or a
+> match, or, with Share fields on, the area around you. Your route is drawn on your iPhone and isn't
+> sent to Apple Maps.
+>
+> Location is optional. Without it, or with Precise Location turned off, matches are recorded without a
+> route, a heat map or sprints. You can turn it off at any time in the Settings app.
 
 ## Change: What is stored on our server
 
