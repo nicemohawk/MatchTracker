@@ -1470,14 +1470,16 @@ final class WorkoutManager: NSObject {
     private func handleLateRecovery(_ late: HKWorkoutSession) {
         guard late !== session else { return }
         let workout = late.asRecovered, current = RecoveredWorkout.Match(id: matchID, start: matchStartDate)
-        if isRecording, session == nil, late.state == .running || late.state == .paused,
-           workout.continues(current, isResumed: recoveredThisMatch) {
+        // A match just started has only one session: this is it, under another object.
+        guard !isRecording || recoveredThisMatch || workout.matchID != matchID else { return }
+        let isItsOwn = workout.continues(current, isResumed: recoveredThisMatch)
+        if isRecording, session == nil, isItsOwn, late.state == .running || late.state == .paused {
             MatchLog.info("recovery: late session adopted", category: "workout")
             startToken = nil
             sessionLost = false
             attach(late)
         } else {
-            settle(late, nextStart: isRecording && workout.matchID != matchID ? matchStartDate : nil)
+            settle(late, nextStart: isRecording && !isItsOwn ? matchStartDate : nil)
         }
     }
 
