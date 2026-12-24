@@ -139,6 +139,8 @@ final class MatchDetailModel: ObservableObject {
         hasSource = hasSource || summary.hasSource
         let gainedWorkout = workout == nil && summary.workout != nil
         if gainedWorkout { workout = summary.workout }
+        // The watch's own heart rate is part of what was read, so it's read again.
+        let gainedHeartRates = record?.recoveredHeartRates == nil && summary.record?.recoveredHeartRates != nil
         if let record = summary.record,
            record.digestStamp != self.record?.digestStamp || record.notes != self.record?.notes {
             updateRecord(record)
@@ -147,7 +149,7 @@ final class MatchDetailModel: ObservableObject {
         let awaitsRoute = state == .loaded && analytics?.hasRoute != true && matchFormat != .indoor
             && (self.record?.track != nil || matchEnd > Date().addingTimeInterval(-7 * 86_400))
         let isSharedAgain = samples != nil && !hasAllSamples && isReadable?(self) == true
-        guard wantsLoad, gainedWorkout || gainedSource || awaitsRoute || isSharedAgain else { return }
+        guard wantsLoad, gainedWorkout || gainedSource || gainedHeartRates || awaitsRoute || isSharedAgain else { return }
         // Whatever was read without the workout is incomplete.
         if analytics?.hasRoute != true, !awaitsRoute { state = .loading }
         Task {
