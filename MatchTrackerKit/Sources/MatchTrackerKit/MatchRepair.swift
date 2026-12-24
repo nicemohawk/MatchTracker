@@ -404,6 +404,12 @@ public struct RecoveredWorkout: Sendable {
         return isRecent ? .finishAndResumeWithout : .finish
     }
 
+    /// Whether the match goes on in it although its file can't be read. The id written at kickoff says whose it is;
+    /// without one it could be anybody's.
+    public func goesOnUnread(isSaved: Bool, isRunning: Bool) -> Bool {
+        matchID != nil && isRunning && !isSaved
+    }
+
     /// When it ended: with its match, unless that isn't after its own start. HealthKit refuses such an end, and the
     /// whole workout would be lost.
     /// - Parameter nextStart: kickoff of the match being played instead. With no end of its own it stops there, or it

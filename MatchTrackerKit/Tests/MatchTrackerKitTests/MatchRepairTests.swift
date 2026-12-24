@@ -379,6 +379,23 @@ final class MatchRepairTests: XCTestCase {
         XCTAssertEqual(workout.match(among: [earlier, moved]), moved, "saved under its workout's id")
     }
 
+    func testAMatchWhoseFileCannotBeReadGoesOnOnlyInItsOwnRunningWorkout() {
+        let own = RecoveredWorkout(matchID: UUID(), start: at(10))
+        XCTAssertTrue(own.goesOnUnread(isSaved: false, isRunning: true))
+        XCTAssertFalse(own.goesOnUnread(isSaved: true, isRunning: true), "a saved match isn't opened again")
+        XCTAssertFalse(own.goesOnUnread(isSaved: false, isRunning: false))
+        XCTAssertFalse(RecoveredWorkout(matchID: nil, start: at(10)).goesOnUnread(isSaved: false, isRunning: true), "without an id it could be another's")
+    }
+
+    func testGoalsLoggedAfterOthersWentMissingAreNotTheResult() {
+        var record = MatchRecord(id: UUID(), startDate: at(10), endDate: nil, fieldID: nil, events: [MatchEvent(kind: .goalForUs, date: at(20))], teamCode: nil)
+        XCTAssertEqual(record.score, FinalScore(us: 1, them: 0))
+        record.isMissingEvents = true
+        XCTAssertNil(record.score)
+        record.finalScore = FinalScore(us: 3, them: 0)
+        XCTAssertEqual(record.score, FinalScore(us: 3, them: 0))
+    }
+
     func testWithoutAnIDItTakesTheOnlyMatchThatStartedThenOrNone() {
         let kickoff = at(10)
         let workout = RecoveredWorkout(matchID: nil, start: kickoff)

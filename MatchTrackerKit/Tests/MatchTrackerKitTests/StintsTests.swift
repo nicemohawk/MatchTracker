@@ -106,6 +106,9 @@ final class StintsTests: XCTestCase {
         let games = Games.inSession(record: record, stints: nil, interval: interval, length: nil)
         XCTAssertEqual(games.map { $0.score }, [FinalScore(us: 1, them: 0), FinalScore(us: 0, them: 1), nil])
         XCTAssertEqual(Games.tally(games), GameTally(won: 1, drawn: 0, lost: 1))
+        var incomplete = record
+        incomplete.isMissingEvents = true
+        XCTAssertEqual(Games.inSession(record: incomplete, stints: nil, interval: interval, length: nil).map { $0.score }, [nil, nil, nil], "goals may be missing")
         record.games = games
         record.games?[2].outcome = .won
         XCTAssertEqual(Games.tally(record.games ?? []), GameTally(won: 2, drawn: 0, lost: 1), "won is enough to say")

@@ -333,6 +333,17 @@
         }
       }
     },
+    "Check score" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Check score"
+          }
+        }
+      }
+    },
     "Couldn't start" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -996,6 +1007,17 @@
         }
       }
     },
+    "OK" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OK"
+          }
+        }
+      }
+    },
     "On the bench" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1471,6 +1493,17 @@
         }
       }
     },
+    "Still recording" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Still recording"
+          }
+        }
+      }
+    },
     "Stints" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1622,6 +1655,17 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "The field says %@ m"
+          }
+        }
+      }
+    },
+    "The score and events from before the restart couldn't be read. You can fix the score after the match." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The score and events from before the restart couldn't be read. You can fix the score after the match."
           }
         }
       }

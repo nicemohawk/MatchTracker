@@ -520,7 +520,8 @@ final class UploadService: ObservableObject {
     private func teamCode(for summary: MatchSummary) -> String? {
         TeamSharing.code(recorded: summary.record?.teamCode, chosen: settings.teamCode, chosenAt: settings.teamChosenAt,
                          start: summary.startDate, choices: settings.teamChoices,
-                         memberships: settings.teamMemberships, aliases: settings.teamAliases)
+                         memberships: settings.teamMemberships, aliases: settings.teamAliases,
+                         isMissingEvents: summary.record?.isMissingEvents ?? false)
     }
 
     /// Every code a team's matches may carry, for a team the player is on or has left.
