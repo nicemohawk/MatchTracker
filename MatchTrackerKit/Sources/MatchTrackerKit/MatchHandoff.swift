@@ -159,16 +159,28 @@ public struct DeletedMatches: Equatable, Sendable {
         contains(id) || firstID.map(hidden.contains) == true
     }
 
-    /// Another match in the list.
+    /// A match in the list, for deciding what deleting one covers.
     public struct Row: Sendable {
-        let firstID: UUID?
+        let id: UUID
+        let recordFirstID: UUID?
+        let workoutFirstID: UUID?
         let start: Date
 
-        /// - Parameter firstID: the id the watch gave it at kickoff. Nil when that isn't known.
-        public init(firstID: UUID?, start: Date) {
-            self.firstID = firstID
+        /// The id the watch gave the match at kickoff, as its record and its workout have it. Nil when that isn't known.
+        public init(id: UUID, recordFirstID: UUID?, workoutFirstID: UUID?, start: Date) {
+            self.id = id
+            self.recordFirstID = recordFirstID
+            self.workoutFirstID = workoutFirstID
             self.start = start
         }
+    }
+
+    /// The id the list has a match under now, when it has moved to its workout's since the player chose to delete it.
+    /// Nil when it was deleted already, or when two rows could be it: a row beside it is never deleted in its place.
+    public func currentID(of chosen: UUID, in rows: [Row]) -> UUID? {
+        if rows.contains(where: { $0.id == chosen }) { return chosen }
+        let moved = contains(chosen) ? [] : rows.filter { $0.recordFirstID == chosen }
+        return moved.count == 1 ? moved[0].id : nil
     }
 
     /// Whether every workout named after a match may be left out with it. Only when no other row can be one of them:
@@ -176,7 +188,10 @@ public struct DeletedMatches: Equatable, Sendable {
     /// starts within an hour of the match, since a recording that was interrupted goes on soon after.
     public static func coversEveryWorkout(of id: UUID, start: Date, end: Date, others: [Row]) -> Bool {
         let around = start.addingTimeInterval(-3600)...max(start, end).addingTimeInterval(3600)
-        return !others.contains { $0.firstID.map { $0 == id } ?? around.contains($0.start) }
+        return !others.contains { other in
+            let firstIDs = [other.recordFirstID, other.workoutFirstID].compactMap { $0 }
+            return firstIDs.isEmpty ? around.contains(other.start) : firstIDs.contains(id)
+        }
     }
 }
 

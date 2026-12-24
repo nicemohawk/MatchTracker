@@ -995,21 +995,27 @@ final class MatchStore: ObservableObject {
     /// match is a harmless no-op pass over the same steps.
     func delete(_ tapped: MatchSummary) async -> DeleteOutcome {
         // The list may have found its workout since the player tapped it.
-        let summary = matches.first { $0.id == tapped.id }
-            ?? matches.first { $0.record?.originalID == tapped.id } ?? tapped
+        let rows = matches.map { match in
+            DeletedMatches.Row(id: match.id, recordFirstID: match.record?.originalID,
+                               workoutFirstID: match.workout.flatMap(Self.watchID(of:)), start: match.startDate)
+        }
+        let currentID = deletedMatches.currentID(of: tapped.id, in: rows)
+        let summary = matches.first { $0.id == currentID } ?? tapped
+        let workout = summary.workout ?? (summary.id == tapped.id ? tapped.workout : nil)
         MatchLog.info("deleting match \(summary.id)", category: "matchstore")
-        // Without a workout to delete, workouts that come later under its id stay out too.
-        let hidesLaterWorkouts = summary.workout == nil && DeletedMatches.coversEveryWorkout(
-            of: summary.id, start: summary.startDate, end: summary.startDate.addingTimeInterval(summary.duration),
-            others: matches.filter { $0.id != summary.id }.map { other in
-                .init(firstID: other.workout.flatMap(Self.watchID(of:)) ?? other.record?.originalID, start: other.startDate)
-            })
+        // Hiding a workout's own id hides that workout alone. The id the watch gave the match can hide several.
+        let isWorkoutID = workout != nil || summary.cached?.hasWorkout == true
+            || summary.record?.originalID.map { $0 != summary.id } == true
+        let mayHide = isWorkoutID || DeletedMatches.coversEveryWorkout(
+            of: summary.id, start: summary.startDate,
+            end: max(summary.recordedInterval.end, summary.startDate.addingTimeInterval(summary.duration)),
+            others: rows.filter { $0.id != summary.id })
         // First, and for good: the watch may still send this match, and it mustn't come back.
         // Under the id the watch sent it with as well, if the phone moved it to its workout's id.
         writtenDownAsDeleted.formUnion([summary.id, summary.record?.originalID ?? summary.id])
         let isRemembered = AppGroup.deletedMatchRecords.insert(summary.id, summary.record?.originalID ?? summary.id)
-        if !isRemembered, summary.workout != nil || hidesLaterWorkouts {
-            // The list couldn't be written: the match stays hidden on this phone instead.
+        if !isRemembered, mayHide {
+            // The list couldn't be written: the match is hidden on this phone instead.
             MatchLog.error("deleted match \(summary.id) not remembered, hiding it", category: "matchstore")
             hiddenMatchIDs.insert(summary.id)
             Self.writeHiddenMatchIDs(hiddenMatchIDs)
@@ -1020,7 +1026,7 @@ final class MatchStore: ObservableObject {
         SidelineVideoStore.shared.removeAll(for: summary.id)
 
         var outcome = DeleteOutcome.deleted
-        if let workout = summary.workout {
+        if let workout {
             do {
                 try await healthKit.deleteWorkout(workout)
             } catch {
@@ -1030,10 +1036,10 @@ final class MatchStore: ObservableObject {
             }
         } else {
             // A cold-cache row whose HKWorkout hasn't reconciled yet, or one Health doesn't share — no handle to
-            // delete it with, so hide the id to keep the workout from resurfacing later.
+            // delete it with, so hide the id to keep the workout from resurfacing later, unless that could hide another row.
             outcome = .hiddenOnly
         }
-        if outcome == .hiddenOnly, summary.workout != nil || hidesLaterWorkouts {
+        if outcome == .hiddenOnly, mayHide {
             hiddenMatchIDs.insert(summary.id)
             Self.writeHiddenMatchIDs(hiddenMatchIDs)
         }
