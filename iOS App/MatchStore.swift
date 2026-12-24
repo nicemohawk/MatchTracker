@@ -123,7 +123,7 @@ final class MatchStore: ObservableObject {
     }
     /// What the list and everything made from it leaves out.
     private var deletedMatches: DeletedMatches { DeletedMatches(writtenDown: writtenDownAsDeleted, hidden: hiddenMatchIDs) }
-    /// `AppGroup.deletedMatchRecords`, read once.
+    /// `AppGroup.deletedMatchRecords`, read at launch and at each refresh.
     private var writtenDownAsDeleted: Set<UUID>
     @Published private(set) var isLoading = false
     @Published var loadError: String?
@@ -294,6 +294,8 @@ final class MatchStore: ObservableObject {
         isLoading = true
         loadError = nil
         changedDuringRefresh = [:]
+        // It may not have been readable at launch, before the phone's first unlock.
+        writtenDownAsDeleted.formUnion(AppGroup.deletedMatchRecords.ids)
         defer {
             isLoading = false
             changedDuringRefresh = nil
@@ -365,7 +367,7 @@ final class MatchStore: ObservableObject {
             }
             // Records with no matching HK workout still surface as record-only matches.
             let orphanSummaries = records.values
-                .filter { !workoutIDs.contains($0.id) }
+                .filter { !workoutIDs.contains($0.id) && !deletedMatches.containsMatch($0.id, firstID: $0.originalID) }
                 .map { MatchSummary(id: $0.id, workout: nil, record: $0) }
 
             // Reconcile in place: same ids in the same order as the cold-cache array, so the swap is
