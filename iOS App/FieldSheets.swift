@@ -114,7 +114,7 @@ struct FieldDetailView: View {
         // Read the stored field again: it may have been deleted or adjusted since this one was drawn.
         guard var current = fields.field(id: field.id), !trimmed.isEmpty, trimmed != current.name else { return }
         current.name = trimmed
-        fields.save(current)
+        fields.save(current, byPlayer: true)
     }
 
     private func openDirections(to field: FieldModel) {
@@ -176,7 +176,7 @@ struct DetectedFieldView: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let field = FieldModel(id: UUID(), name: trimmed.isEmpty ? "New Field" : trimmed, createdAt: Date(),
                                outline: [], rectangle: candidate.rectangle, source: .satellite, observationCount: 0)
-        fields.save(field)
+        fields.save(field, byPlayer: true)
         onAdded(field)
     }
 }

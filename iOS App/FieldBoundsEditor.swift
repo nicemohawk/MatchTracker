@@ -39,7 +39,7 @@ struct CornerEditorView: View {
                 updated.outline = corners.map(Coordinate2D.init)
                 updated.source = .trained
                 updated.observationCount += 1
-                fields.save(updated)
+                fields.save(updated, byPlayer: true)
                 dismiss()
                 onSaved()
             }
