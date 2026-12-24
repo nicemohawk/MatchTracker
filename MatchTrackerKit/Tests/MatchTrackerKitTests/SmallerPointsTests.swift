@@ -114,6 +114,19 @@ final class SmallerPointsTests: XCTestCase {
         XCTAssertEqual(try waitingFields(queue).map(\.name), [edited.name])
     }
 
+    func testABusyFieldAndARefusedOneInTheSameBatchBothWait() async throws {
+        let busy = field(), refused = field()
+        RoutedURLProtocol.reset { _, _ in
+            .init(status: 200, body: #"{"rejected_fields":[{"uuid":"\#(busy.id)","reason":"field_busy"},{"uuid":"\#(refused.id)","reason":"different_field"}]}"#)
+        }
+        let queue = UploadQueue(directory: directory(), client: client(), reissueField: { _, new in self.field(new) })
+        try queue.enqueue(fields: [busy, refused])
+        _ = await queue.flush(); _ = await queue.flush()
+        XCTAssertEqual(sentFieldUUIDs().count, 1)
+        XCTAssertEqual(Set(try waitingFields(queue).map(\.id)), [busy.id, try XCTUnwrap(queue.fieldReissues[refused.id])])
+        XCTAssertGreaterThan(try XCTUnwrap(queue.pending.first).nextAttempt, Date().addingTimeInterval(50))
+    }
+
     func testABusyFieldDoesNotComeBackAfterTheQueueWasEmptied() async throws {
         let holder = LockedList<UploadQueue>(), pitch = field()
         RoutedURLProtocol.reset { _, _ in

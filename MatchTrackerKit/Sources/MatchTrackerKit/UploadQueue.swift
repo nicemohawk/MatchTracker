@@ -501,16 +501,6 @@ public final class UploadQueue {
         try persist(PendingUpload(id: Self.fieldsBatchID, kind: .fields, payloadJSON: data))
     }
 
-    /// Fields the server was too busy for join the batch waiting, which then goes in a minute at the earliest.
-    /// One that was queued again meanwhile stays as it is there.
-    private func putBack(_ busy: [FieldModel]) {
-        guard !busy.isEmpty else { return }
-        let waiting = queuedItem(Self.fieldsBatchID).flatMap { try? Self.payloadDecoder.decode([FieldModel].self, from: $0.payloadJSON) } ?? []
-        let waitingIDs = Set(waiting.map(\.id))
-        guard let data = try? Self.payloadEncoder.encode(waiting + busy.filter { !waitingIDs.contains($0.id) }) else { return }
-        try? persist(PendingUpload(id: Self.fieldsBatchID, kind: .fields, payloadJSON: data, nextAttempt: Date().addingTimeInterval(60)))
-    }
-
     /// Matches waiting under `oldCode` go to `newCode` instead, after the server renamed the team, so
     /// they don't make a second team under the old code.
     public func replaceTeamCode(_ oldCode: String, with newCode: String) {
@@ -750,15 +740,11 @@ public final class UploadQueue {
                     let result = try await client.perform { try await $0.post(fields: fields) }
                     renewedFields = await newUUIDs(for: result.rejectedFields)
                     let busy = Set(result.rejectedFields.filter { FieldRefusal.isOnlyForNow(reason: $0.reason) }.compactMap { UUID(uuidString: $0.id) })
-                    // Nothing goes back into a queue that was emptied meanwhile.
-                    if queuedItem(item.id) != nil { busyFields = fields.filter { busy.contains($0.id) } }
+                    busyFields = fields.filter { busy.contains($0.id) }
                 }
                 breaker.recordSuccess()
                 // An item queued again with other content while this was on its way keeps the newer content.
-                removeAfterSend(item)
-                // After the batch is gone, because they are queued as the next one.
-                if !renewedFields.isEmpty { try? enqueue(fields: renewedFields) }
-                putBack(busyFields)
+                removeAfterSend(item, renewed: renewedFields, busy: busyFields)
             } catch {
                 // Cut short (a background task ran out of time): not the server's doing, so no backoff.
                 if Task.isCancelled { break }
@@ -951,11 +937,31 @@ public final class UploadQueue {
 
     /// Takes a sent item off the queue, unless it was queued again with other content meanwhile: that stays, due at once,
     /// and the running flush goes round again to send it.
-    private func removeAfterSend(_ sent: PendingUpload) {
+    /// Fields to be sent again take the place of the batch that was sent, together with what was queued meanwhile:
+    /// - Parameters:
+    ///   - renewed: under a new uuid, at the next flush.
+    ///   - busy: the server can't take them just now. The batch goes in a minute at the earliest, and a copy queued
+    ///     meanwhile stays as it is.
+    private func removeAfterSend(_ sent: PendingUpload, renewed: [FieldModel] = [], busy: [FieldModel] = []) {
         lock.lock()
         defer { lock.unlock() }
         guard let index = storage.firstIndex(where: { $0.id == sent.id }) else { return }
-        guard storage[index].payloadJSON == sent.payloadJSON else {
+        let queuedMeanwhile = storage[index].payloadJSON == sent.payloadJSON ? nil : storage[index]
+        if !renewed.isEmpty || !busy.isEmpty {
+            let waiting = queuedMeanwhile.flatMap { try? Self.payloadDecoder.decode([FieldModel].self, from: $0.payloadJSON) } ?? []
+            let renewedIDs = Set(renewed.map(\.id))
+            var fields = waiting.filter { !renewedIDs.contains($0.id) } + renewed
+            let ids = Set(fields.map(\.id))
+            fields += busy.filter { !ids.contains($0.id) }
+            if let data = try? Self.payloadEncoder.encode(fields) {
+                storage[index] = PendingUpload(id: sent.id, kind: .fields, payloadJSON: data,
+                                               nextAttempt: Date().addingTimeInterval(busy.isEmpty ? 0 : 60))
+                try? writeFile(storage[index])
+                if queuedMeanwhile != nil { flushWasRequestedAgain = true }
+                return
+            }
+        }
+        guard queuedMeanwhile == nil else {
             storage[index].nextAttempt = Date(timeIntervalSince1970: 0)
             try? writeFile(storage[index])
             flushWasRequestedAgain = true
@@ -1093,7 +1099,7 @@ public enum FieldRefusal {
         reason == "different_field" || reason == "uuid_taken"
     }
 
-    /// The same field again later, under the same uuid: the server is busy with another upload of that field.
+    /// The same field again later, under the same uuid: the server can't take it just now.
     public static func isOnlyForNow(reason: String) -> Bool {
         reason == "field_busy"
     }
