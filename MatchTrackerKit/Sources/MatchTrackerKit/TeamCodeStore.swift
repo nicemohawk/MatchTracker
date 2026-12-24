@@ -32,7 +32,7 @@ public final class TeamCodeStore {
     /// When sharing last moved to another team, or to nobody.
     public var chosenAt: Date? { defaults.object(forKey: chosenAtKey) as? Date }
 
-    /// The last few choices, oldest first. What an earlier build saved, a code and the date of its last choice, is one.
+    /// The last choices, oldest first. What an earlier build saved, a code and the date of its last choice, is one.
     public var choices: [TeamChoice] {
         if let data = defaults.data(forKey: choicesKey), let saved = try? JSONDecoder().decode([TeamChoice].self, from: data) { return saved }
         return chosenAt.map { [TeamChoice(code: code, at: $0)] } ?? []

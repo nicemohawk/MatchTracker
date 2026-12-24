@@ -119,7 +119,7 @@ final class SettingsStore: ObservableObject {
         bump()
     }
 
-    /// The last few choices with their dates, oldest first.
+    /// The last choices with their dates, oldest first.
     var teamChoices: [TeamChoice] { storedTeamCode.choices }
 
     /// The one place the team code is stored: the watch is told whenever it really changes.
