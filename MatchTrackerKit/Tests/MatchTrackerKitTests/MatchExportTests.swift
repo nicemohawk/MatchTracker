@@ -152,7 +152,7 @@ final class MatchExportTests: XCTestCase {
         XCTAssertEqual(phone.unreadableWaiting, 1)
         XCTAssertEqual(phone.records.map(\.id), [record.id])
 
-        let joined = MatchExport.sources(listed: [source(nil)], phone: phone) { _ in false }
+        let joined = MatchExport.sources(listed: [source(nil)], phone: phone, deleted: nothingDeleted)
         XCTAssertEqual(joined.unreadableMatches, 2)
         let file = try MatchExport.decode(try export(joined.sources, unreadable: joined.unreadableMatches))
         XCTAssertEqual(file.unreadableMatches, 2)
@@ -164,7 +164,7 @@ final class MatchExportTests: XCTestCase {
         let directory = try folder()
         try Data("{ broken".utf8).write(to: directory.appendingPathComponent("\(idA).json"))
         let bare = MatchExport.Source(id: UUID(uuidString: idA)!, workoutStart: kickoff, workoutEnd: kickoff.addingTimeInterval(60), isOurs: true)
-        let joined = MatchExport.sources(listed: [bare], phone: MatchExport.readPhoneRecords(in: directory)) { _ in false }
+        let joined = MatchExport.sources(listed: [bare], phone: MatchExport.readPhoneRecords(in: directory), deleted: nothingDeleted)
         let match = try XCTUnwrap(try MatchExport.decode(try export(joined.sources, unreadable: joined.unreadableMatches)).matches.first)
         XCTAssertEqual(match.recordUnreadable, true)
         XCTAssertNil(match.record)
@@ -172,7 +172,7 @@ final class MatchExportTests: XCTestCase {
 
         // The list still holds the record it read earlier: nothing is lost, so nothing is marked or counted.
         let held = MatchExport.Source(id: UUID(uuidString: idA)!, isOurs: true, record: bareRecord(idA))
-        let rescued = MatchExport.sources(listed: [held], phone: MatchExport.readPhoneRecords(in: directory)) { _ in false }
+        let rescued = MatchExport.sources(listed: [held], phone: MatchExport.readPhoneRecords(in: directory), deleted: nothingDeleted)
         XCTAssertEqual(rescued.unreadableMatches, 0)
         XCTAssertNotNil(rescued.sources.first?.record)
         XCTAssertFalse(rescued.sources.first?.recordUnreadable ?? true)
@@ -184,12 +184,12 @@ final class MatchExportTests: XCTestCase {
         try save(bareRecord(idA, notes: "typed on the duplicate"), in: directory)
         try save(bareRecord(idB, notes: "arrived just now"), in: directory)
         let phone = MatchExport.readPhoneRecords(in: directory)
-        let listed = MatchExport.sources(listed: [], phone: phone) { _ in false }
+        let listed = MatchExport.sources(listed: [], phone: phone, deleted: nothingDeleted)
         XCTAssertEqual(Set(listed.sources.compactMap { $0.record?.written.notes }), ["typed on the duplicate", "arrived just now"])
         XCTAssertTrue(listed.sources.allSatisfy { $0.isOurs == false }, "no watch data: not claimed as ours")
         // One of them is listed: only the other is added.
         let one = MatchExport.Source(id: UUID(uuidString: idA)!, isOurs: true)
-        let joined = MatchExport.sources(listed: [one], phone: phone) { _ in false }
+        let joined = MatchExport.sources(listed: [one], phone: phone, deleted: nothingDeleted)
         XCTAssertEqual(joined.sources.count, 2)
         XCTAssertEqual(joined.sources.first { $0.id == UUID(uuidString: idA)! }?.record?.written.notes, "typed on the duplicate")
     }
@@ -199,10 +199,10 @@ final class MatchExportTests: XCTestCase {
         try save(bareRecord(idA), in: directory)
         try save(bareRecord(idB, originalID: idC), in: directory)
         let phone = MatchExport.readPhoneRecords(in: directory)
-        let byID = MatchExport.sources(listed: [], phone: phone) { $0 == UUID(uuidString: self.idA)! }
+        let byID = MatchExport.sources(listed: [], phone: phone, deleted: .init(writtenDown: [UUID(uuidString: idA)!], hidden: []))
         XCTAssertEqual(byID.sources.map(\.id), [UUID(uuidString: idB)!])
         // Deleted under the id the watch sent it with.
-        let byOriginalID = MatchExport.sources(listed: [], phone: phone) { $0 == UUID(uuidString: self.idC)! }
+        let byOriginalID = MatchExport.sources(listed: [], phone: phone, deleted: deletedWithoutWorkout(idC))
         XCTAssertEqual(byOriginalID.sources.map(\.id), [UUID(uuidString: idA)!])
     }
 
@@ -212,14 +212,14 @@ final class MatchExportTests: XCTestCase {
         let phone = MatchExport.readPhoneRecords(in: directory)
         // The list still has the match under the id the phone has since changed (adopt): it takes the saved record.
         let old = MatchExport.Source(id: UUID(uuidString: idA)!, isOurs: true)
-        let joined = MatchExport.sources(listed: [old], phone: phone) { _ in false }
+        let joined = MatchExport.sources(listed: [old], phone: phone, deleted: nothingDeleted)
         XCTAssertEqual(joined.sources.count, 1)
         XCTAssertEqual(joined.sources.first?.record?.written.notes, "typed")
         // The list has it under the new id, and another listed match was recorded under the old one.
         let current = MatchExport.Source(id: UUID(uuidString: idB)!, isOurs: true)
-        XCTAssertEqual(MatchExport.sources(listed: [current], phone: phone) { _ in false }.sources.count, 1)
+        XCTAssertEqual(MatchExport.sources(listed: [current], phone: phone, deleted: nothingDeleted).sources.count, 1)
         let listedByOriginal = MatchExport.Source(id: UUID(uuidString: idC)!, isOurs: true, record: bareRecord(idC, originalID: idA))
-        XCTAssertEqual(MatchExport.sources(listed: [listedByOriginal], phone: phone) { _ in false }.sources.count, 1)
+        XCTAssertEqual(MatchExport.sources(listed: [listedByOriginal], phone: phone, deleted: nothingDeleted).sources.count, 1)
     }
 
     func testReadableFilesWaitingFromTheWatchAreExportedNotOnlyCounted() throws {
@@ -228,7 +228,7 @@ final class MatchExportTests: XCTestCase {
         try save(bareRecord(idA, notes: "saved"), in: directory)
         try save(bareRecord(idA, notes: "older copy waiting"), in: waiting, as: "digest1")
         try save(bareRecord(idB, notes: "never saved"), in: waiting, as: "digest2")
-        let joined = MatchExport.sources(listed: [], phone: MatchExport.readPhoneRecords(in: directory, waitingIn: waiting)) { _ in false }
+        let joined = MatchExport.sources(listed: [], phone: MatchExport.readPhoneRecords(in: directory, waitingIn: waiting), deleted: nothingDeleted)
         XCTAssertEqual(Set(joined.sources.compactMap { $0.record?.written.notes }), ["saved", "never saved"])
         XCTAssertEqual(joined.unreadableMatches, 0)
     }
@@ -433,7 +433,7 @@ final class MatchExportTests: XCTestCase {
         try save(bareRecord(idB, notes: "under the watch's id"), in: directory)
         let workout = MatchExport.Source(id: UUID(uuidString: idA)!, workoutStart: kickoff, workoutEnd: kickoff.addingTimeInterval(60),
                                          isOurs: true, externalID: UUID(uuidString: idB))
-        let joined = MatchExport.sources(listed: [workout], phone: MatchExport.readPhoneRecords(in: directory)) { _ in false }
+        let joined = MatchExport.sources(listed: [workout], phone: MatchExport.readPhoneRecords(in: directory), deleted: nothingDeleted)
         XCTAssertEqual(joined.sources.count, 1)
         XCTAssertEqual(joined.sources.first?.id, UUID(uuidString: idA))
         XCTAssertEqual(joined.sources.first?.record?.written.notes, "under the watch's id")
@@ -444,7 +444,7 @@ final class MatchExportTests: XCTestCase {
         try save(bareRecord(idA, notes: "started on the phone"), in: directory)
         try save(bareRecord(idB, notes: "from the watch, not merged yet"), in: directory)
         let workout = MatchExport.Source(id: UUID(uuidString: idA)!, isOurs: true, externalID: UUID(uuidString: idB))
-        let joined = MatchExport.sources(listed: [workout], phone: MatchExport.readPhoneRecords(in: directory)) { _ in false }
+        let joined = MatchExport.sources(listed: [workout], phone: MatchExport.readPhoneRecords(in: directory), deleted: nothingDeleted)
         XCTAssertEqual(joined.sources.compactMap(\.record?.written.notes), ["started on the phone", "from the watch, not merged yet"])
     }
 
@@ -460,9 +460,35 @@ final class MatchExportTests: XCTestCase {
         try Data("not a record".utf8).write(to: directory.appendingPathComponent("\(idA).json"))
         try save(bareRecord(idB, notes: "another copy"), in: directory)
         let workout = MatchExport.Source(id: UUID(uuidString: idA)!, isOurs: true, externalID: UUID(uuidString: idB))
-        let joined = MatchExport.sources(listed: [workout], phone: MatchExport.readPhoneRecords(in: directory)) { _ in false }
+        let joined = MatchExport.sources(listed: [workout], phone: MatchExport.readPhoneRecords(in: directory), deleted: nothingDeleted)
         XCTAssertEqual(joined.sources.compactMap(\.record?.written.notes), ["another copy"])
         XCTAssertEqual(joined.unreadableMatches, 1)
+    }
+
+    private let nothingDeleted = DeletedMatches(writtenDown: [], hidden: [])
+    /// As a match is written down when no workout of it was there to be shown.
+    private func deletedWithoutWorkout(_ id: String) -> DeletedMatches {
+        .init(writtenDown: [UUID(uuidString: id)!], hidden: [UUID(uuidString: id)!])
+    }
+
+    func testTheOtherWorkoutOfADeletedMatchIsExportedAsTheListShowsIt() throws {
+        // Two workouts of one interrupted recording, each a row. The one that isn't listed any more was deleted.
+        let listed = MatchExport.Source(id: UUID(uuidString: idA)!, isOurs: true, externalID: UUID(uuidString: idC))
+        let directory = try folder()
+        try save(bareRecord(idB, originalID: idC), in: directory)
+        let deleted = DeletedMatches(writtenDown: [UUID(uuidString: idB)!, UUID(uuidString: idC)!], hidden: [])
+        let joined = MatchExport.sources(listed: [listed], phone: MatchExport.readPhoneRecords(in: directory), deleted: deleted)
+        XCTAssertEqual(joined.sources.map(\.id), [listed.id])
+        XCTAssertNil(joined.sources.first?.record, "the deleted record isn't given to it")
+    }
+
+    func testOfTwoWorkoutsOfOneRecordingOnlyTheOneWithTheRecordGetsIt() throws {
+        let directory = try folder()
+        try save(bareRecord(idA, originalID: idC, notes: "typed"), in: directory)
+        let listed = [idA, idB].map { MatchExport.Source(id: UUID(uuidString: $0)!, isOurs: true, externalID: UUID(uuidString: idC)) }
+        let joined = MatchExport.sources(listed: listed, phone: MatchExport.readPhoneRecords(in: directory), deleted: nothingDeleted)
+        XCTAssertEqual(joined.sources.map(\.id), listed.map(\.id))
+        XCTAssertEqual(joined.sources.map(\.record?.written.notes), ["typed", nil])
     }
 
     func testListedMatchesTheUserDeletedAreLeftOutToo() throws {
@@ -473,11 +499,11 @@ final class MatchExportTests: XCTestCase {
         let byExternalID = MatchExport.Source(id: UUID(uuidString: idA)!, isOurs: true, externalID: UUID(uuidString: idB))
         let byRecord = MatchExport.Source(id: UUID(uuidString: idB)!, isOurs: true)
         for (listed, deleted) in [(byExternalID, idB), (byRecord, idC)] {
-            let joined = MatchExport.sources(listed: [listed], phone: phone) { $0 == UUID(uuidString: deleted)! }
+            let joined = MatchExport.sources(listed: [listed], phone: phone, deleted: deletedWithoutWorkout(deleted))
             XCTAssertTrue(joined.sources.isEmpty, "deleted as \(deleted)")
         }
-        XCTAssertTrue(MatchExport.sources(listed: [byID], phone: MatchExport.PhoneRecords()) { $0 == UUID(uuidString: self.idA)! }.sources.isEmpty)
-        XCTAssertEqual(MatchExport.sources(listed: [byID], phone: phone) { _ in false }.sources.count, 2)
+        XCTAssertTrue(MatchExport.sources(listed: [byID], phone: MatchExport.PhoneRecords(), deleted: .init(writtenDown: [UUID(uuidString: idA)!], hidden: [])).sources.isEmpty)
+        XCTAssertEqual(MatchExport.sources(listed: [byID], phone: phone, deleted: nothingDeleted).sources.count, 2)
     }
 
     func testDistanceThatIsUnknownIsLeftOutNotWrittenAsZero() throws {

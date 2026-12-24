@@ -416,8 +416,8 @@ struct SettingsView: View {
             // Read, joined, encoded and written off the main actor: records carry their whole route.
             let made = try await Task.detached(priority: .userInitiated) { () -> (url: URL, directory: URL, unreadable: Int, server: MatchExport.ServerPart) in
                 let phone = MatchExport.readPhoneRecords(in: AppGroup.matchesDirectory, waitingIn: AppGroup.receivedFromWatchDirectory)
-                let deleted = AppGroup.deletedMatchRecords
-                let joined = MatchExport.sources(listed: listed, phone: phone) { hidden.contains($0) || deleted.contains($0) }
+                let deleted = DeletedMatches(writtenDown: AppGroup.deletedMatchRecords.ids, hidden: hidden)
+                let joined = MatchExport.sources(listed: listed, phone: phone, deleted: deleted)
                 let server = await serverTask.value
                 let data = try MatchExport.data(matches: joined.sources, unreadableMatches: joined.unreadableMatches,
                                                 fieldNames: fieldNames, server: server, appVersion: AppVersion.current)
