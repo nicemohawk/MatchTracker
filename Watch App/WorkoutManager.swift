@@ -1445,6 +1445,11 @@ final class WorkoutManager: NSObject {
         if let recovered = answer.value {
             if belongsToInterruptedMatch(recovered) {
                 restore(recovered)
+            } else if let interrupted = interruptedMatch(), isResumable(interrupted),
+                      !recovered.asRecovered.belongs(to: RecoveredWorkout.Match(interrupted.record)) {
+                // Another match's workout: it is finished, and the match on disk carries on without it.
+                settle(recovered)
+                restore(nil)
             } else {
                 // In this order: the workout takes its end and its route from the finished record.
                 salvageInterruptedMatch()
@@ -1462,8 +1467,8 @@ final class WorkoutManager: NSObject {
     @MainActor
     private func handleLateRecovery(_ late: HKWorkoutSession) {
         guard late !== session else { return }
-        if isRecording, session == nil, let start = late.startDate,
-           abs(start.timeIntervalSince(matchStartDate)) < 180, late.state == .running || late.state == .paused {
+        if isRecording, session == nil, late.state == .running || late.state == .paused,
+           late.asRecovered.continues(RecoveredWorkout.Match(id: matchID, start: matchStartDate), isResumed: recoveredThisMatch) {
             MatchLog.info("recovery: late session adopted", category: "workout")
             startToken = nil
             sessionLost = false
@@ -1477,7 +1482,7 @@ final class WorkoutManager: NSObject {
     private func belongsToInterruptedMatch(_ recovered: HKWorkoutSession) -> Bool {
         guard !AppGroupStorage.recordingPermission.endsRecording, recovered.state == .running || recovered.state == .paused,
               let interrupted = interruptedMatch(), !interrupted.hasEnded else { return false }
-        return abs(interrupted.record.startDate.timeIntervalSince(recovered.startDate ?? Date())) < 180
+        return recovered.asRecovered.belongs(to: RecoveredWorkout.Match(interrupted.record))
     }
 
     /// A recovered session whose match is already over: save its workout, never reopen it.
@@ -1490,17 +1495,19 @@ final class WorkoutManager: NSObject {
             Self.discard(recovered, builder)
             return
         }
-        let start = recovered.startDate ?? builder.startDate ?? Date()
+        let workout = recovered.asRecovered
         let healthStore = healthStore
         MatchLog.info("recovery: finishing the workout of a match that already ended", category: "workout")
-        Task.detached(priority: .userInitiated) {
-            let record = AppGroupStorage.finishedRecord(startingNear: start)
-                ?? AppGroupStorage.loadInProgress().flatMap { abs($0.startDate.timeIntervalSince(start)) < 180 ? $0 : nil }
-            let end = record?.endDate ?? recovered.endDate ?? Date()
+        // Counted like any other save: the watch runs one session at a time, so a match starting now waits a moment for it.
+        healthSavesInFlight += 1
+        let finishing = Task.detached(priority: .userInitiated) { () -> Void? in
+            let record = AppGroupStorage.finishedRecord(of: workout)
+            let end = workout.end(matchEnd: record?.endDate, workoutEnd: recovered.endDate, now: Date())
             recovered.stopActivity(with: end)
             try? await Task.sleep(for: .seconds(2))
             do {
-                if let id = record?.id {
+                // The id it came with stays: it says whose it is, whatever is still on the watch.
+                if workout.matchID == nil, let id = record?.originalID ?? record?.id {
                     try? await builder.addMetadata([HKMetadataKeyExternalUUID: id.uuidString])
                 }
                 try await builder.endCollection(at: end)
@@ -1512,6 +1519,10 @@ final class WorkoutManager: NSObject {
                 MatchLog.error("recovery: finishing failed: \(error.localizedDescription)", category: "workout")
             }
             recovered.end()
+        }
+        Task { @MainActor [weak self] in
+            _ = await Self.value(of: finishing, within: 30)
+            self?.healthSavesInFlight -= 1
         }
     }
 
@@ -1680,6 +1691,15 @@ final class WorkoutManager: NSObject {
         routeRecorder.removeJournal(matchID: record.id)
         removeCheckpoints(matchID: record.id)
         AppGroupStorage.clearInProgress()
+    }
+}
+
+private extension HKWorkoutSession {
+    /// What says which match it belongs to: the id written at kickoff, and its start.
+    var asRecovered: RecoveredWorkout {
+        let builder = associatedWorkoutBuilder()
+        return RecoveredWorkout(matchID: (builder.metadata[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:)),
+                                start: startDate ?? builder.startDate ?? Date())
     }
 }
 

@@ -362,6 +362,57 @@ final class MatchRepairTests: XCTestCase {
         XCTAssertEqual(played.end, at(75))
     }
 
+    // MARK: Workouts HealthKit hands back
+
+    /// Seen in the simulator: the app was closed while a match was being saved, and one that began 112 seconds earlier
+    /// was still on the watch. The workout named its match, got the earlier one's record and end, and wasn't saved.
+    func testARecoveredWorkoutTakesTheRecordOfTheMatchItNames() {
+        let kickoff = at(10)
+        let earlier = RecoveredWorkout.Match(id: UUID(), firstID: UUID(), start: kickoff - 112)
+        let own = RecoveredWorkout.Match(id: UUID(), start: kickoff)
+        let workout = RecoveredWorkout(matchID: own.id, start: kickoff)
+        XCTAssertEqual(workout.match(among: [earlier, own]), own)
+        XCTAssertEqual(workout.match(among: [own, earlier]), own)
+        XCTAssertNil(workout.match(among: [earlier]), "its own record is gone: it doesn't take another's")
+
+        let moved = RecoveredWorkout.Match(id: UUID(), firstID: own.id, start: kickoff)
+        XCTAssertEqual(workout.match(among: [earlier, moved]), moved, "saved under its workout's id")
+    }
+
+    func testWithoutAnIDItTakesTheOnlyMatchThatStartedThenOrNone() {
+        let kickoff = at(10)
+        let workout = RecoveredWorkout(matchID: nil, start: kickoff)
+        let own = RecoveredWorkout.Match(id: UUID(), start: kickoff - 1)
+        XCTAssertEqual(workout.match(among: [own, .init(id: UUID(), start: kickoff - 600)]), own)
+        XCTAssertNil(workout.match(among: [own, .init(id: UUID(), start: kickoff - 112)]), "either could be it")
+        let copy = RecoveredWorkout.Match(id: UUID(), firstID: own.id, start: own.start)
+        XCTAssertEqual(workout.match(among: [own, copy]), own, "two copies of one match")
+    }
+
+    func testARecoveredWorkoutNeverEndsBeforeItStarts() {
+        let workout = RecoveredWorkout(matchID: nil, start: at(10))
+        XCTAssertEqual(workout.end(matchEnd: at(9), workoutEnd: at(11), now: at(20)), at(11))
+        XCTAssertEqual(workout.end(matchEnd: at(10), workoutEnd: nil, now: at(20)), at(20))
+        XCTAssertEqual(workout.end(matchEnd: at(12), workoutEnd: at(11), now: at(20)), at(12), "its match knows best")
+    }
+
+    /// Seen in the simulator too: Health answered half a minute late, and the workout of the match before went on in
+    /// the one the player had just started.
+    func testAMatchJustStartedNeverGoesOnInAnEarlierWorkout() {
+        let current = RecoveredWorkout.Match(id: UUID(), start: at(10))
+        XCTAssertFalse(RecoveredWorkout(matchID: UUID(), start: at(10) - 47).continues(current, isResumed: false))
+        XCTAssertFalse(RecoveredWorkout(matchID: UUID(), start: at(10) - 47).continues(current, isResumed: true))
+        XCTAssertFalse(RecoveredWorkout(matchID: nil, start: at(10) - 47).continues(current, isResumed: false))
+    }
+
+    func testAMatchPickedUpAfterTheAppWasClosedGoesOnInItsOwnWorkout() {
+        let current = RecoveredWorkout.Match(id: UUID(), start: at(10))
+        XCTAssertTrue(RecoveredWorkout(matchID: current.id, start: at(10)).belongs(to: current))
+        XCTAssertTrue(RecoveredWorkout(matchID: current.id, start: at(10)).continues(current, isResumed: true))
+        XCTAssertTrue(RecoveredWorkout(matchID: nil, start: at(10) + 1).continues(current, isResumed: true), "closed before the id was written")
+        XCTAssertFalse(RecoveredWorkout(matchID: nil, start: at(5)).continues(current, isResumed: true))
+    }
+
     func testPlayingIsNeverLeaving() {
         let recorded = DateInterval(start: at(0), end: at(90))
         for track in [journey([(90, 0, 0, 2.6)]),

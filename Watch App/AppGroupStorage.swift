@@ -118,14 +118,19 @@ enum AppGroupStorage {
             atPath: finishedMatchesDirectory.appendingPathComponent("\(id.uuidString).json").path)
     }
 
-    /// A finished record still on the watch for the match that kicked off around `start`.
-    static func finishedRecord(startingNear start: Date) -> MatchRecord? {
+    /// The finished record of the match a recovered workout belongs to, if it is still on the watch.
+    static func finishedRecord(of workout: RecoveredWorkout) -> MatchRecord? {
+        func load(_ url: URL) -> MatchRecord? {
+            (try? Data(contentsOf: url)).flatMap { try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: $0) }
+        }
         let urls = (try? FileManager.default.contentsOfDirectory(at: finishedMatchesDirectory,
                                                                  includingPropertiesForKeys: nil)) ?? []
-        return urls.lazy
-            .compactMap { try? Data(contentsOf: $0) }
-            .compactMap { try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: $0) }
-            .first { abs($0.startDate.timeIntervalSince(start)) < 180 }
+        // Records are megabytes: only the one that is wanted is kept.
+        let matches = urls.compactMap { url in
+            autoreleasepool { load(url).map { (url: url, match: RecoveredWorkout.Match($0)) } }
+        }
+        guard let match = workout.match(among: matches.map(\.match)) else { return nil }
+        return matches.first { $0.match == match }.flatMap { load($0.url) }
     }
 
     static func clearInProgress() {

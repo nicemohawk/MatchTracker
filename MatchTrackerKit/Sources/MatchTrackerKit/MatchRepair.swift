@@ -331,3 +331,62 @@ public struct WorkoutSpan: Sendable {
         return dropped
     }
 }
+
+// MARK: - Workouts HealthKit hands back
+
+/// A workout HealthKit returns to the watch after the app was closed, and which match it belongs to.
+///
+/// The watch writes the match's id into the workout at kickoff, so the id decides. Times only do when there is none:
+/// two matches can start minutes apart, and taking the other one's record costs this one its workout.
+public struct RecoveredWorkout: Sendable {
+    /// What is needed to know a match on the watch.
+    public struct Match: Equatable, Sendable {
+        public var id: UUID
+        /// The id it began with, if it was saved under its workout's.
+        public var firstID: UUID
+        public var start: Date
+
+        public init(id: UUID, firstID: UUID? = nil, start: Date) {
+            self.id = id
+            self.firstID = firstID ?? id
+            self.start = start
+        }
+
+        public init(_ record: MatchRecord) {
+            self.init(id: record.id, firstID: record.originalID, start: record.startDate)
+        }
+    }
+
+    public var matchID: UUID?
+    public var start: Date
+
+    public init(matchID: UUID?, start: Date) {
+        self.matchID = matchID
+        self.start = start
+    }
+
+    /// Whether it is this match's, as far as this match alone can tell.
+    public func belongs(to match: Match) -> Bool {
+        if let matchID { return matchID == match.id || matchID == match.firstID }
+        return abs(match.start.timeIntervalSince(start)) < 180
+    }
+
+    /// The match it belongs to. Nil when nothing says which of several it is: with none it keeps its own times.
+    public func match(among matches: [Match]) -> Match? {
+        let candidates = matches.filter(belongs)
+        return Set(candidates.map(\.firstID)).count == 1 ? candidates.first : nil
+    }
+
+    /// Whether the match being recorded may go on in it.
+    /// - Parameter isResumed: the match was picked up from disk after a relaunch. One the player has just started
+    ///   never had an earlier workout.
+    public func continues(_ match: Match, isResumed: Bool) -> Bool {
+        belongs(to: match) && (matchID != nil || isResumed)
+    }
+
+    /// When it ended: with its match, unless that isn't after its own start. HealthKit refuses such an end, and the
+    /// whole workout would be lost.
+    public func end(matchEnd: Date?, workoutEnd: Date?, now: Date) -> Date {
+        [matchEnd, workoutEnd].compactMap { $0 }.first { $0 > start } ?? now
+    }
+}
