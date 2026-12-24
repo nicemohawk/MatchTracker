@@ -53,7 +53,7 @@ public struct SetAsideMatches: Sendable {
             return (files ?? []).sorted { $0.lastPathComponent > $1.lastPathComponent }.compactMap { file in
                 guard let record = (try? Data(contentsOf: file)).flatMap({ try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: $0) }) else {
                     unreadable += 1
-                    let setAside = file.lastPathComponent.split(separator: "_").first.flatMap { TimeInterval($0) } ?? 0
+                    let setAside = file.lastPathComponent.split(separator: "_").first.flatMap { TimeInterval($0) } ?? now.timeIntervalSince1970
                     if unreadable > Self.limit || now.timeIntervalSince1970 - setAside >= Self.keptFor { try? FileManager.default.removeItem(at: file) }
                     return nil
                 }

@@ -1417,7 +1417,7 @@ final class WorkoutManager: NSObject {
         // straight away, not after HealthKit has had its say.
         let mayResume = interruptedMatch().map { $0.record.format != .indoor && isResumable($0) } ?? AppGroupStorage.isInProgressUnreadable
         if mayResume { routeRecorder.reclaimBackgroundActivity() }
-        defer { if phase == .idle { routeRecorder.releaseBackgroundActivity() } }
+        defer { if phase == .idle || isIndoor { routeRecorder.releaseBackgroundActivity() } }
 
         // Asked before the wait below: a match started meanwhile must not be what HealthKit hands back.
         let store = healthStore
@@ -1690,7 +1690,8 @@ final class WorkoutManager: NSObject {
     @MainActor
     private func saveMatchesSetAside() {
         let readable = AppGroupStorage.setAsideMatches.readable {
-            AppGroupStorage.finishedRecord(of: RecoveredWorkout(matchID: $0.id, start: $0.startDate)) != nil
+            AppGroupStorage.hasFinished(id: $0.id)
+                || AppGroupStorage.finishedRecord(of: RecoveredWorkout(matchID: $0.id, start: $0.startDate)) != nil
         }
         for (file, record, lastSeen) in readable where salvage(interruptedMatch(record, touched: lastSeen)) {
             try? FileManager.default.removeItem(at: file)
