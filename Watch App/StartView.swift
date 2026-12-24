@@ -41,7 +41,7 @@ struct StartView: View {
                         ForEach(MatchFormat.allCases.filter { $0 != likelyFormat }, id: \.self) { format in
                             startButton(format, prominent: false)
                         }
-                        if workoutManager.routeRecorder.signal == .denied, likelyFormat != .indoor {
+                        if workoutManager.routeRecorder.signal == .denied {
                             // Only Settings on the phone showed a switch for it.
                             Text("Location is off. To turn it on, open Settings on your iPhone, then Privacy & Security, Location Services, Match Tracks.")
                                 .font(.footnote)
