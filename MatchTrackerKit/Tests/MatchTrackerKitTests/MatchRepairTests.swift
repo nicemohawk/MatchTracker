@@ -160,6 +160,20 @@ final class MatchRepairTests: XCTestCase {
         XCTAssertEqual(WorkoutSpan.duplicates(among: [longerStrava, mine]), [longerStrava.id])
     }
 
+    func testARecordIsNotPairedByTimeWithAnotherMatchsWorkout() {
+        let ours = "com.nicemohawk.MatchTracker.watchkitapp"
+        var record = record()
+        XCTAssertFalse(WorkoutSpan.mayPairByTime(record, watchID: UUID(), source: ours), "it names another match")
+        XCTAssertTrue(WorkoutSpan.mayPairByTime(record, watchID: record.id, source: ours))
+        XCTAssertTrue(WorkoutSpan.mayPairByTime(record, watchID: nil, source: ours), "it names none")
+        XCTAssertTrue(WorkoutSpan.mayPairByTime(record, watchID: UUID(), source: "com.example.runs"), "another app's id says nothing about our match")
+
+        let firstID = UUID()
+        record.originalID = firstID
+        XCTAssertTrue(WorkoutSpan.mayPairByTime(record, watchID: firstID, source: ours), "the id the match began with")
+        XCTAssertFalse(WorkoutSpan.mayPairByTime(record, watchID: UUID(), source: ours))
+    }
+
     func testTouchingWorkoutsAreNotDuplicates() {
         XCTAssertEqual(WorkoutSpan.duplicates(among: [span(0, 90, ours), span(80, 170, "com.strava")]), [])
         XCTAssertEqual(WorkoutSpan.duplicates(among: [span(0, 45, "com.apple.health.A"), span(0, 45, "com.apple.health.A")]), [])

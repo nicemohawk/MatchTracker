@@ -151,6 +151,26 @@ final class SmallerPointsTests: XCTestCase {
         XCTAssertEqual(blocked.fields.map(\.id), [original.id])
     }
 
+    func testTheNewFieldIsOnDiskBeforeTheOldOneGoes() throws {
+        struct DiskFull: Error {}
+        let folder = directory()
+        let store = FieldStore(directory: folder)
+        let original = field(), newID = UUID()
+        try store.save(original)
+        let write = store.write
+        var writes = 0
+        store.write = { data, url in
+            writes += 1
+            if writes == 2 { throw DiskFull() }
+            try write(data, url)
+        }
+        XCTAssertNotNil(try store.reissue(id: original.id, as: newID))
+        XCTAssertEqual(writes, 2)
+        let reloaded = FieldStore(directory: folder)
+        try reloaded.load()
+        XCTAssertEqual(reloaded.fields.map(\.id), [original.id, newID], "stopped halfway, both are there")
+    }
+
     func testAfterACrashBetweenSavingAndDeletingTheNewFieldIsKeptAndTheOldDropped() throws {
         func ids(onDisk folder: URL) throws -> [UUID] {
             let reloaded = FieldStore(directory: folder)

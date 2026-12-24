@@ -358,7 +358,7 @@ struct SettingsView: View {
         } header: {
             Text("Privacy")
         } footer: {
-            Text("Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them.")
+            Text("Matches aren't sent to us unless you share them with a team. The Team tab says who sees what. Sharing fields sends only their outlines, so other players don’t have to draw them. That includes fields the app finds near you.")
         }
     }
 
@@ -761,8 +761,10 @@ struct HealthAccessView: View {
 
 // MARK: - Location
 
-/// Location is optional and only for the Fields map, so this says so and links to the switch.
+/// Location is optional: the Fields map uses it on the phone and the watch records routes with it. This says whether
+/// it is on, and links to the switch.
 private struct LocationAccessRow: View {
+    @EnvironmentObject private var environment: AppEnvironment
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var status = CLLocationManager().authorizationStatus
@@ -776,12 +778,21 @@ private struct LocationAccessRow: View {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 .accessibilityHint("Opens Settings")
+                if LocationHelp.saysWatchCannotRecordRoutes(phoneAnswer: answer, isWatchAppInstalled: environment.connectivity.isWatchAppInstalled) {
+                    Text("With location off here, the watch can’t record routes.")
+                        .font(.footnote).foregroundStyle(Theme.secondaryLabel)
+                }
             }
         }
         .onChange(of: scenePhase) { status = CLLocationManager().authorizationStatus }
     }
 
     private var isOn: Bool { status == .authorizedWhenInUse || status == .authorizedAlways }
+
+    private var answer: LocationAnswer {
+        if status == .notDetermined { return .notAsked }
+        return isOn ? .allowed : .turnedDown
+    }
 }
 
 // MARK: - Guardian consent
