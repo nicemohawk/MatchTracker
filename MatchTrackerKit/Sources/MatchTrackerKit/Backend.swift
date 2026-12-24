@@ -267,7 +267,7 @@ public struct APIClient: Sendable {
     /// fields. A field goes as its four corners in `track.coordinates`, with `uuid` and `sport_id`, and
     /// `detected: true` when the app found it (`FieldSource.isDetected`); a field the player walked
     /// carries no `detected` key. A field with no four corners, or one received from the community, isn't sent.
-    /// Fields the server leaves out come back in the result, with why, and are not sent again.
+    /// Fields the server leaves out come back in the result, with why: the queue decides whether one goes again (`FieldRefusal`).
     @discardableResult
     public func post(fields: [FieldModel]) async throws -> FieldUploadResult {
         let wire = fields.compactMap { field -> FieldWire? in
@@ -735,7 +735,7 @@ public struct APIClient: Sendable {
 
     private static func log(_ refusals: [RejectedUpload]) {
         guard !refusals.isEmpty else { return }
-        MatchLog.error("The server left out \(refusals.count) items. They aren't sent again.", category: "upload")
+        MatchLog.error("The server left out \(refusals.count) items", category: "upload")
     }
 
     /// Builds a request URL, preserving any query string in `path` (which `appendingPathComponent`
@@ -946,7 +946,7 @@ public enum DeviceSecretProblem: String, Sendable {
 }
 
 /// A session, field or event the server left out of an upload, and why (`uuid_taken`, `device_match_limit`,
-/// `outline_not_fittable`, `invalid_uuid`, ...). It would be refused again, so it is never sent again.
+/// `outline_not_fittable`, `invalid_uuid`, ...). It would be refused again, so it is never sent again, except as `FieldRefusal` says.
 public struct RejectedUpload: Decodable, Equatable, Sendable {
     public var id: String
     public var reason: String
