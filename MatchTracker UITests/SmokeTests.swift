@@ -36,6 +36,12 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         let scored = app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Won 7 to 0'")).firstMatch
         XCTAssertTrue(find(scored), "The result outlives the app")
+        // What the row says apart from its score, which a deletion that only dropped the score would leave.
+        let spoken = app.collectionViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Won 7 to 0'")).firstMatch.label
+        let matchWithoutScore = try XCTUnwrap(spoken.components(separatedBy: ", Won 7 to 0").first)
+        XCTAssertTrue(matchWithoutScore.contains("Demo Park") && matchWithoutScore != spoken, "The row's words, without its score: \(spoken)")
+        let deleted = app.collectionViews.cells.containing(NSPredicate(format: "label BEGINSWITH %@", matchWithoutScore)).firstMatch
+        XCTAssertTrue(deleted.exists)
 
         scored.tap()
         app.buttons["More"].tap()
@@ -48,7 +54,7 @@ final class SmokeTests: XCTestCase {
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         XCTAssertTrue(find(rows.firstMatch), "The other matches are still there")
-        XCTAssertFalse(scored.exists, "A deleted match stays deleted")
+        XCTAssertFalse(scored.exists || deleted.exists, "A deleted match stays deleted")
     }
 
     func testTabsRender() {
