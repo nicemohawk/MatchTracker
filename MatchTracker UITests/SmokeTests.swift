@@ -178,10 +178,12 @@ final class SmokeTests: XCTestCase {
             field.tap()
             if demoPark.waitForExistence(timeout: 5) { break }
             // On the title: closes the menus, and does nothing once they are closed.
-            for _ in 0..<2 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.16)).tap() }
+            for _ in 0..<2 { app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.16)).tap() }
         }
+        XCTAssertTrue(demoPark.exists, "The filter offers the field of the made-up matches")
         demoPark.tap()
         XCTAssertTrue(demoPark.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["Filter"].value as? String, "On", "The list shows only Demo Park")
     }
 
     /// Newer matches, such as those a watch test left in Health, can push a row off the screen, and a list only has the rows on it.
