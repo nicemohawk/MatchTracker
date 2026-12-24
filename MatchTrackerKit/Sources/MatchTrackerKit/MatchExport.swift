@@ -326,16 +326,20 @@ public enum MatchExport {
     /// Health failed, or it dropped a duplicate workout.
     ///
     /// A record is left out when the player deleted it, or when its id or `originalID` is already a match.
-    /// - Parameter isDeleted: whether the player deleted (or hid) a match with this id.
+    /// - Parameter deleted: what the list leaves out, so that the file has the matches it shows.
     /// - Returns: the matches, and how many files couldn't be read and so aren't in them.
-    public static func sources(listed: [Source], phone: PhoneRecords, isDeleted: (UUID) -> Bool) -> (sources: [Source], unreadableMatches: Int) {
+    public static func sources(listed: [Source], phone: PhoneRecords, deleted: DeletedMatches) -> (sources: [Source], unreadableMatches: Int) {
         var byID: [UUID: SavedRecord] = [:]
         var byOriginalID: [UUID: SavedRecord] = [:]
+        var deletedRecordIDs: Set<UUID> = []
         for record in phone.records {
+            guard !deleted.containsMatch(record.id, firstID: record.originalID) else { deletedRecordIDs.insert(record.id); continue }
             if byID[record.id] == nil { byID[record.id] = record }
             if let original = record.originalID, byOriginalID[original] == nil { byOriginalID[original] = record }
         }
         var covered: Set<UUID> = []
+        // Two workouts of one recording share the id the watch gave it, but a record saved under it is one match's.
+        var takenIDs = Set(listed.map(\.id))
         var rescuedFiles = 0
         var sources = listed.compactMap { listed -> Source? in
             var source = listed
@@ -343,11 +347,15 @@ public enum MatchExport {
             // saved under the id it gave at kickoff, is the same match.
             let memoryRecord = source.record
             let ids = [source.id] + (source.externalID.map { [$0] } ?? [])
-            let diskRecord = ids.compactMap { byID[$0] }.first ?? ids.compactMap { byOriginalID[$0] }.first
+            let recordUnderWatchID = source.externalID.flatMap { takenIDs.contains($0) ? nil : byID[$0] }
+            let diskRecord = byID[source.id] ?? recordUnderWatchID ?? byOriginalID[source.id]
+            if let diskRecord { takenIDs.insert(diskRecord.id) }
             source.record = diskRecord ?? memoryRecord
             let recordIDs = [source.record, memoryRecord].compactMap { $0 }.flatMap { [$0.id] + ($0.originalID.map { [$0] } ?? []) }
             // A match the player deleted stays out, and its record isn't added again as another match.
-            guard !(ids + recordIDs).contains(where: isDeleted) else { covered.formUnion(ids + recordIDs); return nil }
+            let firstIDs = [source.externalID, memoryRecord?.originalID]
+            guard !deletedRecordIDs.contains(source.id),
+                  !firstIDs.contains(where: { deleted.containsMatch(source.id, firstID: $0) }) else { covered.formUnion(ids + recordIDs); return nil }
             if source.record == nil, ids.contains(where: phone.unreadableIDs.contains) { source.recordUnreadable = true }
             // Another copy from the disk may lack what the unreadable file holds; the list's own is that file.
             if diskRecord == nil, memoryRecord != nil, ids.contains(where: phone.unreadableIDs.contains) { rescuedFiles += 1 }
@@ -357,7 +365,7 @@ public enum MatchExport {
         }
         for record in byID.values.sorted(by: { ($0.startDate, $0.id.uuidString) > ($1.startDate, $1.id.uuidString) }) {
             let ids = [record.id] + (record.originalID.map { [$0] } ?? [])
-            guard !ids.contains(where: covered.contains), !ids.contains(where: isDeleted) else { continue }
+            guard !ids.contains(where: covered.contains) else { continue }
             covered.formUnion(ids)
             sources.append(Source(id: record.id, isOurs: record.hasWatchData, savedRecord: record))
         }
