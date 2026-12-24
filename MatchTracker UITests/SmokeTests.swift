@@ -17,6 +17,8 @@ final class SmokeTests: XCTestCase {
     }
 
     func testAMatchIsListedScoredAndDeleted() throws {
+        // So that its row reads like no other, also on a simulator with the seasons of earlier runs.
+        app.launchArguments += ["-SampleSeasonVariation", String(Int.random(in: 0..<100) * 40 + Int.random(in: 1..<40))]
         app.launch()
         handleHealthKitPrompt(app: app)
         XCTAssertTrue(app.navigationBars["Summary"].waitForExistence(timeout: 20), "Summary opens first")

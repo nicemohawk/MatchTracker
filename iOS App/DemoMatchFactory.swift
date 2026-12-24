@@ -108,10 +108,13 @@ final class DemoMatchFactory {
     /// Each match still keys off a seeded plan for full reproducibility.
     func generateSeason() async throws {
         let daysAgoValues = seasonSchedule()
+        // Health keeps the seasons of earlier runs. A variation makes the newest match start later than their plain
+        // ones and gives it its own length and distance, so a test can tell its row from theirs.
+        let variation = UserDefaults.standard.integer(forKey: "SampleSeasonVariation")
         let fixtures = [
             // Most recent: Sunday morning league match, a solid win with the player scoring.
-            Fixture(daysAgo: daysAgoValues[0], hour: 10, minute: 0, format: .match,
-                    durationMinutes: 92, targetDistanceKm: 7.2,
+            Fixture(daysAgo: daysAgoValues[0], hour: 10, minute: variation % 40, format: .match,
+                    durationMinutes: 92 + variation % 40, targetDistanceKm: 7.2 + Double(variation / 40 % 100) / 50,
                     goalsForUs: 3, goalsAgainst: 1, myGoals: 1, assists: 1, flags: 3),
             // Saturday morning: a rough, shorter match, a loss.
             Fixture(daysAgo: daysAgoValues[1], hour: 9, minute: 30, format: .match,
