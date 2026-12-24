@@ -501,6 +501,16 @@ public final class UploadQueue {
         try persist(PendingUpload(id: Self.fieldsBatchID, kind: .fields, payloadJSON: data))
     }
 
+    /// Fields the server was too busy for join the batch waiting, which then goes in a minute at the earliest.
+    /// One that was queued again meanwhile stays as it is there.
+    private func putBack(_ busy: [FieldModel]) {
+        guard !busy.isEmpty else { return }
+        let waiting = queuedItem(Self.fieldsBatchID).flatMap { try? Self.payloadDecoder.decode([FieldModel].self, from: $0.payloadJSON) } ?? []
+        let waitingIDs = Set(waiting.map(\.id))
+        guard let data = try? Self.payloadEncoder.encode(waiting + busy.filter { !waitingIDs.contains($0.id) }) else { return }
+        try? persist(PendingUpload(id: Self.fieldsBatchID, kind: .fields, payloadJSON: data, nextAttempt: Date().addingTimeInterval(60)))
+    }
+
     /// Matches waiting under `oldCode` go to `newCode` instead, after the server renamed the team, so
     /// they don't make a second team under the old code.
     public func replaceTeamCode(_ oldCode: String, with newCode: String) {
@@ -716,7 +726,7 @@ public final class UploadQueue {
                 case .waitingForApproval, .needsRejoin, .unknown, .notOnTeam, .storedWithoutTeam: continue
                 }
             }
-            var renewedFields: [FieldModel] = []
+            var renewedFields: [FieldModel] = [], busyFields: [FieldModel] = []
             do {
                 switch item.kind {
                 case .match:
@@ -739,12 +749,16 @@ public final class UploadQueue {
                     let fields = try Self.payloadDecoder.decode([FieldModel].self, from: item.payloadJSON)
                     let result = try await client.perform { try await $0.post(fields: fields) }
                     renewedFields = await newUUIDs(for: result.rejectedFields)
+                    let busy = Set(result.rejectedFields.filter { FieldRefusal.isOnlyForNow(reason: $0.reason) }.compactMap { UUID(uuidString: $0.id) })
+                    // Nothing goes back into a queue that was emptied meanwhile.
+                    if queuedItem(item.id) != nil { busyFields = fields.filter { busy.contains($0.id) } }
                 }
                 breaker.recordSuccess()
                 // An item queued again with other content while this was on its way keeps the newer content.
                 removeAfterSend(item)
                 // After the batch is gone, because they are queued as the next one.
                 if !renewedFields.isEmpty { try? enqueue(fields: renewedFields) }
+                putBack(busyFields)
             } catch {
                 // Cut short (a background task ran out of time): not the server's doing, so no backoff.
                 if Task.isCancelled { break }
@@ -755,7 +769,7 @@ public final class UploadQueue {
     }
 
     /// A field the server refused as another field or as taken is sent once more under a new uuid; if that is
-    /// refused too, it stops there. Other refusals are final.
+    /// refused too, it stops there. Other refusals are final, except one that is only for now (see `FieldRefusal`).
     private func newUUIDs(for rejected: [RejectedUpload]) async -> [FieldModel] {
         var renewedFields: [FieldModel] = []
         for field in rejected where FieldRefusal.mayBeSentUnderANewUUID(reason: field.reason) {
@@ -1077,5 +1091,10 @@ public enum FieldRefusal {
     /// Once more under a new uuid: the server has another field under this one, or the uuid is taken.
     public static func mayBeSentUnderANewUUID(reason: String) -> Bool {
         reason == "different_field" || reason == "uuid_taken"
+    }
+
+    /// The same field again later, under the same uuid: the server is busy with another upload of that field.
+    public static func isOnlyForNow(reason: String) -> Bool {
+        reason == "field_busy"
     }
 }
