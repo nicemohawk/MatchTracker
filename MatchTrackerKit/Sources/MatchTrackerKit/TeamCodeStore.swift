@@ -42,6 +42,12 @@ public final class TeamCodeStore {
         defaults.set(try? JSONEncoder().encode(Array(choices.suffix(Self.choicesKept))), forKey: choicesKey)
     }
 
+    /// The list of teams was written: when the team new matches go to is no longer on it, they go to the first
+    /// team on it instead, or to nobody when it is empty.
+    public func followMemberships(_ codes: [String], aliases: [String: String]) {
+        if let code = TeamSharing.fallbackCode(chosen: self.code, among: codes) { store(code, aliases: aliases) }
+    }
+
     /// - Parameter aliases: team codes the server changed, old to new. Moving to the new code of the same team isn't a
     ///   new choice: the date stays, and older matches keep the team they were recorded for.
     public func store(_ code: String, aliases: [String: String]) {

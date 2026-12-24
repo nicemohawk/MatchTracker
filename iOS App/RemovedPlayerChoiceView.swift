@@ -4,6 +4,13 @@
 import SwiftUI
 import MatchTrackerKit
 
+extension SettingsStore {
+    var teamsToChoose: [TeamMembership] { teamMemberships.filter { !$0.isPending } }
+
+    /// Whether the question is on the Team screen, and counted on its tab: new matches go to nobody until it's answered.
+    var isAskingForATeam: Bool { openTeamChoice != nil && !teamsToChoose.isEmpty }
+}
+
 /// At the top of a team's screen while the server has taken the player off the team their new matches went to:
 /// one tap answers where new matches go from now on.
 struct RemovedPlayerChoiceSection: View {
@@ -15,7 +22,7 @@ struct RemovedPlayerChoiceSection: View {
 
     var body: some View {
         // Kept stored while the only other team is waiting for its captain, and shown once there is a team to choose.
-        if let open = settings.openTeamChoice, !teamsToChoose.isEmpty {
+        if settings.isAskingForATeam, let open = settings.openTeamChoice {
             if isInList {
                 Section {
                     Text(message(for: open))
@@ -37,7 +44,7 @@ struct RemovedPlayerChoiceSection: View {
     /// Buttons, not a picker: nothing is chosen yet, and Nobody is an answer too. Teams still waiting for a captain aren't offered.
     @ViewBuilder
     private var choices: some View {
-        ForEach(teamsToChoose) { team in
+        ForEach(settings.teamsToChoose) { team in
             answer(Text(title(team)), code: team.code)
         }
         answer(Text("Nobody"), code: "")
@@ -52,8 +59,6 @@ struct RemovedPlayerChoiceSection: View {
                 .contentShape(.rect)
         }
     }
-
-    private var teamsToChoose: [TeamMembership] { settings.teamMemberships.filter { !$0.isPending } }
 
     private func choose(_ code: String) {
         settings.chooseTeam(code)

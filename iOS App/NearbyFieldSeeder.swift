@@ -67,6 +67,8 @@ final class NearbyFieldSeeder: NSObject {
     func seedAroundCurrentLocation() async {
         // Asking Apple Maps about a place says where the player is: nothing is asked until they are known to be 13 or over.
         guard DeviceRegistration.isSendingPermitted else { return }
+        // Fields that couldn't be read aren't known: they would be found and added a second time.
+        guard fields.isComplete else { return }
         // Nothing is looked up or contributed until the player has said they're 13 or over.
         guard !isScanning, settings.isThirteenOrOver == true else { return }
         guard let coordinate = await currentCoordinate() else { return }
@@ -75,7 +77,7 @@ final class NearbyFieldSeeder: NSObject {
 
     /// Tile the area around a coordinate and scan every un-scanned tile serially.
     func seed(around center: Coordinate2D) async {
-        guard !isScanning, settings.isThirteenOrOver == true else { return }
+        guard !isScanning, settings.isThirteenOrOver == true, fields.isComplete else { return }
         let tiles = pendingTiles(around: center)
         guard !tiles.isEmpty else {
             proposals = []

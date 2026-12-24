@@ -9415,6 +9415,17 @@
         }
       }
     },
+    "Some of your saved fields couldn’t be read. You can add them again here." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Some of your saved fields couldn’t be read. You can add them again here."
+          }
+        }
+      }
+    },
     "Someone Else…" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {

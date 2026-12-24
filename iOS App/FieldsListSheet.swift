@@ -18,6 +18,13 @@ struct FieldsList: View {
 
     var body: some View {
         List {
+            if fields.hasUnseenLoss {
+                Section {
+                    Text("Some of your saved fields couldn’t be read. You can add them again here.")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
             if fields.fields.isEmpty, detected.isEmpty {
                 // A row rather than an overlay, so it scrolls at large text sizes.
                 emptyState.listRowBackground(Color.clear)
@@ -52,6 +59,7 @@ struct FieldsList: View {
         }
         .listStyle(.insetGrouped)
         .contentMargins(.top, 8, for: .scrollContent)
+        .onDisappear { fields.lossNoticeWasSeen() }
     }
 
     private var emptyState: some View {

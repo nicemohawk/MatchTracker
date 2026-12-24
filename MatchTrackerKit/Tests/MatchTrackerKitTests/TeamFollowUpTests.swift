@@ -21,7 +21,7 @@ final class TeamFollowUpTests: XCTestCase {
                        { var writes = AskAgainWrites(); writes.succeeded = true; return writes }())
     }
 
-    func testAnEndingIsRecordedBeforeTheMembershipGoes() {
+    func testAnEndingNamesTheTeamOnceAndTakesItOutOfTheMembershipsAndTheConfirmedTeams() {
         let ending = TeamEnding.of("AAA111", endedTeams: ["OLD999"], memberships: [membership, TeamMembership(code: "BBB222")], confirmedTeams: ["AAA111", "BBB222"])
         XCTAssertEqual(ending.endedTeams, ["OLD999", "AAA111"])
         XCTAssertEqual(ending.memberships.map(\.code), ["BBB222"])
