@@ -1412,21 +1412,22 @@ final class WorkoutManager: NSObject {
         guard phase == .idle, session == nil, !recoveryInFlight else { return }
         recoveryInFlight = true
         defer { recoveryInFlight = false }
+        defer { if phase == .idle { saveMatchesSetAside() } }
+        // Core Location only lets a background activity carry over a relaunch if it's reclaimed
+        // straight away, not after HealthKit has had its say.
+        let mayResume = interruptedMatch().map { $0.record.format != .indoor && isResumable($0) } ?? AppGroupStorage.isInProgressUnreadable
+        if mayResume { routeRecorder.reclaimBackgroundActivity() }
+        defer { if phase == .idle { routeRecorder.releaseBackgroundActivity() } }
+
+        // Asked before the wait below: a match started meanwhile must not be what HealthKit hands back.
+        let store = healthStore
+        let recovering = Task { try? await store.recoverActiveWorkoutSession() }
         // A file that can't be read yet may be readable in a moment.
         var tries = 0
         while tries < 4, AppGroupStorage.isInProgressUnreadable {
             tries += 1
             try? await Task.sleep(for: .milliseconds(500))
         }
-        defer { if phase == .idle { saveMatchesSetAside() } }
-        // Core Location only lets a background activity carry over a relaunch if it's reclaimed
-        // straight away, not after HealthKit has had its say.
-        let mayResume = interruptedMatch().map { $0.record.format != .indoor && isResumable($0) } ?? false
-        if mayResume { routeRecorder.reclaimBackgroundActivity() }
-        defer { if phase == .idle { routeRecorder.releaseBackgroundActivity() } }
-
-        let store = healthStore
-        let recovering = Task { try? await store.recoverActiveWorkoutSession() }
         let answer = await Self.value(of: recovering, within: 4)
         if case .timedOut = answer {
             recoveryOutstanding = true
@@ -1673,18 +1674,25 @@ final class WorkoutManager: NSObject {
         guard let interrupted = interruptedMatch() else {
             // The next match writes to the same file.
             if AppGroupStorage.isInProgressUnreadable {
-                MatchLog.error("recovery: the match on disk can't be read, set aside", category: "workout")
-                try? AppGroupStorage.setAsideMatches.setAside(AppGroupStorage.inProgressMatchURL)
+                MatchLog.error("recovery: the match on disk can't be read, setting it aside", category: "workout")
+                do {
+                    try AppGroupStorage.setAsideMatches.setAside(AppGroupStorage.inProgressMatchURL)
+                } catch {
+                    MatchLog.error("recovery: setting it aside failed: \(error.localizedDescription)", category: "workout")
+                }
             }
             return
         }
         if salvage(interrupted) { AppGroupStorage.clearInProgress() }
     }
 
-    /// Matches set aside at an earlier launch that can be read now.
+    /// Matches set aside that can be read now.
     @MainActor
     private func saveMatchesSetAside() {
-        for (file, record, lastSeen) in AppGroupStorage.setAsideMatches.readable() where salvage(interruptedMatch(record, touched: lastSeen)) {
+        let readable = AppGroupStorage.setAsideMatches.readable {
+            AppGroupStorage.finishedRecord(of: RecoveredWorkout(matchID: $0.id, start: $0.startDate)) != nil
+        }
+        for (file, record, lastSeen) in readable where salvage(interruptedMatch(record, touched: lastSeen)) {
             try? FileManager.default.removeItem(at: file)
         }
     }
