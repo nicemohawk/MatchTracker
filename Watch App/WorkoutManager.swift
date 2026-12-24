@@ -1412,6 +1412,13 @@ final class WorkoutManager: NSObject {
         guard phase == .idle, session == nil, !recoveryInFlight else { return }
         recoveryInFlight = true
         defer { recoveryInFlight = false }
+        // A file that can't be read yet may be readable in a moment.
+        var tries = 0
+        while tries < 4, AppGroupStorage.isInProgressUnreadable {
+            tries += 1
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        defer { if phase == .idle { saveMatchesSetAside() } }
         // Core Location only lets a background activity carry over a relaunch if it's reclaimed
         // straight away, not after HealthKit has had its say.
         let mayResume = interruptedMatch().map { $0.record.format != .indoor && isResumable($0) } ?? false
@@ -1547,8 +1554,12 @@ final class WorkoutManager: NSObject {
             clearInProgress(matchID: record.id)
             return nil
         }
+        return interruptedMatch(record, touched: AppGroupStorage.inProgressTouched)
+    }
+
+    private func interruptedMatch(_ record: MatchRecord, touched: Date?) -> InterruptedMatch {
         let track = RouteJournal(directory: AppGroupStorage.containerURL, matchID: record.id).load().map(\.point)
-        let lastSeen = [track.last?.timestamp, record.events.map(\.date).max(), AppGroupStorage.inProgressTouched]
+        let lastSeen = [track.last?.timestamp, record.events.map(\.date).max(), touched]
             .compactMap { $0 }.max()
         return InterruptedMatch(record: record, track: track, lastSeen: lastSeen ?? record.startDate)
     }
@@ -1659,7 +1670,28 @@ final class WorkoutManager: NSObject {
     /// record, so its events and route reach the phone instead of being overwritten by the next.
     @MainActor
     private func salvageInterruptedMatch() {
-        guard let interrupted = interruptedMatch() else { return }
+        guard let interrupted = interruptedMatch() else {
+            // The next match writes to the same file.
+            if AppGroupStorage.isInProgressUnreadable {
+                MatchLog.error("recovery: the match on disk can't be read, set aside", category: "workout")
+                try? AppGroupStorage.setAsideMatches.setAside(AppGroupStorage.inProgressMatchURL)
+            }
+            return
+        }
+        if salvage(interrupted) { AppGroupStorage.clearInProgress() }
+    }
+
+    /// Matches set aside at an earlier launch that can be read now.
+    @MainActor
+    private func saveMatchesSetAside() {
+        for (file, record, lastSeen) in AppGroupStorage.setAsideMatches.readable() where salvage(interruptedMatch(record, touched: lastSeen)) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// - Returns: whether the match is dealt with, and its file can go.
+    @MainActor
+    private func salvage(_ interrupted: InterruptedMatch) -> Bool {
         var record = interrupted.record
         let track = interrupted.track
         let lastSeen = interrupted.lastSeen
@@ -1680,14 +1712,14 @@ final class WorkoutManager: NSObject {
                                                                 from: record.startDate, to: end),
                 heartRateComplete: MatchReliabilityChecks.covers(checkpoints.heartRates.map(\.date), from: record.startDate, to: end),
                 recoveryRan: true)
-            guard AppGroupStorage.persistFinished(record) != nil else { return }
+            guard AppGroupStorage.persistFinished(record) != nil else { return false }
             MatchLog.info("recovery: salvaged an interrupted match (\(record.events.count) events, \(track.count) fixes)",
                           category: "workout")
             ConnectivityManager.shared.send(matchRecord: record)
         }
         routeRecorder.removeJournal(matchID: record.id)
         removeCheckpoints(matchID: record.id)
-        AppGroupStorage.clearInProgress()
+        return true
     }
 }
 
