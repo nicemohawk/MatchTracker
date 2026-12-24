@@ -110,9 +110,6 @@ final class MatchStore: ObservableObject {
     @Published private(set) var matches: [MatchSummary] = []
     /// Whether the player has recorded a match with Match Tracks. Matches from other apps don't count.
     var hasRecordedMatch: Bool { matches.contains(where: \.isOurs) }
-    /// Ids of matches the player deleted whose workout stays in Health, so they stay out of the list.
-    var hiddenMatchIdentifiers: Set<UUID> { hiddenMatchIDs }
-
     /// Whether the player deleted this match, under the id it has now or the one the watch sent it with.
     func isDeleted(_ summary: MatchSummary) -> Bool {
         deletedMatches.containsMatch(summary.id, firstID: summary.record?.originalID)
@@ -122,7 +119,7 @@ final class MatchStore: ObservableObject {
         deletedMatches.contains(id)
     }
     /// What the list and everything made from it leaves out.
-    private var deletedMatches: DeletedMatches { DeletedMatches(writtenDown: writtenDownAsDeleted, hidden: hiddenMatchIDs) }
+    var deletedMatches: DeletedMatches { DeletedMatches(writtenDown: writtenDownAsDeleted, hidden: hiddenMatchIDs) }
     /// `AppGroup.deletedMatchRecords`, read at launch and at each refresh.
     private var writtenDownAsDeleted: Set<UUID>
     @Published private(set) var isLoading = false

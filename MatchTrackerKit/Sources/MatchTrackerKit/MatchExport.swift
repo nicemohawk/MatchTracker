@@ -338,6 +338,8 @@ public enum MatchExport {
             if let original = record.originalID, byOriginalID[original] == nil { byOriginalID[original] = record }
         }
         var covered: Set<UUID> = []
+        // Two workouts of one recording share the id the watch gave it, but a record saved under it is one match's.
+        var takenIDs = Set(listed.map(\.id))
         var rescuedFiles = 0
         var sources = listed.compactMap { listed -> Source? in
             var source = listed
@@ -345,8 +347,9 @@ public enum MatchExport {
             // saved under the id it gave at kickoff, is the same match.
             let memoryRecord = source.record
             let ids = [source.id] + (source.externalID.map { [$0] } ?? [])
-            // By its first id only for the row's own id: two workouts of one recording share the watch's, and the record is one's.
-            let diskRecord = ids.compactMap { byID[$0] }.first ?? byOriginalID[source.id]
+            let recordUnderWatchID = source.externalID.flatMap { takenIDs.contains($0) ? nil : byID[$0] }
+            let diskRecord = byID[source.id] ?? recordUnderWatchID ?? byOriginalID[source.id]
+            if let diskRecord { takenIDs.insert(diskRecord.id) }
             source.record = diskRecord ?? memoryRecord
             let recordIDs = [source.record, memoryRecord].compactMap { $0 }.flatMap { [$0.id] + ($0.originalID.map { [$0] } ?? []) }
             // A match the player deleted stays out, and its record isn't added again as another match.

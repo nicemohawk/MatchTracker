@@ -480,6 +480,12 @@ final class MatchExportTests: XCTestCase {
         let joined = MatchExport.sources(listed: [listed], phone: MatchExport.readPhoneRecords(in: directory), deleted: deleted)
         XCTAssertEqual(joined.sources.map(\.id), [listed.id])
         XCTAssertNil(joined.sources.first?.record, "the deleted record isn't given to it")
+
+        // The same when Health failed and only its record is there.
+        let other = try folder()
+        try save(bareRecord(idA, originalID: idC), in: other)
+        let alone = MatchExport.sources(listed: [], phone: MatchExport.readPhoneRecords(in: other), deleted: deleted)
+        XCTAssertEqual(alone.sources.compactMap(\.record?.written.notes), ["typed"])
     }
 
     func testOfTwoWorkoutsOfOneRecordingOnlyTheOneWithTheRecordGetsIt() throws {
@@ -489,6 +495,12 @@ final class MatchExportTests: XCTestCase {
         let joined = MatchExport.sources(listed: listed, phone: MatchExport.readPhoneRecords(in: directory), deleted: nothingDeleted)
         XCTAssertEqual(joined.sources.map(\.id), listed.map(\.id))
         XCTAssertEqual(joined.sources.map(\.record?.written.notes), ["typed", nil])
+
+        // Not moved to a workout yet: still under the watch's id, and still one match's.
+        let earlier = try folder()
+        try save(bareRecord(idC, notes: "typed"), in: earlier)
+        let waiting = MatchExport.sources(listed: listed, phone: MatchExport.readPhoneRecords(in: earlier), deleted: nothingDeleted)
+        XCTAssertEqual(waiting.sources.map(\.record?.written.notes), ["typed", nil])
     }
 
     func testListedMatchesTheUserDeletedAreLeftOutToo() throws {
