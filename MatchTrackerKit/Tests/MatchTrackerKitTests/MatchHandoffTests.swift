@@ -196,6 +196,35 @@ final class MatchHandoffTests: XCTestCase {
 
     // MARK: Deleted on the phone
 
+    func testADeletedMatchIsLeftOutThoughItsWorkoutIsStillInHealth() {
+        let shown = UUID(), firstID = UUID()
+        let file = directory.appendingPathComponent("deleted.json")
+        DeletedMatchRecords(file: file).insert(shown, firstID)
+        // The app was closed before anything else was done; this is the next launch.
+        let deleted = DeletedMatches(writtenDown: DeletedMatchRecords(file: file).ids, hidden: [])
+        XCTAssertTrue(deleted.containsMatch(shown, firstID: firstID))
+        XCTAssertTrue(deleted.contains(firstID), "the record, if the watch sends it again")
+        XCTAssertFalse(deleted.containsMatch(UUID(), firstID: UUID()))
+        XCTAssertFalse(deleted.containsMatch(UUID(), firstID: nil))
+        XCTAssertFalse(deleted.containsMatch(UUID(), firstID: firstID), "another workout of an interrupted recording has its own row")
+    }
+
+    func testAWorkoutThatComesAfterItsMatchWasDeletedIsLeftOut() {
+        let firstID = UUID()
+        let deleted = DeletedMatches(writtenDown: [firstID], hidden: [firstID])
+        XCTAssertTrue(deleted.containsMatch(UUID(), firstID: firstID))
+    }
+
+    func testWhatWasWrittenDownIsReadBackWhole() throws {
+        let file = directory.appendingPathComponent("deleted.json")
+        XCTAssertEqual(DeletedMatchRecords(file: file).ids, [])
+        let first = UUID(), second = UUID()
+        DeletedMatchRecords(file: file).insert(first, second)
+        XCTAssertEqual(DeletedMatchRecords(file: file).ids, [first, second])
+        try Data("not a list".utf8).write(to: file)
+        XCTAssertEqual(DeletedMatchRecords(file: file).ids, [])
+    }
+
     func testAMatchDeletedOnThePhoneIsAcknowledgedWithoutBeingSavedAgain() throws {
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("records"), withIntermediateDirectories: true)
         let deleted = DeletedMatchRecords(file: directory.appendingPathComponent("deleted.json"))

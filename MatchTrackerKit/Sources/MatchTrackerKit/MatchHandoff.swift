@@ -99,6 +99,11 @@ public struct DeletedMatchRecords: Sendable {
         Self.lock.withLock { load()?.contains(id) ?? false }
     }
 
+    /// Every id written down. Empty when the list can't be read.
+    public var ids: Set<UUID> {
+        Self.lock.withLock { load() ?? [] }
+    }
+
     /// Remembers the ids. A list that can't be read is kept beside the new one rather than overwritten.
     /// Reinstalling the app loses the list: a watch that still holds a record the player deleted
     /// before that brings it back.
@@ -127,6 +132,31 @@ public struct DeletedMatchRecords: Sendable {
         // One damaged entry doesn't cost the others: they are ids as text, and only readable ones count.
         guard let entries = try? JSONDecoder().decode([String].self, from: data) else { return nil }
         return Set(entries.compactMap(UUID.init(uuidString:)))
+    }
+}
+
+/// Every match the player deleted on the phone, for what lists matches: written down as deleted, or hidden because
+/// its workout couldn't be removed from Health. A deleted match isn't listed, whatever is left of it.
+public struct DeletedMatches: Equatable, Sendable {
+    public var writtenDown: Set<UUID>
+    public var hidden: Set<UUID>
+
+    public init(writtenDown: Set<UUID>, hidden: Set<UUID>) {
+        self.writtenDown = writtenDown
+        self.hidden = hidden
+    }
+
+    /// Whether this id was deleted. For a workout, or a record that knows its first id, ask `containsMatch`.
+    public func contains(_ id: UUID) -> Bool { writtenDown.contains(id) || hidden.contains(id) }
+
+    /// Whether a workout or a record belongs to a deleted match. One that only shares the first id with it had its own
+    /// row in the list (an interrupted recording can leave two), so it stays, unless the match was hidden under that
+    /// id: then no workout of it was there to be shown.
+    /// - Parameters:
+    ///   - id: the id the match has on the phone, which is its workout's.
+    ///   - firstID: the id the watch gave it at kickoff, when that is known.
+    public func containsMatch(_ id: UUID, firstID: UUID?) -> Bool {
+        contains(id) || firstID.map(hidden.contains) == true
     }
 }
 

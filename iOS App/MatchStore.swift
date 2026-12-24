@@ -115,12 +115,16 @@ final class MatchStore: ObservableObject {
 
     /// Whether the player deleted this match, under the id it has now or the one the watch sent it with.
     func isDeleted(_ summary: MatchSummary) -> Bool {
-        [summary.id, summary.record?.originalID ?? summary.id].contains(where: isDeleted(id:))
+        deletedMatches.containsMatch(summary.id, firstID: summary.record?.originalID)
     }
 
     func isDeleted(id: UUID) -> Bool {
-        hiddenMatchIDs.contains(id) || AppGroup.deletedMatchRecords.contains(id)
+        deletedMatches.contains(id)
     }
+    /// What the list and everything made from it leaves out.
+    private var deletedMatches: DeletedMatches { DeletedMatches(writtenDown: writtenDownAsDeleted, hidden: hiddenMatchIDs) }
+    /// `AppGroup.deletedMatchRecords`, read at launch and at each refresh.
+    private var writtenDownAsDeleted: Set<UUID>
     @Published private(set) var isLoading = false
     @Published var loadError: String?
     /// True once a full HealthKit refresh has completed at least once this launch. The Matches list
@@ -194,17 +198,20 @@ final class MatchStore: ObservableObject {
         self.fields = fields
         let hiddenIDs = Self.loadHiddenMatchIDs()
         hiddenMatchIDs = hiddenIDs
+        let writtenDown = AppGroup.deletedMatchRecords.ids
+        writtenDownAsDeleted = writtenDown
+        let deleted = DeletedMatches(writtenDown: writtenDown, hidden: hiddenIDs)
         // Synchronously rehydrate the last-known list from the summary snapshots alone — one small
         // file, no per-record decode — so the first body evaluation renders the full history
         // immediately. Records and digests decode off the main actor and attach post-paint;
         // `refresh()` then reconciles everything against HealthKit in place. Hidden (deleted)
         // matches are filtered here so a stale snapshot never flashes them back post-delete.
-        matches = Self.hydrateFromCache().filter { !hiddenIDs.contains($0.id) }
+        matches = Self.hydrateFromCache().filter { !deleted.contains($0.id) }
 
         digestLoadTask = Task { [weak self] in
             let loaded = await Task.detached(priority: .userInitiated) { Self.loadDigestCache() }.value
             guard let self else { return }
-            digestCache.entries.merge(loaded.entries) { fresh, stored in fresh.completed(by: stored) }
+            digestCache.entries.merge(loaded.entries.filter { !self.isDeleted(id: $0.key) }) { fresh, stored in fresh.completed(by: stored) }
             digests = digestCache.entries.mapValues(\.digest)
         }
         // HealthKit is closed while the phone is locked; carry on when it opens.
@@ -237,7 +244,7 @@ final class MatchStore: ObservableObject {
         }
         let knownIDs = Set(matches.map(\.id))
         let extras = records.values
-            .filter { !knownIDs.contains($0.id) && !hiddenMatchIDs.contains($0.id) }
+            .filter { !knownIDs.contains($0.id) && !deletedMatches.containsMatch($0.id, firstID: $0.originalID) }
             .map { MatchSummary(id: $0.id, workout: nil, record: $0) }
         if !extras.isEmpty {
             merged = (merged + extras).sorted { $0.startDate > $1.startDate }
@@ -271,10 +278,12 @@ final class MatchStore: ObservableObject {
         })
         return workouts.filter { workout in
             // A match deleted before its workout came was hidden under the id the watch gave it.
-            let matchID = (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:))
-            return !hiddenMatchIDs.contains(workout.uuid) && !duplicates.contains(workout.uuid)
-                && !(matchID.map(hiddenMatchIDs.contains) ?? false)
+            !isDeleted(workout) && !duplicates.contains(workout.uuid)
         }
+    }
+
+    private func isDeleted(_ workout: HKWorkout) -> Bool {
+        deletedMatches.containsMatch(workout.uuid, firstID: (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:)))
     }
 
     func refresh() async {
@@ -285,6 +294,8 @@ final class MatchStore: ObservableObject {
         isLoading = true
         loadError = nil
         changedDuringRefresh = [:]
+        // It may not have been readable at launch, before the phone's first unlock.
+        writtenDownAsDeleted.formUnion(AppGroup.deletedMatchRecords.ids)
         defer {
             isLoading = false
             changedDuringRefresh = nil
@@ -328,7 +339,7 @@ final class MatchStore: ObservableObject {
             mark("fetchMatchWorkouts (\(workouts.count))", workoutsStart)
             let recordsStart = Date()
             #endif
-            var loadedRecords = await recordCache.load()
+            var loadedRecords = await recordCache.load().filter { !deletedMatches.containsMatch($0.key, firstID: $0.value.originalID) }
             #if DEBUG
             mark("loadRecords (\(loadedRecords.count))", recordsStart)
             #endif
@@ -356,7 +367,7 @@ final class MatchStore: ObservableObject {
             }
             // Records with no matching HK workout still surface as record-only matches.
             let orphanSummaries = records.values
-                .filter { !workoutIDs.contains($0.id) && !hiddenMatchIDs.contains($0.id) }
+                .filter { !workoutIDs.contains($0.id) && !deletedMatches.containsMatch($0.id, firstID: $0.originalID) }
                 .map { MatchSummary(id: $0.id, workout: nil, record: $0) }
 
             // Reconcile in place: same ids in the same order as the cold-cache array, so the swap is
@@ -566,7 +577,7 @@ final class MatchStore: ObservableObject {
         // Older than Health may show us is unknown, not deleted: those still count towards bests and seasons.
         let gone = digestCache.entries.filter { id, entry in
             !ids.contains(id) && (entry.digest.startDate >= matchesReadableFrom ?? .distantPast
-                || hiddenMatchIDs.contains(id) || AppGroup.deletedMatchRecords.contains(id))
+                || isDeleted(id: id))
         }.keys
         guard !gone.isEmpty else { return }
         for id in gone {
@@ -867,7 +878,7 @@ final class MatchStore: ObservableObject {
             workouts.compactMap { workout in
                 (workout.metadata?[HKMetadataKeyExternalUUID] as? String)
                     .flatMap(UUID.init(uuidString:)).map { ($0, workout) }
-            }, uniquingKeysWith: { first, _ in first })
+            }, uniquingKeysWith: { first, second in isDeleted(first) ? second : first })
 
         for var record in orphans {
             if let workout = workoutsByMatchID[record.id], let existing = records[workout.uuid] {
@@ -882,7 +893,8 @@ final class MatchStore: ObservableObject {
             guard let recordEnd = record.endDate else { continue }
             let recordDuration = recordEnd.timeIntervalSince(record.startDate)
             let candidate = workoutsByMatchID[record.id] ?? workouts
-                .filter { records[$0.uuid] == nil }
+                // Nor with a workout the player deleted: the record is a match they didn't.
+                .filter { records[$0.uuid] == nil && !isDeleted($0) }
                 .filter { abs($0.startDate.timeIntervalSince(record.startDate)) <= 180 }
                 // Start to end, not `duration`: that excludes pauses, and the record doesn't.
                 .filter { workout in
@@ -979,6 +991,7 @@ final class MatchStore: ObservableObject {
         MatchLog.info("deleting match \(summary.id)", category: "matchstore")
         // First, and for good: the watch may still send this match, and it mustn't come back.
         // Under the id the watch sent it with as well, if the phone moved it to its workout's id.
+        writtenDownAsDeleted.formUnion([summary.id, summary.record?.originalID ?? summary.id])
         let isRemembered = AppGroup.deletedMatchRecords.insert(summary.id, summary.record?.originalID ?? summary.id)
         if !isRemembered {
             // The list couldn't be written: the match stays hidden on this phone instead.
