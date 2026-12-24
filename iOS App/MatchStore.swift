@@ -110,6 +110,7 @@ final class MatchStore: ObservableObject {
     @Published private(set) var matches: [MatchSummary] = []
     /// Whether the player has recorded a match with Match Tracks. Matches from other apps don't count.
     var hasRecordedMatch: Bool { matches.contains(where: \.isOurs) }
+
     /// Whether the player deleted this match, under the id it has now or the one the watch sent it with.
     func isDeleted(_ summary: MatchSummary) -> Bool {
         deletedMatches.containsMatch(summary.id, firstID: summary.record?.originalID)
