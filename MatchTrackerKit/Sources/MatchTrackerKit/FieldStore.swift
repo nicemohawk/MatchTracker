@@ -152,13 +152,16 @@ public final class FieldStore {
         try change(completesTheList: true) { self.fields = fields }
     }
 
+    /// The one place the list is written, so a test can let a write fail.
+    var write: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
+
     private func persist() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(fields)
-        try data.write(to: fileURL, options: .atomic)
+        try write(data, fileURL)
     }
 
     /// Tolerance (meters) used when scoring how much of a track falls inside a candidate field.
