@@ -311,7 +311,7 @@ struct RootTabView: View {
             .sheet(isPresented: .init(get: { hasOnboarded && settings.isThirteenOrOver == nil }, set: { _ in })) {
                 AgeQuestionSheet()
             }
-            .alert("Share this pitch’s outline so teammates and nearby players get it automatically?",
+            .alert("Share your fields’ outlines so teammates and nearby players get them automatically?",
                    isPresented: .init(get: { settings.isAskingToShareFields && settings.isThirteenOrOver == true },
                                       set: { if !$0 && settings.isAskingToShareFields { settings.answerShareFieldsQuestion(share: false) } })) {
                 Button("Share") {
@@ -319,6 +319,8 @@ struct RootTabView: View {
                     Task { await uploads.uploadFields() }
                 }
                 Button("Not Now", role: .cancel) {}
+            } message: {
+                Text("This includes fields the app finds near you. You can turn it off in Settings.")
             }
             .sheet(item: Bindable(entitlements).teamChoice) { TeamChoiceSheet(choice: $0) }
             .alert("Team", isPresented: .init(get: { entitlements.attachMessage != nil }, set: { if !$0 { entitlements.attachMessage = nil } })) {
