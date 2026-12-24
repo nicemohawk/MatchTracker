@@ -2,7 +2,7 @@ import Foundation
 
 /// The matches still to be offered to the upload: the ones announced as new from the watch, and the ones an upload found Health
 /// had stopped sharing the route of. An id stays until the match is marked as sent (queued), deleted, or goes to no team.
-/// A refresh never puts an older match on the list; only an upload does: one that couldn't read its route, or one that held it when it moved.
+/// A refresh never puts an older match on the list; only an upload does: one that couldn't read its route, one that left it waiting for the watch's record, or one that held it when it moved.
 public enum MatchesToOffer {
     /// What stays on the list after the matches were looked at.
     /// - Parameters:

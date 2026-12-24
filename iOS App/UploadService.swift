@@ -354,7 +354,7 @@ final class UploadService: ObservableObject {
     private var beingOffered: Set<UUID> = []
 
     /// Matches that arrived from the watch and are not queued yet: Health had stopped sharing them, the app was closed
-    /// before they were offered, or sending wasn't possible. Offered again after each refresh until each is queued
+    /// before they were offered, the watch's record was missing, or sending wasn't possible. Offered again after each refresh until each is queued
     /// or turns out to go to no team. (The key keeps the name it had when it held only the first case.)
     private var matchesToOffer: Set<UUID> {
         get { Set((defaults.stringArray(forKey: "matchesWaitingForHealth") ?? []).compactMap(UUID.init(uuidString:))) }
