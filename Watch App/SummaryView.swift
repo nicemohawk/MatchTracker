@@ -63,7 +63,9 @@ struct SummaryView: View {
             .animation(.snappy, value: asksForScore)
         }
         .onChange(of: workoutManager.finishedSaveResult) {
-            if let unsaved { AccessibilityNotification.Announcement(unsaved).post() }
+            guard let unsaved else { return }
+            let status = workoutManager.finishedSaveResult == .lost ? String(localized: "Not saved") : String(localized: "Not saved yet")
+            AccessibilityNotification.Announcement(workoutManager.finishedWorkout == nil ? "\(status). \(unsaved)" : unsaved).post()
         }
         .onAppear {
             field = AppGroupStorage.fieldStore.resolve(recordFieldID: workoutManager.fieldID, track: track)

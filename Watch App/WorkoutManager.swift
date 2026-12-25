@@ -1259,7 +1259,7 @@ final class WorkoutManager: NSObject {
     }
 
     private func checkedSaveResult(of match: FinishingMatch) async -> MatchSaveResult {
-        let isFileLeft = await withCheckedContinuation { continuation in
+        let isFileLeft: Bool = await withCheckedContinuation { continuation in
             // Behind the last writes to the file the match was played in.
             persistQueue.async { continuation.resume(returning: AppGroupStorage.loadInProgress()?.id == match.id) }
         }
