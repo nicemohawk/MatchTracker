@@ -334,7 +334,7 @@ final class WatchSmokeTests: XCTestCase {
         let app = watchAppAfterSetup()
         app.launchArguments += ["-failFinishedSaves", "YES"]
         app.launch()
-        _ = handleWatchHealthKitPrompt(timeout: 10)
+        _ = handleWatchHealthKitPrompt()
         handleWatchLocationPrompt(timeout: 5)
         let startButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Start Match'")).firstMatch
         let heartRate = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Heart rate'")).firstMatch
