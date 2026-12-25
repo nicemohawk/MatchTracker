@@ -30,22 +30,44 @@ final class MatchLeftoversTests: XCTestCase {
         for name in names.subtracting(before) { try date(name, age: age) }
     }
 
+    private var setAside: SetAsideMatches { SetAsideMatches(directory: directory.appendingPathComponent("setAside")) }
+
+    private func remove(isMatchInProgress: Bool = false, isOnWatch: (UUID) -> Bool) -> [URL] {
+        MatchLeftovers.remove(from: directory, isMatchInProgress: isMatchInProgress, setAside: setAside, now: now, isOnWatch: isOnWatch)
+    }
+
     func testFilesOfAMatchThatIsGoneAreRemoved() throws {
         try writeFiles(of: UUID(), age: MatchLeftovers.minimumAge)
-        XCTAssertEqual(MatchLeftovers.remove(from: directory, now: now) { _ in false }.count, 2)
+        XCTAssertEqual(remove { _ in false }.count, 2)
         XCTAssertTrue(names.isEmpty)
     }
 
     func testFilesOfAMatchOnTheWatchStay() throws {
         let kept = UUID()
         try writeFiles(of: kept, age: MatchLeftovers.minimumAge)
-        XCTAssertEqual(MatchLeftovers.remove(from: directory, now: now) { $0 == kept }.count, 0)
+        XCTAssertEqual(remove { $0 == kept }.count, 0)
         XCTAssertEqual(names.count, 2)
+    }
+
+    func testNothingIsRemovedWhileAMatchIsInProgress() throws {
+        try writeFiles(of: UUID(), age: 100 * 86400)
+        XCTAssertEqual(remove(isMatchInProgress: true) { _ in false }.count, 0)
+        XCTAssertEqual(names.count, 2)
+    }
+
+    func testNothingIsRemovedWhileAMatchIsSetAside() throws {
+        try writeFiles(of: UUID(), age: 100 * 86400)
+        let unreadable = directory.appendingPathComponent("inProgressMatch.json")
+        try Data("{".utf8).write(to: unreadable)
+        try setAside.setAside(unreadable, now: now)
+        XCTAssertEqual(remove { _ in false }.count, 0)
+        XCTAssertTrue(setAside.readable(now: now + SetAsideMatches.keptFor).isEmpty)
+        XCTAssertEqual(remove { _ in false }.count, 2, "it was too old, and nothing else claims them")
     }
 
     func testRecentFilesStay() throws {
         try writeFiles(of: UUID(), age: MatchLeftovers.minimumAge - 1)
-        XCTAssertEqual(MatchLeftovers.remove(from: directory, now: now) { _ in false }.count, 0)
+        XCTAssertEqual(remove { _ in false }.count, 0)
         XCTAssertEqual(names.count, 2)
     }
 
@@ -56,7 +78,7 @@ final class MatchLeftoversTests: XCTestCase {
             try Data().write(to: directory.appendingPathComponent(name))
             try date(name, age: 100 * 86400)
         }
-        XCTAssertEqual(MatchLeftovers.remove(from: directory, now: now) { _ in false }.count, 0)
+        XCTAssertEqual(remove { _ in false }.count, 0)
         XCTAssertEqual(names, others)
     }
 }

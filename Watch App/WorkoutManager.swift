@@ -1745,9 +1745,10 @@ final class WorkoutManager: NSObject {
     /// Route and heart-rate files no match on the watch owns any more.
     @MainActor
     private func removeLeftovers() {
-        guard !AppGroupStorage.isMatchInProgress, savingIDs.isEmpty, AppGroupStorage.setAsideMatches.isEmpty else { return }
+        guard savingIDs.isEmpty else { return }
         persistQueue.async {
-            let removed = MatchLeftovers.remove(from: AppGroupStorage.containerURL, isOnWatch: AppGroupStorage.hasFinished)
+            let removed = MatchLeftovers.remove(from: AppGroupStorage.containerURL, isMatchInProgress: AppGroupStorage.isMatchInProgress,
+                                                setAside: AppGroupStorage.setAsideMatches, isOnWatch: AppGroupStorage.hasFinished)
             if !removed.isEmpty { MatchLog.info("removed \(removed.count) route and heart-rate files of matches that are gone", category: "workout") }
         }
     }

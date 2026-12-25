@@ -6,11 +6,13 @@ public enum MatchLeftovers {
     /// A match may be under way, or being saved, without a file that says so. None lasts this long.
     static let minimumAge: TimeInterval = 2 * 86400
 
-    /// Call only when no match is in progress and none is set aside: an unreadable one can't say which files are its own.
-    /// - Parameter isOnWatch: whether a match with this id is still on the watch.
+    /// Does nothing while a match is in progress or set aside: an unreadable one can't say which files are its own.
+    /// - Parameter isOnWatch: whether a finished match with this id is still on the watch.
     /// - Returns: the files that were removed.
     @discardableResult
-    public static func remove(from directory: URL, now: Date = Date(), isOnWatch: (UUID) -> Bool) -> [URL] {
+    public static func remove(from directory: URL, isMatchInProgress: Bool, setAside: SetAsideMatches, now: Date = Date(),
+                              isOnWatch: (UUID) -> Bool) -> [URL] {
+        guard !isMatchInProgress, setAside.isEmpty else { return [] }
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         return files.filter { file in
             guard let id = matchID(of: file), !isOnWatch(id),
