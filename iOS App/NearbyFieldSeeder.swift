@@ -68,7 +68,7 @@ final class NearbyFieldSeeder: NSObject {
         // Asking Apple Maps about a place says where the player is: nothing is asked until they are known to be 13 or over.
         guard DeviceRegistration.isSendingPermitted else { return }
         // Fields that couldn't be read aren't known: they would be found and added a second time.
-        guard fields.isComplete else { return }
+        guard fields.isComplete, AppEnvironment.current?.connectivity.isWaitingForFields != true else { return }
         // Nothing is looked up or contributed until the player has said they're 13 or over.
         guard !isScanning, settings.isThirteenOrOver == true else { return }
         guard let coordinate = await currentCoordinate() else { return }
