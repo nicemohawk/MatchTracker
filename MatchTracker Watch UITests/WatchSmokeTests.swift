@@ -345,6 +345,7 @@ final class WatchSmokeTests: XCTestCase {
         sleep(35)
         app.swipeDown()
         endMatch(app)
+        XCTAssertTrue(notSavedYet(app).waitForExistence(timeout: 45))
         tapDone(app)
         XCTAssertTrue(startButton.waitForExistence(timeout: 20))
         sleep(12)
@@ -392,7 +393,12 @@ final class WatchSmokeTests: XCTestCase {
         let saved = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Saved to'")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 45))
         XCTAssertEqual(matches(since: began).count, 0, "Nothing could be saved")
+        XCTAssertTrue(notSavedYet(app).exists)
         enterScore(app, us: 2, them: 1)
+        let save = app.buttons.matching(NSPredicate(format: "label ==[c] 'Save'")).firstMatch
+        scroll(app, to: save)
+        save.tap()
+        XCTAssertTrue(notSavedYet(app).waitForNonExistence(timeout: 10), "The match was saved with its score")
         tapDone(app)
         XCTAssertTrue(startButton.waitForExistence(timeout: 20))
         sleep(8)
@@ -407,6 +413,11 @@ final class WatchSmokeTests: XCTestCase {
         sleep(15)
         XCTAssertEqual(matches(since: began).count, 1, "Saved once")
         assertSavedScore(us: 2, them: 1)
+    }
+
+    /// The summary's line when the workout is in Health and the rest is still to be saved.
+    private func notSavedYet(_ app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Goals and other events aren'")).firstMatch
     }
 
     /// The starts of the finished records that were put together from what was on disk, not by the match's own save.

@@ -77,6 +77,8 @@ final class WorkoutManager: NSObject {
 
     var finishedWorkout: HKWorkout?
     var finishedRecord: MatchRecord?
+    /// Set together with `finishedRecord`, or when the score's own save went through before that.
+    private(set) var finishedSaveResult: MatchSaveResult?
     var summaryAverageHeartRate: Double?
     var proposedField: FieldModel?
     /// The result as the wearer gave it on the summary.
@@ -1078,6 +1080,8 @@ final class WorkoutManager: NSObject {
         ConnectivityManager.shared.send(matchRecord: record)
         ConnectivityManager.shared.sendJournal()
 
+        let saveResult = await checkedSaveResult(of: match)
+
         // Only now: the session is what keeps the app running wrist-down. Ending it first left
         // matches whose record was never written because the app was suspended mid-save.
         if let session = match.session {
@@ -1090,6 +1094,7 @@ final class WorkoutManager: NSObject {
             distanceMeters = distance
             if let energy { activeCalories = energy }
             finishedWorkout = workout
+            finishedSaveResult = finishedSaveResult ?? saveResult
             // Last: SummaryView refreshes off the record, so the rest must already be in place.
             finishedRecord = record
         }
@@ -1238,10 +1243,27 @@ final class WorkoutManager: NSObject {
         Task.detached(priority: .userInitiated) {
             guard let record = file.setFinalScore(score) else { return }
             ConnectivityManager.shared.send(matchRecord: record)
+            if file.isSaved { await self.noteSaved(file) }
             if var snapshot = LastMatchSnapshot.load(from: AppGroupStorage.containerURL), snapshot.matchID == record.id {
                 (snapshot.goalsUs, snapshot.goalsThem) = (score.us, score.them)
                 try? snapshot.save(to: AppGroupStorage.containerURL)
                 WidgetCenter.shared.reloadAllTimelines()
+            }
+        }
+    }
+
+    /// The score's own save wrote the whole match, perhaps after the match's saves had failed.
+    @MainActor
+    private func noteSaved(_ file: FinishedRecordFile) {
+        if finishedRecordFile === file { finishedSaveResult = .saved }
+    }
+
+    private func checkedSaveResult(of match: FinishingMatch) async -> MatchSaveResult {
+        await withCheckedContinuation { continuation in
+            // Behind the last writes to the file the match was played in.
+            persistQueue.async {
+                continuation.resume(returning: MatchSaveResult(isRecordSaved: match.file.isSaved,
+                                                               isFileLeft: AppGroupStorage.loadInProgress()?.id == match.id))
             }
         }
     }
@@ -1251,6 +1273,7 @@ final class WorkoutManager: NSObject {
     func reset() {
         finishedWorkout = nil
         finishedRecord = nil
+        finishedSaveResult = nil
         finalScore = nil
         finishedRecordFile = nil
         proposedField = nil
@@ -1321,6 +1344,7 @@ final class WorkoutManager: NSObject {
         onPitch = true
         finishedWorkout = nil
         finishedRecord = nil
+        finishedSaveResult = nil
         finalScore = nil
         finishedRecordFile = nil
         proposedField = nil

@@ -206,10 +206,21 @@ struct SummaryView: View {
                     ProgressView().frame(width: 18, height: 18)
                 }
                 .foregroundStyle(.secondary)
-            } else {
-                Label(workoutManager.finishedWorkout == nil ? "Saved to Match Tracks" : "Saved to Health",
-                      systemImage: "checkmark.circle.fill")
+            } else if workoutManager.finishedWorkout != nil {
+                Label("Saved to Health", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(WatchTheme.turf)
+            } else {
+                switch workoutManager.finishedSaveResult {
+                case .savedLater:
+                    Label("Not saved yet", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(WatchTheme.sprint)
+                case .lost:
+                    Label("Not saved", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(WatchTheme.sprint)
+                case .saved, nil:
+                    Label("Saved to Match Tracks", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(WatchTheme.turf)
+                }
             }
         }
         .font(.headline)
@@ -217,6 +228,11 @@ struct SummaryView: View {
         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
         .minimumScaleFactor(0.7)
         .frame(minHeight: 24)
+        if record != nil, let unsaved {
+            Text(unsaved)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
         if let earlyEnd = workoutManager.earlyEnd {
             Text(earlyEnd.hadLeft
                  ? "Ended at \(earlyEnd.date.formatted(date: .omitted, time: .shortened)), before you left"
@@ -228,6 +244,22 @@ struct SummaryView: View {
             Label("No GPS was recorded", systemImage: "location.slash.fill")
                 .font(.footnote)
                 .foregroundStyle(WatchTheme.sprint)
+        }
+    }
+
+    /// What wasn't saved, and what the wearer can do about it.
+    private var unsaved: LocalizedStringKey? {
+        switch (workoutManager.finishedSaveResult, workoutManager.finishedWorkout != nil) {
+        case (.savedLater, false):
+            "Your watch may be out of space. Free some up, then restart your watch and open Match Tracks."
+        case (.lost, false):
+            "Your watch may be out of space. Free some up before your next match."
+        case (.savedLater, true):
+            "Goals and other events aren't saved yet. Your watch may be out of space. Free some up, then restart your watch and open Match Tracks."
+        case (.lost, true):
+            "Goals and other events weren't saved. Your watch may be out of space. Free some up before your next match."
+        case (.saved, _), (nil, _):
+            nil
         }
     }
 

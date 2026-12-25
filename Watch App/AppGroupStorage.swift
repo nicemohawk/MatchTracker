@@ -191,6 +191,11 @@ final class FinishedRecordFile: @unchecked Sendable {
         lock.withLock { givenScore }
     }
 
+    /// Whether any copy of the record was written.
+    var isSaved: Bool {
+        lock.withLock { idOnDisk != nil }
+    }
+
     /// Write a record in place of the copy before it. Off the main thread: records are megabytes.
     func write(_ record: MatchRecord, isFinal: Bool) -> (record: MatchRecord, saved: Bool) {
         lock.withLock {
