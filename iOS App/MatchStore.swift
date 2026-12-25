@@ -636,6 +636,7 @@ final class MatchStore: ObservableObject {
         let stale = await staleDigests()
         guard !stale.isEmpty else { return }
         MatchLog.info("digests: \(stale.count) to compute", category: "matchstore")
+        takeResults(of: stale)
 
         // Published a dozen at a time: each publish re-evaluates every view watching the store.
         var pending: [UUID: DigestCache.Entry] = [:]
@@ -662,6 +663,17 @@ final class MatchStore: ObservableObject {
             }
             try? await Task.sleep(for: .milliseconds(50))
         }
+    }
+
+    /// The app can close between saving an edit and saving its digest, and computing it again can be a long history away.
+    private func takeResults(of stale: [MatchSummary]) {
+        let ids = Set(stale.map(\.id))
+        var updated = digests
+        // Not from `stale`: a match can have been edited since it was collected.
+        for summary in matches where ids.contains(summary.id) {
+            if let record = summary.record { updated[summary.id]?.takeResult(from: record) }
+        }
+        if updated != digests { digests = updated }
     }
 
     /// Drops what was edited, deleted or opened since it was computed.
@@ -981,6 +993,8 @@ final class MatchStore: ObservableObject {
                                        cached: matches[index].cached)
             matches[index] = summary
             contentVersion &+= 1
+            // The rest waits for a fill that may be working through a long history.
+            digests[record.id]?.takeResult(from: record)
             detailCache[record.id]?.updateRecord(record)
         }
         fillDigests()

@@ -354,16 +354,20 @@ public enum MatchAnalyzer {
 // MARK: - Digest
 
 public extension MatchDigest {
+    /// What the player wrote down about the match. It needs no analysis, so a digest from before an edit can have it at once.
+    mutating func takeResult(from record: MatchRecord) {
+        opponent = record.opponent
+        let score = record.score
+        (goalsUs, goalsThem) = (score?.us, score?.them)
+        myGoals = record.myGoals ?? score?.mine ?? record.events.filter { $0.kind == .goalMine }.count
+        games = record.keepsScore == false ? nil : record.games.flatMap(Games.tally)
+        myAssists = record.myAssists ?? record.events.filter { $0.kind == .assist }.count
+    }
+
     /// `analytics` is nil when there was nothing to analyze.
     init(id: UUID, interval: DateInterval, format: MatchFormat, record: MatchRecord?, analytics: MatchAnalytics?) {
         self.init(id: id, startDate: interval.start, endDate: interval.end, format: format)
-        opponent = record?.opponent
-        let events = record?.events ?? []
-        if let score = record?.score { (goalsUs, goalsThem) = (score.us, score.them) }
-        let logged = events.filter { $0.kind == .goalMine }.count
-        myGoals = record?.myGoals ?? record?.score?.mine ?? logged
-        games = record?.keepsScore == false ? nil : record?.games.flatMap(Games.tally)
-        myAssists = record?.myAssists ?? events.filter { $0.kind == .assist }.count
+        if let record { takeResult(from: record) }
         guard let analytics else {
             fieldID = record?.fieldID
             return
