@@ -406,6 +406,33 @@ final class MatchAnalysisTests: XCTestCase {
         XCTAssertFalse(outdated.isCurrent(record.id, record: nil, fields: [field]))
     }
 
+    /// The app can close after an edit is saved and before its digest is.
+    func testADigestFromBeforeAnEditTakesTheResultFromTheRecord() {
+        var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(5400), fieldID: nil, events: [], teamCode: nil)
+        var digest = MatchDigest(id: record.id, startDate: start, endDate: start.addingTimeInterval(5400), format: .match)
+        digest.distanceMeters = 7200
+        let entry = DigestCache.Entry(digest: digest, record: record, center: nil, fields: [])
+
+        record.finalScore = FinalScore(us: 7, them: 0, mine: 2)
+        record.opponent = "Rovers"
+        let updated = entry.digest(with: record)
+        XCTAssertEqual([updated.goalsUs, updated.goalsThem, updated.myGoals], [7, 0, 2])
+        XCTAssertEqual(updated.opponent, "Rovers")
+        XCTAssertEqual(updated.distanceMeters, 7200, "What was measured stays")
+
+        let scored = DigestCache.Entry(digest: updated, record: record, center: nil, fields: [])
+        record.keepsScore = false
+        XCTAssertNil(scored.digest(with: record).result, "A score taken away goes too")
+    }
+
+    func testADigestOfTheRecordAsItIsStaysAsStored() {
+        var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(5400), fieldID: nil, events: [], teamCode: nil)
+        record.finalScore = FinalScore(us: 1, them: 1)
+        var digest = MatchDigest(id: record.id, startDate: start, endDate: start.addingTimeInterval(5400), format: .match)
+        (digest.goalsUs, digest.goalsThem) = (4, 2)
+        XCTAssertEqual(DigestCache.Entry(digest: digest, record: record, center: nil, fields: []).digest(with: record), digest)
+    }
+
     func testADigestFromBeforeTheWatchsHeartRateWasReadIsComputedAgain() throws {
         let start = Date(timeIntervalSinceReferenceDate: 0)
         var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(3600), fieldID: nil, events: [], teamCode: nil)
