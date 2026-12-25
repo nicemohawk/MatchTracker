@@ -164,7 +164,7 @@ public struct DeletedMatches: Equatable, Sendable {
 
     /// A match in the list, for deciding what deleting one covers.
     public struct Row: Sendable {
-        let id: UUID
+        public let id: UUID
         let recordFirstID: UUID?
         let workoutFirstID: UUID?
         let start: Date
