@@ -339,7 +339,7 @@ final class WatchSmokeTests: XCTestCase {
         let startButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Start Match'")).firstMatch
         let heartRate = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Heart rate'")).firstMatch
         XCTAssertTrue(startButton.waitForExistence(timeout: 40))
-        let savedBefore = rescuedMatches()
+        let began = Date(timeIntervalSinceNow: -1)
         startButton.tap()
         XCTAssertTrue(heartRate.waitForExistence(timeout: 20))
         sleep(35)
@@ -348,7 +348,7 @@ final class WatchSmokeTests: XCTestCase {
         tapDone(app)
         XCTAssertTrue(startButton.waitForExistence(timeout: 20))
         sleep(12)
-        XCTAssertEqual(rescuedMatches(), savedBefore, "Nothing could be saved")
+        XCTAssertEqual(rescuedMatches(since: began).count, 0, "Nothing could be saved")
         startButton.tap()
         XCTAssertTrue(heartRate.waitForExistence(timeout: 20))
         sleep(35)
@@ -366,16 +366,17 @@ final class WatchSmokeTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(startButton.waitForExistence(timeout: 45))
-        sleep(8)
-        XCTAssertEqual(rescuedMatches().subtracting(savedBefore).count, 2, "Both matches are saved")
+        // Recovery goes on behind the Start button.
+        for _ in 0..<30 where rescuedMatches(since: began).count < 2 { sleep(1) }
+        XCTAssertEqual(rescuedMatches(since: began).count, 2, "Both matches are saved")
     }
 
     /// The starts of the finished records that were put together from what was on disk, not by the match's own save.
-    private func rescuedMatches() -> Set<String> {
+    private func rescuedMatches(since began: Date) -> Set<Date> {
         Set(finishedRecords().compactMap { file in
             guard let record = (try? Data(contentsOf: file)).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
                   (record["reliability"] as? [String: Any])?["recoveryRan"] as? Bool == true else { return nil }
-            return record["startDate"].map { "\($0)" }
+            return (record["startDate"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }.flatMap { $0 >= began ? $0 : nil }
         })
     }
 

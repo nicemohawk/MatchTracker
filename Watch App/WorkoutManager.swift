@@ -1731,7 +1731,7 @@ final class WorkoutManager: NSObject {
     }
 
     private static func setInProgressAside() {
-        MatchLog.error("recovery: the match on disk can't be read or saved, setting it aside", category: "workout")
+        MatchLog.error("recovery: the match on disk can't be read or isn't saved, setting it aside", category: "workout")
         do {
             try AppGroupStorage.setAsideMatches.setAside(AppGroupStorage.inProgressMatchURL)
         } catch {
@@ -1746,9 +1746,11 @@ final class WorkoutManager: NSObject {
             AppGroupStorage.hasFinished(id: $0.id)
                 || AppGroupStorage.finishedRecord(of: RecoveredWorkout(matchID: $0.id, start: $0.startDate)) != nil
         }
-        for (file, record, lastSeen) in readable
-        where !savingIDs.contains(record.id) && salvage(interruptedMatch(record, touched: lastSeen)) {
-            try? FileManager.default.removeItem(at: file)
+        for (file, record, lastSeen) in readable where !savingIDs.contains(record.id) {
+            // A match that went on without its file can be here twice. The newer one comes first and stands.
+            if AppGroupStorage.setAsideMatches.isSaved(record.id) || salvage(interruptedMatch(record, touched: lastSeen)) {
+                try? FileManager.default.removeItem(at: file)
+            }
         }
     }
 
