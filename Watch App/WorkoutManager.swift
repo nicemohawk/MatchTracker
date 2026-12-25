@@ -307,8 +307,9 @@ final class WorkoutManager: NSObject {
     @MainActor
     func beginCountdown(field: FieldModel?, format: MatchFormat, seconds: TimeInterval = 3) {
         guard phase == .idle, AppGroupStorage.recordingPermission == .allowed else { return }
-        // Anything a previous match left behind goes out before this one writes over it.
+        // Anything a previous match left behind goes out before this one writes over it, or is kept aside if it can't.
         salvageInterruptedMatch()
+        keepUnsavedMatch()
         matchFormat = format
         detectedField = field
         keepsScore = WatchSettings.refereeMode || WatchSettings.keepsScore(format)
@@ -1507,7 +1508,7 @@ final class WorkoutManager: NSObject {
         record.isMissingEvents = true
         record.keepsScore = WatchSettings.refereeMode || WatchSettings.keepsScore(format) ? nil : false
         // Both before anything else: closed again now, the match still goes on at the next launch.
-        setInProgressAside()
+        Self.setInProgressAside()
         AppGroupStorage.persistInProgress(record)
         restore(recovered, saved: record)
         showsMissingEventsNotice = true
@@ -1715,14 +1716,22 @@ final class WorkoutManager: NSObject {
     private func salvageInterruptedMatch() {
         guard let interrupted = interruptedMatch() else {
             // The next match writes to the same file.
-            if AppGroupStorage.isInProgressUnreadable { setInProgressAside() }
+            if AppGroupStorage.isInProgressUnreadable { Self.setInProgressAside() }
             return
         }
         if salvage(interrupted) { AppGroupStorage.clearInProgress() }
     }
 
-    private func setInProgressAside() {
-        MatchLog.error("recovery: the match on disk can't be read, setting it aside", category: "workout")
+    /// A match that couldn't be saved is still in the file the next one writes to. Behind that match's own last writes,
+    /// or one of them would bring the file back.
+    private func keepUnsavedMatch() {
+        persistQueue.async {
+            if AppGroupStorage.isMatchInProgress { Self.setInProgressAside() }
+        }
+    }
+
+    private static func setInProgressAside() {
+        MatchLog.error("recovery: the match on disk can't be read or isn't saved, setting it aside", category: "workout")
         do {
             try AppGroupStorage.setAsideMatches.setAside(AppGroupStorage.inProgressMatchURL)
         } catch {
@@ -1737,8 +1746,11 @@ final class WorkoutManager: NSObject {
             AppGroupStorage.hasFinished(id: $0.id)
                 || AppGroupStorage.finishedRecord(of: RecoveredWorkout(matchID: $0.id, start: $0.startDate)) != nil
         }
-        for (file, record, lastSeen) in readable where salvage(interruptedMatch(record, touched: lastSeen)) {
-            try? FileManager.default.removeItem(at: file)
+        for (file, record, lastSeen) in readable where !savingIDs.contains(record.id) {
+            // A match that went on without its file can be here twice. The newer one comes first and stands.
+            if AppGroupStorage.setAsideMatches.isSaved(record.id) || salvage(interruptedMatch(record, touched: lastSeen)) {
+                try? FileManager.default.removeItem(at: file)
+            }
         }
     }
 
