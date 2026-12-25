@@ -1592,8 +1592,8 @@ final class WorkoutManager: NSObject {
     /// The match on disk that was never finished, with its route and when it was last known alive.
     private func interruptedMatch() -> InterruptedMatch? {
         guard let record = AppGroupStorage.loadInProgress(), !savingIDs.contains(record.id) else { return nil }
-        // Saved already; only the cleanup was missed.
-        guard !AppGroupStorage.hasFinished(id: record.id) else {
+        // Saved already, perhaps under its workout's id; only the cleanup was missed.
+        guard !AppGroupStorage.hasFinished(id: record.id), !AppGroupStorage.setAsideMatches.isSaved(record.id) else {
             clearInProgress(matchID: record.id)
             return nil
         }

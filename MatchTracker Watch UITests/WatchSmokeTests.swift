@@ -371,13 +371,59 @@ final class WatchSmokeTests: XCTestCase {
         XCTAssertEqual(rescuedMatches(since: began).count, 2, "Both matches are saved")
     }
 
+    /// Its saves fail, and then the score's own goes through, under the workout's id: the next launch must not save it
+    /// a second time from the file it was played in.
+    func testAMatchSavedOnlyWithItsScoreIsSavedOnce() {
+        let app = watchAppAfterSetup()
+        app.launchArguments += ["-failFinishedSaves", "unscored"]
+        app.launch()
+        _ = handleWatchHealthKitPrompt()
+        handleWatchLocationPrompt(timeout: 5)
+        let startButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Start Match'")).firstMatch
+        let heartRate = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Heart rate'")).firstMatch
+        XCTAssertTrue(startButton.waitForExistence(timeout: 40))
+        let began = Date(timeIntervalSinceNow: -1)
+        startButton.tap()
+        XCTAssertTrue(heartRate.waitForExistence(timeout: 20))
+        sleep(35)
+        app.swipeDown()
+        endMatch(app)
+        // Both of the match's own saves are over once the summary says so.
+        let saved = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Saved to'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 45))
+        XCTAssertEqual(matches(since: began).count, 0, "Nothing could be saved")
+        enterScore(app, us: 2, them: 1)
+        tapDone(app)
+        XCTAssertTrue(startButton.waitForExistence(timeout: 20))
+        sleep(8)
+        XCTAssertEqual(matches(since: began).count, 1, "The score's save went through")
+        XCTAssertNotNil(matches(since: began).first?["originalID"], "It has its workout's id")
+
+        app.terminate()
+        app.launchArguments.removeLast(2)
+        app.launch()
+        XCTAssertTrue(startButton.waitForExistence(timeout: 45))
+        // Recovery goes on behind the Start button.
+        sleep(15)
+        XCTAssertEqual(matches(since: began).count, 1, "Saved once")
+        assertSavedScore(us: 2, them: 1)
+    }
+
     /// The starts of the finished records that were put together from what was on disk, not by the match's own save.
     private func rescuedMatches(since began: Date) -> Set<Date> {
-        Set(finishedRecords().compactMap { file in
-            guard let record = (try? Data(contentsOf: file)).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
-                  (record["reliability"] as? [String: Any])?["recoveryRan"] as? Bool == true else { return nil }
-            return (record["startDate"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }.flatMap { $0 >= began ? $0 : nil }
-        })
+        Set(matches(since: began)
+            .filter { ($0["reliability"] as? [String: Any])?["recoveryRan"] as? Bool == true }
+            .compactMap(startDate))
+    }
+
+    private func matches(since began: Date) -> [[String: Any]] {
+        finishedRecords()
+            .compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] }
+            .filter { startDate($0).map { $0 >= began } == true }
+    }
+
+    private func startDate(_ record: [String: Any]) -> Date? {
+        (record["startDate"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
     }
 
     /// The newest finished record in the app group.
