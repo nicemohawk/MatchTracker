@@ -215,6 +215,57 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertTrue(deleted.containsMatch(UUID(), firstID: firstID))
     }
 
+    private func row(_ id: UUID = UUID(), record: UUID? = nil, workout: UUID? = nil, start: Date = .distantPast) -> DeletedMatches.Row {
+        .init(id: id, recordFirstID: record, workoutFirstID: workout, start: start)
+    }
+
+    func testAMatchThatMovedToItsWorkoutIsTheOneDeleted() {
+        let chosen = UUID(), moved = UUID()
+        let nothing = DeletedMatches(writtenDown: [], hidden: [])
+        XCTAssertEqual(nothing.currentID(of: chosen, in: [row(chosen), row(moved, record: chosen)]), chosen)
+        XCTAssertEqual(nothing.currentID(of: chosen, in: [row(moved, record: chosen), row(workout: chosen)]), moved)
+        XCTAssertNil(nothing.currentID(of: chosen, in: [row()]))
+        XCTAssertNil(nothing.currentID(of: chosen, in: [row(record: chosen), row(record: chosen)]), "which one isn't known")
+    }
+
+    func testDeletingAMatchAgainLeavesTheRowBesideIt() {
+        let chosen = UUID()
+        let deleted = DeletedMatches(writtenDown: [chosen], hidden: [])
+        XCTAssertNil(deleted.currentID(of: chosen, in: [row(record: chosen)]))
+    }
+
+    func testADeletionIsWrittenDownUnderTheIdTheWatchSendsUnlessAnotherRowHasIt() {
+        let firstID = UUID(), workoutID = UUID()
+        func written(_ firstIDs: UUID?..., others: DeletedMatches.Row...) -> Set<UUID> {
+            DeletedMatches.ids(of: workoutID, firstIDs: firstIDs, others: others)
+        }
+        XCTAssertEqual(written(firstID, firstID, others: row()), [workoutID, firstID])
+        XCTAssertEqual(written(nil, firstID), [workoutID, firstID], "its record hasn't come yet")
+        XCTAssertEqual(written(nil, nil), [workoutID])
+        // The watch sent the match under both ids, and the two haven't been joined.
+        XCTAssertEqual(written(firstID, others: row(firstID)), [workoutID])
+        // The other workout of an interrupted recording, whose record may still come.
+        XCTAssertEqual(written(firstID, others: row(workout: firstID)), [workoutID])
+        XCTAssertEqual(written(firstID, others: row(record: firstID)), [workoutID])
+    }
+
+    func testARowBesideADeletedMatchKeepsItsWorkout() {
+        let id = UUID(), start = Date(timeIntervalSinceReferenceDate: 0), end = start.addingTimeInterval(3000)
+        func covers(_ others: DeletedMatches.Row...) -> Bool {
+            DeletedMatches.coversEveryWorkout(of: id, start: start, end: end, others: others)
+        }
+        XCTAssertTrue(covers())
+        XCTAssertFalse(covers(row(workout: id, start: start)), "a workout of this match with a row of its own")
+        XCTAssertFalse(covers(row(record: id, start: start.addingTimeInterval(86_400))), "its id says so, whatever the time")
+        XCTAssertFalse(covers(row(record: id, workout: UUID(), start: start)), "a record paired with another match's workout")
+        XCTAssertTrue(covers(row(workout: UUID(), start: end.addingTimeInterval(600))), "the next match")
+        // Not known which match it is: only one far away is another for certain.
+        XCTAssertFalse(covers(row(start: end.addingTimeInterval(600))))
+        XCTAssertFalse(covers(row(start: start.addingTimeInterval(-600))))
+        XCTAssertTrue(covers(row(start: end.addingTimeInterval(3601)), row(start: start.addingTimeInterval(-3601))))
+        XCTAssertTrue(DeletedMatches.coversEveryWorkout(of: id, start: end, end: start, others: []), "an end before the start")
+    }
+
     func testWhatWasWrittenDownIsReadBackWhole() throws {
         let file = directory.appendingPathComponent("deleted.json")
         XCTAssertEqual(DeletedMatchRecords(file: file).ids, [])
