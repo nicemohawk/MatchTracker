@@ -62,11 +62,22 @@ public enum MatchHandoff {
         return (try? FileManager.default.removeItem(at: file)) != nil
     }
 
+    /// What becomes of the temporary copy behind a transfer that has ended: it goes, unless the
+    /// transfer failed and it may be the last one of its record.
+    /// - Parameter recordID: Nil for anything but a match record.
+    public static func settle(transferCopy: URL, recordID: UUID?, failed: Bool, in directory: URL, lock: NSLocking) {
+        if failed, let recordID {
+            keepUnlessRecordExists(transferCopy: transferCopy, recordID: recordID, in: directory, lock: lock)
+        } else {
+            try? FileManager.default.removeItem(at: transferCopy)
+        }
+    }
+
     /// A transfer that failed may have carried the only copy of a record (the file in the watch's
     /// record directory wasn't written, or has been removed). Moves the transfer's copy there, and
-    /// deletes it only when a record is there already: one that can't be moved now stays where it is,
-    /// for `keepStrandedCopies`. Takes `lock` like any other writer of that directory.
-    /// - Returns: whether the copy was kept.
+    /// deletes it only when a record is there already. One that can't be moved gets a name
+    /// `keepUnsavedCopies` knows it by. Takes `lock` like any other writer of that directory.
+    /// - Returns: whether the copy was kept as the record.
     @discardableResult
     public static func keepUnlessRecordExists(transferCopy: URL, recordID: UUID, in directory: URL, lock: NSLocking) -> Bool {
         lock.lock()
@@ -81,29 +92,33 @@ public enum MatchHandoff {
             try FileManager.default.moveItem(at: transferCopy, to: destination)
             return true
         } catch {
+            if !transferCopy.lastPathComponent.hasPrefix(unsavedPrefix) {
+                let name = "\(unsavedPrefix)\(recordID.uuidString)-\(UUID().uuidString).json"
+                try? FileManager.default.moveItem(at: transferCopy, to: transferCopy.deletingLastPathComponent().appendingPathComponent(name))
+            }
             return false
         }
     }
 
-    /// Tries `keepUnlessRecordExists` again for the copies of failed transfers that couldn't be moved.
-    /// - Parameters:
-    ///   - queued: The names of the files whose transfer is still to come or going on.
-    ///   - minimumAge: A younger copy may be about to be sent.
-    /// - Returns: how many copies were kept as the record.
+    private static let unsavedPrefix = "unsaved-"
+
+    /// Tries again to keep the copies `keepUnlessRecordExists` couldn't move, and only those: any other
+    /// file left in the folder may be of a match the phone has had for long. The newest goes first,
+    /// because the score is often in a second copy.
+    /// - Returns: how many were kept as a record.
     @discardableResult
-    public static func keepStrandedCopies(from temporaryDirectory: URL, prefix: String, queued: Set<String>, in directory: URL,
-                                          lock: NSLocking, now: Date = Date(), minimumAge: TimeInterval = 600) -> Int {
-        struct Identity: Decodable { let id: UUID }
+    public static func keepUnsavedCopies(from temporaryDirectory: URL, in directory: URL, lock: NSLocking) -> Int {
+        func modified(_ file: URL) -> Date {
+            (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        }
         let files = (try? FileManager.default.contentsOfDirectory(
             at: temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.filter { copy in
-            guard copy.pathExtension == "json", copy.lastPathComponent.hasPrefix(prefix), !queued.contains(copy.lastPathComponent),
-                  let written = try? copy.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                  now.timeIntervalSince(written) >= minimumAge,
-                  let data = try? Data(contentsOf: copy),
-                  let identity = try? MatchTrackerJSON.decoder().decode(Identity.self, from: data) else { return false }
-            return keepUnlessRecordExists(transferCopy: copy, recordID: identity.id, in: directory, lock: lock)
-        }.count
+        return files.filter { $0.lastPathComponent.hasPrefix(unsavedPrefix) }
+            .sorted { modified($0) > modified($1) }
+            .filter { copy in
+                guard let id = UUID(uuidString: String(copy.lastPathComponent.dropFirst(unsavedPrefix.count).prefix(36))) else { return false }
+                return keepUnlessRecordExists(transferCopy: copy, recordID: id, in: directory, lock: lock)
+            }.count
     }
 }
 
