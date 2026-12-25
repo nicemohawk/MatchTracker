@@ -89,6 +89,9 @@ public extension MatchRecord {
             // Opened on the phone, so its events are the watch's with everything done to them since.
             merged.detection = existing.detection
             merged.events = existing.events
+            // Whether they're complete goes with them.
+            merged.reliability = existing.reliability
+            merged.isMissingEvents = existing.isMissingEvents ?? isMissingEvents
         } else {
             let edited = existing.events.filter { $0.source == .manual }
             let editedIDs = Set(edited.map(\.id))

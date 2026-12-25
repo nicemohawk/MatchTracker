@@ -594,6 +594,7 @@ final class UploadService: ObservableObject {
             uuid: summary.id,
             recordedAt: summary.startDate,
             events: summary.record?.events ?? [],
+            hasEveryEvent: summary.record?.hasEveryEvent == true,
             fieldUUID: summary.record?.fieldID,
             teamCode: teamCode(for: summary),
             playerName: playerName,

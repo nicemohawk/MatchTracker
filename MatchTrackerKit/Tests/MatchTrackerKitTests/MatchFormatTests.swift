@@ -318,6 +318,45 @@ final class MatchFormatTests: XCTestCase {
         XCTAssertTrue(json.contains("\"format\":\"small_sided\""), json)
     }
 
+    func testOnlyAMatchTheWatchRecordedInOneGoSaysItsEventsAreComplete() throws {
+        var record = MatchRecord(id: UUID(), startDate: start, endDate: nil, fieldID: nil, events: [], teamCode: nil)
+        func json() throws -> String {
+            let payload = MatchPayload(uuid: record.id, recordedAt: start, events: record.events, hasEveryEvent: record.hasEveryEvent,
+                                       fieldUUID: nil, teamCode: nil, stats: MatchStats())
+            // As it is after waiting in the queue.
+            let queued = try JSONDecoder().decode(MatchPayload.self, from: JSONEncoder().encode(payload))
+            return String(data: try JSONEncoder().encode(queued), encoding: .utf8)!
+        }
+        func reliability(recoveryRan: Bool) -> MatchReliability {
+            .init(durationMinutes: 60, watchModel: "Watch7,1", watchOSVersion: "10.0", batteryAtStart: nil, batteryAtEnd: nil,
+                  gpsComplete: true, heartRateComplete: true, recoveryRan: recoveryRan)
+        }
+        XCTAssertFalse(try json().contains("events_complete"), "made by the iPhone, or by an earlier watch app")
+        record.reliability = reliability(recoveryRan: true)
+        XCTAssertFalse(try json().contains("events_complete"), "left out, never false")
+        record.reliability = reliability(recoveryRan: false)
+        XCTAssertTrue(try json().contains("\"events_complete\":true"))
+        record.isMissingEvents = true
+        XCTAssertFalse(try json().contains("events_complete"))
+    }
+
+    func testEventsKeptFromAnEarlierCopyAreNotCalledCompleteBecauseTheNewCopysAre() {
+        func copy(recoveryRan: Bool, detection: Int?) -> MatchRecord {
+            var record = MatchRecord(id: UUID(), startDate: start, endDate: nil, fieldID: nil, events: [], teamCode: nil)
+            record.reliability = .init(durationMinutes: 60, watchModel: "Watch7,1", watchOSVersion: "10.0", batteryAtStart: nil,
+                                       batteryAtEnd: nil, gpsComplete: true, heartRateComplete: true, recoveryRan: recoveryRan)
+            record.detection = detection
+            return record
+        }
+        let whole = copy(recoveryRan: false, detection: nil)
+        XCTAssertFalse(whole.keepingEdits(from: copy(recoveryRan: true, detection: 1)).hasEveryEvent, "opened on the phone: its events stay")
+        XCTAssertTrue(whole.keepingEdits(from: copy(recoveryRan: false, detection: 1)).hasEveryEvent)
+        XCTAssertTrue(whole.keepingEdits(from: copy(recoveryRan: true, detection: nil)).hasEveryEvent, "the new copy's events are used")
+        var cutShort = copy(recoveryRan: false, detection: 1)
+        cutShort.isMissingEvents = true
+        XCTAssertFalse(whole.keepingEdits(from: cutShort).hasEveryEvent)
+    }
+
     func testMatchPayloadOmitsFormatWhenNil() throws {
         let payload = MatchPayload(uuid: UUID(), recordedAt: start, events: [], fieldUUID: nil, teamCode: nil, stats: MatchStats())
         let encoder = JSONEncoder()
