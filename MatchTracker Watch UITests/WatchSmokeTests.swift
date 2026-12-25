@@ -371,6 +371,43 @@ final class WatchSmokeTests: XCTestCase {
         XCTAssertEqual(rescuedMatches(since: began).count, 2, "Both matches are saved")
     }
 
+    /// Its saves fail, and then the score's own goes through, under the workout's id: the next launch must not save it
+    /// a second time from the file it was played in.
+    func testAMatchSavedOnlyWithItsScoreIsSavedOnce() {
+        let app = watchAppAfterSetup()
+        app.launchArguments += ["-failFinishedSaves", "unscored"]
+        app.launch()
+        _ = handleWatchHealthKitPrompt()
+        handleWatchLocationPrompt(timeout: 5)
+        let startButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Start Match'")).firstMatch
+        let heartRate = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Heart rate'")).firstMatch
+        XCTAssertTrue(startButton.waitForExistence(timeout: 40))
+        let before = Set(finishedRecords())
+        startButton.tap()
+        XCTAssertTrue(heartRate.waitForExistence(timeout: 20))
+        sleep(35)
+        app.swipeDown()
+        endMatch(app)
+        // Both of the match's own saves are over once the summary stops saying it's saving.
+        let saving = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'Saving'")).firstMatch
+        XCTAssertTrue(saving.waitForNonExistence(timeout: 45))
+        XCTAssertEqual(Set(finishedRecords()).subtracting(before).count, 0, "Nothing could be saved")
+        enterScore(app, us: 2, them: 1)
+        tapDone(app)
+        XCTAssertTrue(startButton.waitForExistence(timeout: 20))
+        sleep(8)
+        XCTAssertEqual(Set(finishedRecords()).subtracting(before).count, 1, "The score's save went through")
+
+        app.terminate()
+        app.launchArguments.removeLast(2)
+        app.launch()
+        XCTAssertTrue(startButton.waitForExistence(timeout: 45))
+        // Recovery goes on behind the Start button.
+        sleep(15)
+        XCTAssertEqual(Set(finishedRecords()).subtracting(before).count, 1, "Saved once")
+        assertSavedScore(us: 2, them: 1)
+    }
+
     /// The starts of the finished records that were put together from what was on disk, not by the match's own save.
     private func rescuedMatches(since began: Date) -> Set<Date> {
         Set(finishedRecords().compactMap { file in
