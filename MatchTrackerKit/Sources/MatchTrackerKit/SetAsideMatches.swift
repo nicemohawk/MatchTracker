@@ -1,7 +1,8 @@
 import Foundation
 
-/// Matches whose file on the watch couldn't be read when the app came back. The next match writes to the same file, so
-/// an unreadable one is kept here and tried again at each launch, instead of being written over.
+/// Matches whose file on the watch couldn't be read when the app came back, or that couldn't be saved when they ended.
+/// The next match writes to the same file, so such a one is kept here and tried again at each launch, instead of being
+/// written over.
 ///
 /// It becomes a match of its own only if no match with its id was saved. It is never merged into one: a goal entered
 /// again can't be told from a second goal.
