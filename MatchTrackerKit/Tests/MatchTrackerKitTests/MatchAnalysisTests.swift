@@ -411,26 +411,29 @@ final class MatchAnalysisTests: XCTestCase {
         var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(5400), fieldID: nil, events: [], teamCode: nil)
         var digest = MatchDigest(id: record.id, startDate: start, endDate: start.addingTimeInterval(5400), format: .match)
         digest.distanceMeters = 7200
-        let entry = DigestCache.Entry(digest: digest, record: record, center: nil, fields: [])
 
         record.finalScore = FinalScore(us: 7, them: 0, mine: 2)
         record.opponent = "Rovers"
-        let updated = entry.digest(with: record)
-        XCTAssertEqual([updated.goalsUs, updated.goalsThem, updated.myGoals], [7, 0, 2])
-        XCTAssertEqual(updated.opponent, "Rovers")
-        XCTAssertEqual(updated.distanceMeters, 7200, "What was measured stays")
+        digest.takeResult(from: record)
+        XCTAssertEqual([digest.goalsUs, digest.goalsThem, digest.myGoals], [7, 0, 2])
+        XCTAssertEqual(digest.opponent, "Rovers")
+        XCTAssertEqual(digest.distanceMeters, 7200, "What was measured stays")
 
-        let scored = DigestCache.Entry(digest: updated, record: record, center: nil, fields: [])
         record.keepsScore = false
-        XCTAssertNil(scored.digest(with: record).result, "A score taken away goes too")
+        digest.takeResult(from: record)
+        XCTAssertNil(digest.result, "A score taken away goes too")
     }
 
     func testADigestOfTheRecordAsItIsStaysAsStored() {
-        var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(5400), fieldID: nil, events: [], teamCode: nil)
-        record.finalScore = FinalScore(us: 1, them: 1)
-        var digest = MatchDigest(id: record.id, startDate: start, endDate: start.addingTimeInterval(5400), format: .match)
-        (digest.goalsUs, digest.goalsThem) = (4, 2)
-        XCTAssertEqual(DigestCache.Entry(digest: digest, record: record, center: nil, fields: []).digest(with: record), digest)
+        var record = MatchRecord(id: UUID(), startDate: start, endDate: start.addingTimeInterval(5400), fieldID: nil,
+                                 events: [MatchEvent(kind: .goalMine, date: start), MatchEvent(kind: .assist, date: start)], teamCode: nil)
+        record.finalScore = FinalScore(us: 3, them: 1)
+        record.opponent = "Rovers"
+        let stored = MatchDigest(id: record.id, interval: DateInterval(start: start, duration: 5400), format: .match, record: record, analytics: nil)
+        XCTAssertEqual(stored.result, .won)
+        var digest = stored
+        digest.takeResult(from: record)
+        XCTAssertEqual(digest, stored)
     }
 
     func testADigestFromBeforeTheWatchsHeartRateWasReadIsComputedAgain() throws {

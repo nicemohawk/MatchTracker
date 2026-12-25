@@ -671,8 +671,7 @@ final class MatchStore: ObservableObject {
         var updated = digests
         // Not from `stale`: a match can have been edited since it was collected.
         for summary in matches where ids.contains(summary.id) {
-            guard let record = summary.record, let entry = digestCache.entries[summary.id] else { continue }
-            updated[summary.id] = entry.digest(with: record)
+            if let record = summary.record { updated[summary.id]?.takeResult(from: record) }
         }
         if updated != digests { digests = updated }
     }
@@ -994,6 +993,8 @@ final class MatchStore: ObservableObject {
                                        cached: matches[index].cached)
             matches[index] = summary
             contentVersion &+= 1
+            // The rest waits for a fill that may be working through a long history.
+            digests[record.id]?.takeResult(from: record)
             detailCache[record.id]?.updateRecord(record)
         }
         fillDigests()

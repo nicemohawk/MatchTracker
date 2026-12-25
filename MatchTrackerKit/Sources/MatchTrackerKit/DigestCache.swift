@@ -24,14 +24,6 @@ public struct DigestCache: Codable, Sendable {
             self.fieldStamp = DigestCache.fieldStamp(near: center, fields: fields)
         }
 
-        /// The digest to show until it's computed again: one from before an edit takes what the player wrote from the record.
-        public func digest(with record: MatchRecord) -> MatchDigest {
-            guard recordStamp != record.digestStamp else { return digest }
-            var updated = digest
-            updated.takeResult(from: record)
-            return updated
-        }
-
         /// What to store over `earlier`: an incomplete digest never costs what was measured before.
         public func completed(by earlier: Entry?) -> Entry {
             guard isIncomplete == true, let earlier else { return self }
