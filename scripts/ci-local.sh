@@ -20,11 +20,15 @@ DERIVED_SIGNED="$ROOT/build/ci-local/DerivedData-signed"
 LOGS="$ROOT/build/ci-local/logs"
 # No single step may run longer than this, so a hang can't eat the whole job.
 STEP_LIMIT="${CI_LOCAL_STEP_LIMIT:-1200}"
+# One simulator's boot, usually under a minute, and any other question to a simulator, usually a second.
+BOOT_LIMIT="${CI_LOCAL_BOOT_LIMIT:-240}"
+SIMULATOR_LIMIT="${CI_LOCAL_SIMULATOR_LIMIT:-60}"
+OPTION="${1:-}"
 RUN_BUILDS=true
 RUN_PHONE_SMOKE=false
 RUN_WATCH=false
 RUN_DRIVING=false
-case "${1:-}" in
+case "$OPTION" in
     "") ;;
     --quick) RUN_BUILDS=false ;;
     --watch) RUN_WATCH=true ;;
@@ -46,10 +50,21 @@ SIMULATOR_LOCK=""
 CHILD=""
 WATCHDOG=""
 CANCELLED=false
-kill_tree() { # Every process under a pid, deepest first, then the pid itself.
-    local child
-    for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
-    kill -TERM "$1" 2>/dev/null
+process_tree() { # pid: it, then every process under it.
+    ps -Ao pid=,ppid= | awk -v root="$1" '
+        { parent[$1] = $2 }
+        END { print root; for (pid in parent) { up = parent[pid]; while (up > 1 && up != root) up = parent[up]; if (up == root) print pid } }'
+}
+stop_tree() { # pid, seconds: ends it and every process under it, by force if they're still there after that long.
+    local tree tries
+    # All known before the first is stopped, and the parent first, or it carries on with its next command.
+    tree=$(process_tree "$1")
+    kill -TERM $tree 2>/dev/null
+    for ((tries = $2 * 10; tries > 0; tries--)); do
+        kill -0 $tree 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL $tree 2>/dev/null
 }
 stop_watchdog() {
     [ -n "$WATCHDOG" ] || return 0
@@ -58,28 +73,52 @@ stop_watchdog() {
     sleeper=$(pgrep -P "$WATCHDOG" 2>/dev/null)
     kill -TERM "$WATCHDOG" 2>/dev/null
     [ -n "$sleeper" ] && kill -TERM $sleeper 2>/dev/null
+    wait "$WATCHDOG" 2>/dev/null # If it's stopping a command, it finishes that first.
     WATCHDOG=""
 }
-cleanup() {
-    trap '' INT TERM # A second signal mustn't stop this halfway.
+limited() { # seconds, command...: stops it when the time is up. In the background, because a trap waits for a foreground command to end, and one that hangs never does.
+    local limit=$1 status; shift
+    "$@" &
+    CHILD=$!
+    ( sleep "$limit"
+      trap '' TERM
+      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: ran past ${limit}s: ${*:1:4}" >&2; stop_tree "$CHILD" 5; fi ) &
+    WATCHDOG=$!
+    wait "$CHILD"; status=$?
+    while kill -0 "$CHILD" 2>/dev/null; do # A signal during the cleanup ends the wait before the command.
+        ! $CANCELLED || stop_tree "$CHILD" 1
+        wait "$CHILD"; status=$?
+    done
     stop_watchdog
-    # Processes first, so nothing is still using the simulators when they shut down.
-    if [ -n "$CHILD" ]; then
-        kill_tree "$CHILD"
-        $CANCELLED || wait "$CHILD" 2>/dev/null
-    fi
+    CHILD=""
+    return "$status"
+}
+# Never inside $(...): a trap waits for that to end too. Its answer goes to a file.
+ANSWER="$LOGS/simctl-answer.txt"
+simctl() { limited "$SIMULATOR_LIMIT" xcrun simctl "$@"; }
+cleanup() {
+    # A second signal mustn't stop this halfway. Not ignored: what's started here would ignore it too, and couldn't be stopped.
+    trap 'CANCELLED=true' INT TERM
     # Kept for the next run, because a new simulator's first boot is slow and heavy: take the app
     # off and shut it down, never erase or delete it. Only this repo's own devices.
-    # A cancelled job has about ten seconds before the runner kills everything, so then it only shuts
-    # them down, both at once.
-    local shutdowns=()
+    # A cancelled job has under eight seconds before the runner kills everything, so then it shuts them
+    # down first, both at once, and leaves the app on.
+    local device app limit=$SIMULATOR_LIMIT shutdowns=()
     for device in "$PHONE_ID" "$WATCH_ID"; do
         [ -n "$device" ] || continue
-        $CANCELLED || for app in $(app_ids); do xcrun simctl uninstall "$device" "$app" >/dev/null 2>&1; done
+        for app in $(app_ids); do $CANCELLED || simctl uninstall "$device" "$app" >/dev/null 2>&1; done
         xcrun simctl shutdown "$device" >/dev/null 2>&1 &
         shutdowns+=($!)
     done
-    [ ${#shutdowns[@]} = 0 ] || wait "${shutdowns[@]}"
+    stop_watchdog
+    [ -z "$CHILD" ] || stop_tree "$CHILD" 1
+    while [ ${#shutdowns[@]} != 0 ] && kill -0 "${shutdowns[@]}" 2>/dev/null; do # Again if a signal ends the wait.
+        ! $CANCELLED || limit=4
+        ( sleep "$limit"; kill -TERM "${shutdowns[@]}" 2>/dev/null; sleep 1; kill -KILL "${shutdowns[@]}" 2>/dev/null ) &
+        WATCHDOG=$!
+        wait "${shutdowns[@]}"
+        stop_watchdog
+    done
     [ -n "$SIMULATOR_LOCK" ] && rm -rf "$SIMULATOR_LOCK"
 }
 app_ids() { # The app and its UI test runners, on either device.
@@ -96,16 +135,9 @@ SUMMARY=()
 FAILED=0
 step() { # name, command...: succeeds if the command did
     local name=$1; shift
-    local log="$LOGS/$(echo "$name" | tr ' A-Z' '-a-z').log"
+    local log="$LOGS/$(echo "$name" | tr 'A-Z ' 'a-z-').log"
     local started=$SECONDS status
-    "$@" >"$log" 2>&1 &
-    CHILD=$!
-    ( sleep "$STEP_LIMIT"
-      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: $name ran past ${STEP_LIMIT}s" >>"$log"; kill_tree "$CHILD"; fi ) &
-    WATCHDOG=$!
-    wait "$CHILD"; status=$?
-    stop_watchdog
-    CHILD=""
+    limited "$STEP_LIMIT" "$@" >"$log" 2>&1; status=$?
     if [ "$status" = 0 ]; then
         SUMMARY+=("pass  $name ($((SECONDS - started))s)$(detail "$log")")
     else
@@ -122,17 +154,19 @@ detail() { # The test count, where the step ran tests.
 }
 ran_tests() { # step name: xcodebuild also succeeds when it finds no test to run.
     # The last line is the total; each class has a line of its own before it.
-    grep -E "Executed [0-9]+ tests?," "$LOGS/$(echo "$1" | tr ' A-Z' '-a-z').log" | tail -1 | grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" ||
+    grep -E "Executed [0-9]+ tests?," "$LOGS/$(echo "$1" | tr 'A-Z ' 'a-z-').log" | tail -1 | grep -qE "Executed [1-9][0-9]* tests?, with [0-9]+ failure" ||
         { SUMMARY+=("FAIL  $1: none ran, or some were skipped"); FAILED=1; }
 }
 left_out() { # step name, whether it was asked for: asked for and not run is a failure, never a silent pass
     if $2; then SUMMARY+=("FAIL  $1: should have run, but a build it needs failed"); FAILED=1; else SUMMARY+=("skip  $1: not asked for"); fi
 }
-simulator() { # name, device type: this repo's long-lived device, made only the first time.
-    local id
-    id=$(xcrun simctl list devices available | sed -nE "s/^ *$1 \(([0-9A-F-]{36})\).*/\1/p" | head -1)
-    [ -n "$id" ] || id=$(xcrun simctl create "$1" "$2") || { echo "Couldn't create the $1 simulator." >&2; exit 1; }
-    echo "$id"
+simulator() { # name, device type: finds this repo's long-lived device, made only the first time, and puts its id in DEVICE_ID.
+    # Without an answer it could exist already, and a second one of the same name would be made.
+    simctl list devices available >"$ANSWER" || { echo "Couldn't list the simulators." >&2; exit 1; }
+    DEVICE_ID=$(sed -nE "s/^ *$1 \(([0-9A-F-]{36})\).*/\1/p" "$ANSWER" | head -1)
+    [ -z "$DEVICE_ID" ] || return 0
+    simctl create "$1" "$2" >"$ANSWER" || { echo "Couldn't create the $1 simulator." >&2; exit 1; }
+    DEVICE_ID=$(cat "$ANSWER")
 }
 lock_simulators() { # One run at a time: the first to finish would shut them down under the other.
     local lock="/tmp/$SIMULATOR.lock"
@@ -147,13 +181,19 @@ lock_simulators() { # One run at a time: the first to finish would shut them dow
     SIMULATOR_LOCK=$lock
 }
 boot_simulators() { # Before the tests, or xcodebuild boots the phone during the watch's and they sync apps under it.
-    xcrun simctl bootstatus "$PHONE_ID" -b && xcrun simctl bootstatus "$WATCH_ID" -b
+    local device
+    for device in "$PHONE_ID" "$WATCH_ID"; do
+        limited "$BOOT_LIMIT" xcrun simctl bootstatus "$device" -b && continue
+        # Now and then a boot never finishes, and a fresh one does.
+        simctl shutdown "$device"
+        limited "$BOOT_LIMIT" xcrun simctl bootstatus "$device" -b || return 1
+    done
 }
 location() { # grant or reset, for both apps on both simulators
     local device app
     for device in "$PHONE_ID" "$WATCH_ID"; do
         for app in com.nicemohawk.MatchTracker com.nicemohawk.MatchTracker.watchkitapp; do
-            xcrun simctl privacy "$device" "$1" location "$app" || true
+            simctl privacy "$device" "$1" location "$app" || true
         done
     done
 }
@@ -166,12 +206,25 @@ watch_tests() { # name, xcodebuild's test selection...
     ran_tests "$name"
 }
 pair_simulators() { # Together, even if the watch is still paired with a phone that's gone.
-    local pairs pair
-    pairs=$(xcrun simctl list pairs)
-    pair=$(grep -B1 -A1 "Watch: .*$WATCH_ID" <<<"$pairs")
+    local pair
+    simctl list pairs >"$ANSWER"
+    pair=$(grep -B1 -A1 "Watch: .*$WATCH_ID" "$ANSWER")
     case "$pair" in *"$PHONE_ID"*) return 0 ;; esac
-    [ -z "$pair" ] || xcrun simctl unpair "$(head -1 <<<"$pair" | grep -Eo '[0-9A-F-]{36}')" >/dev/null
-    xcrun simctl pair "$WATCH_ID" "$PHONE_ID" >/dev/null || { echo "Couldn't pair the simulators." >&2; exit 1; }
+    [ -z "$pair" ] || simctl unpair "$(head -1 <<<"$pair" | grep -Eo '[0-9A-F-]{36}')" >/dev/null
+    simctl pair "$WATCH_ID" "$PHONE_ID" >/dev/null || { echo "Couldn't pair the simulators." >&2; exit 1; }
+}
+
+finish() { # The summary to paste into the pull request, and the exit status.
+    echo
+    echo "### Mac checks (scripts/ci-local.sh${OPTION:+ $OPTION})"
+    echo '```'
+    echo "commit  $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!build' || echo ' (with uncommitted changes)')"
+    echo "xcode   $(xcodebuild -version 2>/dev/null | tr '\n' ' ')"
+    echo "macOS   $(sw_vers -productVersion 2>/dev/null)"
+    printf '%s\n' "${SUMMARY[@]}"
+    echo "result  $([ $FAILED = 0 ] && echo PASS || echo FAIL)$($RUN_BUILDS || echo ' (quick: the apps were not built)')"
+    echo '```'
+    exit $FAILED
 }
 
 step "Repository checks" python3 scripts/ci-checks.py
@@ -180,10 +233,13 @@ if [ -f MatchTrackerKit/Package.swift ]; then
     step "Kit tests" swift test --package-path MatchTrackerKit --jobs "$TEST_JOBS"
     if $RUN_BUILDS; then
         lock_simulators
-        PHONE_ID=$(simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro") || exit 1
-        WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
+        simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"; PHONE_ID=$DEVICE_ID
+        simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm"; WATCH_ID=$DEVICE_ID
         pair_simulators
-        step "Boot simulators" boot_simulators
+        if ! step "Boot simulators" boot_simulators; then
+            SUMMARY+=("FAIL  Builds and app tests: not run, because a simulator didn't start")
+            finish
+        fi
         # A cancelled run leaves it allowed, and then the launch tests couldn't see an app that asks too early.
         location reset
         IOS_BUILT=false
@@ -251,13 +307,4 @@ else
     SUMMARY+=("skip  Kit tests and builds: the 2019 app, nothing for this script to build")
 fi
 
-echo
-echo "### Mac checks (scripts/ci-local.sh${1:+ $1})"
-echo '```'
-echo "commit  $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . ':!build' || echo ' (with uncommitted changes)')"
-echo "xcode   $(xcodebuild -version 2>/dev/null | tr '\n' ' ')"
-echo "macOS   $(sw_vers -productVersion 2>/dev/null)"
-printf '%s\n' "${SUMMARY[@]}"
-echo "result  $([ $FAILED = 0 ] && echo PASS || echo FAIL)$($RUN_BUILDS || echo ' (quick: the apps were not built)')"
-echo '```'
-exit $FAILED
+finish
