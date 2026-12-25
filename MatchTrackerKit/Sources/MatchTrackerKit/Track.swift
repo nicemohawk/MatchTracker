@@ -159,6 +159,9 @@ public struct MatchRecord: Codable, Identifiable, Sendable {
     public var startedOnPhone: Bool?
     /// How the recording went on the watch, sent to analytics once by the phone. Nil from older watches.
     public var reliability: MatchReliability?
+    /// Whether no event is missing from `events`: the watch's own record is here, and recording wasn't cut short.
+    /// Not for a record the iPhone made, or one from a watch app that didn't report how the recording went.
+    public var hasEveryEvent: Bool { reliability?.recoveryRan == false && isMissingEvents != true }
     /// Heart rate and energy the watch had written to disk, for a match whose HealthKit session was
     /// lost along the way and so can't tell them.
     public var recoveredHeartRates: [HeartRateSample]?
