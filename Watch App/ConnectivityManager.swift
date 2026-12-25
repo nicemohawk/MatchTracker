@@ -149,6 +149,10 @@ final class ConnectivityManager: NSObject {
         guard WCSession.default.activationState == .activated else { return }
         resendQueue.asyncAfter(deadline: .now() + delay) {
             let manager = FileManager.default
+            // First, so that what is kept is sent below.
+            let kept = MatchHandoff.keepUnsavedCopies(from: manager.temporaryDirectory, in: AppGroupStorage.finishedMatchesDirectory,
+                                                      lock: AppGroupStorage.finishedRecordsLock)
+            if kept > 0 { MatchLog.info("kept match record(s) from failed transfers", category: "connectivity") }
             guard let urls = try? manager.contentsOfDirectory(
                 at: AppGroupStorage.finishedMatchesDirectory,
                 includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
@@ -313,18 +317,15 @@ extension ConnectivityManager: WCSessionDelegate {
 
     /// Clean up the temporary copy that backed a finished transfer. Only ever that copy: the record
     /// itself stays until the phone acknowledges it (see `session(_:didReceiveUserInfo:)`). A copy
-    /// whose transfer failed is kept as the record if it is the only one left.
+    /// whose transfer failed is kept as the record if there is none; if it can't be moved, it is tried
+    /// again at the next resend.
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         let file = fileTransfer.file.fileURL
         guard file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL else { return }
-        if error != nil,
-           let recordID = (fileTransfer.file.metadata?[TransferType.recordID] as? String).flatMap(UUID.init(uuidString:)),
-           MatchHandoff.keepUnlessRecordExists(transferCopy: file, recordID: recordID,
-                                               in: AppGroupStorage.finishedMatchesDirectory,
-                                               lock: AppGroupStorage.finishedRecordsLock) {
-            return
-        }
-        try? FileManager.default.removeItem(at: file)
+        MatchHandoff.settle(transferCopy: file,
+                            recordID: (fileTransfer.file.metadata?[TransferType.recordID] as? String).flatMap(UUID.init(uuidString:)),
+                            failed: error != nil,
+                            in: AppGroupStorage.finishedMatchesDirectory, lock: AppGroupStorage.finishedRecordsLock)
     }
 
     /// The phone saying it has a match record saved. The copy here goes only if it is those same

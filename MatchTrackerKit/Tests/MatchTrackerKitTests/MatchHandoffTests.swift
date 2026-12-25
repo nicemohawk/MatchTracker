@@ -453,6 +453,108 @@ final class MatchHandoffTests: XCTestCase {
         try Data("older copy".utf8).write(to: second)
         XCTAssertFalse(MatchHandoff.keepUnlessRecordExists(transferCopy: second, recordID: id, in: finished, lock: lock), "the record is there already")
         XCTAssertEqual(try Data(contentsOf: finished.appendingPathComponent("\(id.uuidString).json")), Data("only copy".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path), "nothing needs it")
+    }
+
+    func testTheLastCopyOutlivesAFailedTransferThatCantBeSaved() throws {
+        let temporary = try temporaryFolder()
+        // A file where the folder should be: nothing can be moved into it.
+        let finished = directory.appendingPathComponent("finished")
+        try Data().write(to: finished)
+        let id = UUID()
+        // Many older ones, or the newest could come first by chance.
+        let copies = [("newest", 0.0)] + (1...20).map { ("older \($0)", Double($0) * 60) }
+        for (name, age) in copies {
+            let copy = temporary.appendingPathComponent(name)
+            try Data(name.utf8).write(to: copy)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: copy.path)
+            MatchHandoff.settle(transferCopy: copy, recordID: id, failed: true, in: finished, lock: NSLock())
+        }
+        XCTAssertEqual(try contents(of: temporary), copies.map(\.0).sorted())
+        XCTAssertEqual(MatchHandoff.keepUnsavedCopies(from: temporary, in: finished, lock: NSLock()), 0)
+        XCTAssertEqual(try contents(of: temporary), copies.map(\.0).sorted(), "still can't be saved")
+
+        try FileManager.default.removeItem(at: finished)
+        XCTAssertEqual(MatchHandoff.keepUnsavedCopies(from: temporary, in: finished, lock: NSLock()), 1)
+        XCTAssertEqual(try Data(contentsOf: finished.appendingPathComponent("\(id.uuidString).json")), Data("newest".utf8))
+        XCTAssertEqual(try contents(of: temporary), [])
+    }
+
+    func testOnlyCopiesThatCouldntBeSavedAreTriedAgain() throws {
+        let temporary = try temporaryFolder()
+        let finished = directory.appendingPathComponent("finished")
+        // The id is where a copy that couldn't be saved has it.
+        try Data("left over".utf8).write(to: temporary.appendingPathComponent("leftover\(UUID().uuidString).json"))
+        XCTAssertEqual(MatchHandoff.keepUnsavedCopies(from: temporary, in: finished, lock: NSLock()), 0)
+        XCTAssertEqual(try contents(of: temporary), ["left over"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: finished.path))
+    }
+
+    func testAFailedCopyWithTheScoreReplacesARecordWithoutOne() throws {
+        let score = FinalScore(us: 2, them: 1)
+        for (saved, copied, expected) in [(nil, score, score), (score, nil, score), (score, FinalScore(us: 0, them: 0), score), (nil, nil, nil)]
+            as [(FinalScore?, FinalScore?, FinalScore?)] {
+            let finished = directory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: finished, withIntermediateDirectories: true)
+            var record = MatchRecord(id: UUID(), startDate: Date(), endDate: Date(), fieldID: nil, events: [], teamCode: nil)
+            let file = finished.appendingPathComponent("\(record.id.uuidString).json"), copy = directory.appendingPathComponent("match-copy.json")
+            for (score, url) in [(saved, file), (copied, copy)] {
+                record.finalScore = score
+                record.keepsScore = url == file
+                try MatchTrackerJSON.encoder().encode(record).write(to: url)
+            }
+            MatchHandoff.settle(transferCopy: copy, recordID: record.id, failed: true, in: finished, lock: NSLock())
+            let kept = try MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: file))
+            XCTAssertEqual(kept.finalScore, expected)
+            XCTAssertEqual(kept.keepsScore, !(saved == nil && copied != nil), "replaced only for a score it hasn't got")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        }
+    }
+
+    func testACopyWithTheScoreThatCantReplaceTheRecordIsTriedAgain() throws {
+        let temporary = try temporaryFolder()
+        let finished = directory.appendingPathComponent("finished")
+        try FileManager.default.createDirectory(at: finished, withIntermediateDirectories: true)
+        var record = MatchRecord(id: UUID(), startDate: Date(), endDate: Date(), fieldID: nil, events: [], teamCode: nil)
+        let file = finished.appendingPathComponent("\(record.id.uuidString).json"), copy = temporary.appendingPathComponent("match-copy.json")
+        try MatchTrackerJSON.encoder().encode(record).write(to: file)
+        record.finalScore = FinalScore(us: 2, them: 1)
+        try MatchTrackerJSON.encoder().encode(record).write(to: copy)
+        func allowChanges(_ allowed: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: allowed ? 0o700 : 0o500], ofItemAtPath: finished.path)
+        }
+        try allowChanges(false)
+        defer { try? allowChanges(true) }
+        MatchHandoff.settle(transferCopy: copy, recordID: record.id, failed: true, in: finished, lock: NSLock())
+        XCTAssertEqual(try contents(of: temporary).count, 1)
+
+        try allowChanges(true)
+        XCTAssertEqual(MatchHandoff.keepUnsavedCopies(from: temporary, in: finished, lock: NSLock()), 1)
+        XCTAssertEqual(try MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: file)).finalScore, record.finalScore)
+        XCTAssertEqual(try contents(of: temporary), [])
+    }
+
+    func testTheCopyOfATransferThatWorkedGoes() throws {
+        let temporary = try temporaryFolder()
+        let finished = directory.appendingPathComponent("finished")
+        for (name, recordID, failed) in [("match.json", UUID(), false), ("field.json", nil, true)] as [(String, UUID?, Bool)] {
+            let copy = temporary.appendingPathComponent(name)
+            try Data(name.utf8).write(to: copy)
+            MatchHandoff.settle(transferCopy: copy, recordID: recordID, failed: failed, in: finished, lock: NSLock())
+        }
+        XCTAssertEqual(try contents(of: temporary), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: finished.path))
+    }
+
+    private func temporaryFolder() throws -> URL {
+        let folder = directory.appendingPathComponent("temporary")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func contents(of folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .map { String(decoding: try Data(contentsOf: $0), as: UTF8.self) }.sorted()
     }
 
     func testTheLedgerSurvivesARelaunch() {
