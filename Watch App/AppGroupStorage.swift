@@ -151,8 +151,10 @@ enum AppGroupStorage {
     @discardableResult
     static func persistFinished(_ record: MatchRecord) -> URL? {
         #if DEBUG
-        // `-failFinishedSaves YES`: a watch with no room for a finished match, for the UI tests.
-        guard !UserDefaults.standard.bool(forKey: "failFinishedSaves") else { return nil }
+        // `-failFinishedSaves YES`: a watch with no room for a finished match, for the UI tests. With `unscored`, there is
+        // room again once the score is given.
+        let failing = UserDefaults.standard.string(forKey: "failFinishedSaves")
+        guard failing != "YES", failing != "unscored" || record.finalScore != nil else { return nil }
         #endif
         finishedRecordsLock.lock()
         defer { finishedRecordsLock.unlock() }
