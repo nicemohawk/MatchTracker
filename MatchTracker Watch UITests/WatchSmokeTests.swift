@@ -415,9 +415,9 @@ final class WatchSmokeTests: XCTestCase {
         assertSavedScore(us: 2, them: 1)
     }
 
-    /// The summary's line when the workout is in Health and the rest is still to be saved.
+    /// The summary's line while there is something to save at a later launch.
     private func notSavedYet(_ app: XCUIApplication) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Goals and other events aren'")).firstMatch
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'restart your watch'")).firstMatch
     }
 
     /// The starts of the finished records that were put together from what was on disk, not by the match's own save.

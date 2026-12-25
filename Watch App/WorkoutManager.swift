@@ -1259,13 +1259,11 @@ final class WorkoutManager: NSObject {
     }
 
     private func checkedSaveResult(of match: FinishingMatch) async -> MatchSaveResult {
-        await withCheckedContinuation { continuation in
+        let isFileLeft = await withCheckedContinuation { continuation in
             // Behind the last writes to the file the match was played in.
-            persistQueue.async {
-                continuation.resume(returning: MatchSaveResult(isRecordSaved: match.file.isSaved,
-                                                               isFileLeft: AppGroupStorage.loadInProgress()?.id == match.id))
-            }
+            persistQueue.async { continuation.resume(returning: AppGroupStorage.loadInProgress()?.id == match.id) }
         }
+        return MatchSaveResult(isRecordSaved: match.file.isSaved, isFileLeft: isFileLeft)
     }
 
     /// Return to the start screen. Clears what's on screen only — a match still being saved has

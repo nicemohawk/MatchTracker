@@ -41,6 +41,12 @@ struct SummaryView: View {
                         hasSkippedScore = true
                     }
                 }
+                // Below the score, which may be being tapped in when this appears.
+                if record != nil, let unsaved {
+                    Text(unsaved)
+                        .font(.footnote)
+                        .foregroundStyle(WatchTheme.sprint)
+                }
                 picture
                 stats
                 Button("Done") {
@@ -55,6 +61,9 @@ struct SummaryView: View {
             }
             .scenePadding(.horizontal)
             .animation(.snappy, value: asksForScore)
+        }
+        .onChange(of: workoutManager.finishedSaveResult) {
+            if let unsaved { AccessibilityNotification.Announcement(unsaved).post() }
         }
         .onAppear {
             field = AppGroupStorage.fieldStore.resolve(recordFieldID: workoutManager.fieldID, track: track)
@@ -228,11 +237,6 @@ struct SummaryView: View {
         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
         .minimumScaleFactor(0.7)
         .frame(minHeight: 24)
-        if record != nil, let unsaved {
-            Text(unsaved)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
         if let earlyEnd = workoutManager.earlyEnd {
             Text(earlyEnd.hadLeft
                  ? "Ended at \(earlyEnd.date.formatted(date: .omitted, time: .shortened)), before you left"
@@ -248,16 +252,16 @@ struct SummaryView: View {
     }
 
     /// What wasn't saved, and what the wearer can do about it.
-    private var unsaved: LocalizedStringKey? {
+    private var unsaved: String? {
         switch (workoutManager.finishedSaveResult, workoutManager.finishedWorkout != nil) {
         case (.savedLater, false):
-            "Your watch may be out of space. Free some up, then restart your watch and open Match Tracks."
+            String(localized: "Your watch may be out of space. Free some up, then restart your watch and open Match Tracks.")
         case (.lost, false):
-            "Your watch may be out of space. Free some up before your next match."
+            String(localized: "Your watch may be out of space. Free some up before your next match.")
         case (.savedLater, true):
-            "Goals and other events aren't saved yet. Your watch may be out of space. Free some up, then restart your watch and open Match Tracks."
+            String(localized: "Goals and other events aren't saved yet. Your watch may be out of space. Free some up, then restart your watch and open Match Tracks.")
         case (.lost, true):
-            "Goals and other events weren't saved. Your watch may be out of space. Free some up before your next match."
+            String(localized: "Goals and other events weren't saved. Your watch may be out of space. Free some up before your next match.")
         case (.saved, _), (nil, _):
             nil
         }
