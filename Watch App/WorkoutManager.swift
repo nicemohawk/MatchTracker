@@ -1425,7 +1425,12 @@ final class WorkoutManager: NSObject {
         guard phase == .idle, session == nil, !recoveryInFlight else { return }
         recoveryInFlight = true
         defer { recoveryInFlight = false }
-        defer { if phase == .idle { saveMatchesSetAside() } }
+        defer {
+            if phase == .idle {
+                saveMatchesSetAside()
+                removeLeftovers()
+            }
+        }
         // Core Location only lets a background activity carry over a relaunch if it's reclaimed
         // straight away, not after HealthKit has had its say.
         let mayResume = interruptedMatch().map { $0.record.format != .indoor && isResumable($0) } ?? AppGroupStorage.isInProgressUnreadable
@@ -1734,6 +1739,17 @@ final class WorkoutManager: NSObject {
         }
         for (file, record, lastSeen) in readable where salvage(interruptedMatch(record, touched: lastSeen)) {
             try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Route and heart-rate files no match on the watch owns any more.
+    @MainActor
+    private func removeLeftovers() {
+        guard savingIDs.isEmpty else { return }
+        persistQueue.async {
+            let removed = MatchLeftovers.remove(from: AppGroupStorage.containerURL, isMatchInProgress: AppGroupStorage.isMatchInProgress,
+                                                setAside: AppGroupStorage.setAsideMatches, isOnWatch: AppGroupStorage.hasFinished)
+            if !removed.isEmpty { MatchLog.info("removed \(removed.count) route and heart-rate files of matches that are gone", category: "workout") }
         }
     }
 

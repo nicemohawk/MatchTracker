@@ -5,6 +5,8 @@ public final class FieldStore {
     private let directory: URL
     private let fileURL: URL
     private let incompleteMarkerURL: URL
+    /// How long a copy of a damaged file is kept. It shows where the player's fields are.
+    static let copiesKeptFor: TimeInterval = 30 * 86400
     public private(set) var fields: [FieldModel]
     /// How many fields the last `load()` could not read, when the file was damaged.
     public private(set) var unreadableFieldCount = 0
@@ -36,6 +38,7 @@ public final class FieldStore {
     /// A file that is missing is no fields. One that can't be read right now throws and changes nothing. One that is
     /// damaged keeps every field that still decodes on its own.
     public func load() throws {
+        removeCopies(copies.filter { Date().timeIntervalSince(Self.modified($0) ?? Date()) >= Self.copiesKeptFor })
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             fields = []
             couldNotRead = false
@@ -80,6 +83,20 @@ public final class FieldStore {
         let copyURL = directory.appendingPathComponent("fields.damaged-\(Self.fingerprint(of: data)).json")
         if !FileManager.default.fileExists(atPath: copyURL.path) { try data.write(to: copyURL, options: .atomic) }
         try Data().write(to: incompleteMarkerURL, options: .atomic)
+    }
+
+    /// The copies of damaged files, from this version or an earlier one.
+    private var copies: [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("fields.damaged-") }
+    }
+
+    private func removeCopies(_ copies: [URL]) {
+        for copy in copies { try? FileManager.default.removeItem(at: copy) }
+    }
+
+    private static func modified(_ file: URL) -> Date? {
+        (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }
 
     /// FNV-1a: names a copy by what is in it.
@@ -142,14 +159,19 @@ public final class FieldStore {
         try? change { fields.removeAll { originals.contains($0.id) } }
     }
 
+    /// Copies of damaged files go too: they may still hold the deleted field.
     public func delete(id: UUID) throws {
         try change(completesTheList: true) { fields.removeAll { $0.id == id } }
+        removeCopies(copies)
     }
 
     /// Replace the whole field list with a single persist — for mirroring an authoritative
     /// list (e.g. from the paired phone) without one encode + disk write per field.
+    /// Earlier copies of damaged files go: they may hold a field that was since deleted on the phone.
     public func replaceAll(_ fields: [FieldModel]) throws {
+        let earlierCopies = copies
         try change(completesTheList: true) { self.fields = fields }
+        removeCopies(earlierCopies)
     }
 
     /// The one place the list is written, so a test can let a write fail.

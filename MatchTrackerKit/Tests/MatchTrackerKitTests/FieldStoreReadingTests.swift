@@ -159,6 +159,62 @@ final class FieldStoreReadingTests: XCTestCase {
         XCTAssertTrue(again.isComplete)
     }
 
+    /// A copy may hold the place of a field the player deletes.
+    func testDeletingAFieldRemovesTheCopies() throws {
+        let (folder, saved, _) = try damagedDirectory()
+        let store = FieldStore(directory: folder)
+        try store.load()
+        try store.save(field("New"))
+        XCTAssertEqual(copies(in: folder).count, 1)
+        store.write = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        XCTAssertThrowsError(try store.delete(id: saved[0].id))
+        XCTAssertEqual(copies(in: folder).count, 1, "nothing was deleted, so nothing goes")
+        store.write = { try $0.write(to: $1) }
+        try store.delete(id: saved[0].id)
+        XCTAssertTrue(copies(in: folder).isEmpty)
+    }
+
+    func testDeletingFromADamagedListLeavesNoCopyOfTheDeletedField() throws {
+        let (folder, saved, _) = try damagedDirectory()
+        let store = FieldStore(directory: folder)
+        try store.load()
+        try store.delete(id: saved[0].id)
+        XCTAssertTrue(copies(in: folder).isEmpty)
+        XCTAssertEqual(store.fields.map(\.id), [saved[1].id])
+    }
+
+    func testTheNextListFromThePhoneRemovesAnEarlierCopy() throws {
+        let (folder, saved, _) = try damagedDirectory()
+        let store = FieldStore(directory: folder)
+        try store.load()
+        try store.replaceAll(saved)
+        XCTAssertEqual(copies(in: folder).count, 1)
+        store.write = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        XCTAssertThrowsError(try store.replaceAll([saved[1]]))
+        XCTAssertEqual(copies(in: folder).count, 1, "nothing was replaced, so nothing goes")
+        store.write = { try $0.write(to: $1) }
+        try store.replaceAll([saved[1]])
+        XCTAssertTrue(copies(in: folder).isEmpty)
+    }
+
+    func testACopyIsRemovedAfterThirtyDays() throws {
+        let (folder, _, _) = try damagedDirectory()
+        let store = FieldStore(directory: folder)
+        try store.load()
+        try store.save(field("New"))
+        let copy = try XCTUnwrap(copies(in: folder).first)
+        func age(_ days: Double) throws {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -days * 86400)], ofItemAtPath: copy.path)
+        }
+        try age(29)
+        try store.load()
+        XCTAssertEqual(copies(in: folder).count, 1)
+        try age(30)
+        try store.load()
+        XCTAssertTrue(copies(in: folder).isEmpty)
+        XCTAssertEqual(store.fields.count, 3, "the fields themselves stay")
+    }
+
     func testThePhonesListReplacesAndCompletesAfterTheCopy() throws {
         let (folder, _, damaged) = try damagedDirectory()
         let store = FieldStore(directory: folder)

@@ -71,6 +71,11 @@ public struct SetAsideMatches: Sendable {
         }
     }
 
+    /// Whether no file is waiting here. False when that can't be told.
+    public var isEmpty: Bool {
+        !FileManager.default.fileExists(atPath: directory.path) || files?.isEmpty == true
+    }
+
     /// Nil when the folder can't be listed.
     private var files: [URL]? {
         try? Self.contents(of: directory).filter { $0.pathExtension == "json" }

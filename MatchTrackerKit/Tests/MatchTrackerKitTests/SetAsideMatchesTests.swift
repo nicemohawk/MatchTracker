@@ -41,6 +41,22 @@ final class SetAsideMatchesTests: XCTestCase {
         XCTAssertEqual(readable.first?.lastSeen, now - 600)
     }
 
+    func testItIsEmptyWithoutAFileWhateverWasSaved() throws {
+        XCTAssertTrue(setAside.isEmpty, "nothing was ever set aside")
+        setAside.noteSaved([UUID()], now: now)
+        XCTAssertTrue(setAside.isEmpty)
+        try putAside(record(), isReadable: false)
+        XCTAssertFalse(setAside.isEmpty)
+        XCTAssertTrue(setAside.readable(now: now + SetAsideMatches.keptFor).isEmpty)
+        XCTAssertTrue(setAside.isEmpty, "it was too old")
+    }
+
+    func testItIsNotEmptyWhenTheFolderCantBeListed() throws {
+        // A file where the folder should be: listing fails, whatever the reason in real life.
+        try Data().write(to: directory.appendingPathComponent("setAside"))
+        XCTAssertFalse(setAside.isEmpty)
+    }
+
     func testAnUnreadableFileIsKeptAndTriedAgain() throws {
         try putAside(record(), isReadable: false)
         XCTAssertTrue(setAside.readable(now: now).isEmpty)
