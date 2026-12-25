@@ -500,12 +500,38 @@ final class MatchHandoffTests: XCTestCase {
             let file = finished.appendingPathComponent("\(record.id.uuidString).json"), copy = directory.appendingPathComponent("match-copy.json")
             for (score, url) in [(saved, file), (copied, copy)] {
                 record.finalScore = score
+                record.keepsScore = url == file
                 try MatchTrackerJSON.encoder().encode(record).write(to: url)
             }
             MatchHandoff.settle(transferCopy: copy, recordID: record.id, failed: true, in: finished, lock: NSLock())
-            XCTAssertEqual(try MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: file)).finalScore, expected)
+            let kept = try MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: file))
+            XCTAssertEqual(kept.finalScore, expected)
+            XCTAssertEqual(kept.keepsScore, !(saved == nil && copied != nil), "replaced only for a score it hasn't got")
             XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
         }
+    }
+
+    func testACopyWithTheScoreThatCantReplaceTheRecordIsTriedAgain() throws {
+        let temporary = try temporaryFolder()
+        let finished = directory.appendingPathComponent("finished")
+        try FileManager.default.createDirectory(at: finished, withIntermediateDirectories: true)
+        var record = MatchRecord(id: UUID(), startDate: Date(), endDate: Date(), fieldID: nil, events: [], teamCode: nil)
+        let file = finished.appendingPathComponent("\(record.id.uuidString).json"), copy = temporary.appendingPathComponent("match-copy.json")
+        try MatchTrackerJSON.encoder().encode(record).write(to: file)
+        record.finalScore = FinalScore(us: 2, them: 1)
+        try MatchTrackerJSON.encoder().encode(record).write(to: copy)
+        func allowChanges(_ allowed: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: allowed ? 0o700 : 0o500], ofItemAtPath: finished.path)
+        }
+        try allowChanges(false)
+        defer { try? allowChanges(true) }
+        MatchHandoff.settle(transferCopy: copy, recordID: record.id, failed: true, in: finished, lock: NSLock())
+        XCTAssertEqual(try contents(of: temporary).count, 1)
+
+        try allowChanges(true)
+        XCTAssertEqual(MatchHandoff.keepUnsavedCopies(from: temporary, in: finished, lock: NSLock()), 1)
+        XCTAssertEqual(try MatchTrackerJSON.decoder().decode(MatchRecord.self, from: Data(contentsOf: file)).finalScore, record.finalScore)
+        XCTAssertEqual(try contents(of: temporary), [])
     }
 
     func testTheCopyOfATransferThatWorkedGoes() throws {

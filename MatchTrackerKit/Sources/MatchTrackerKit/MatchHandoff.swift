@@ -85,7 +85,7 @@ public enum MatchHandoff {
         defer { lock.unlock() }
         let destination = directory.appendingPathComponent("\(recordID.uuidString).json")
         let recordExists = FileManager.default.fileExists(atPath: destination.path)
-        if recordExists, hasScore(destination) != false || hasScore(transferCopy) != true {
+        if recordExists, hasScore(transferCopy) != true || hasScore(destination) != false {
             try? FileManager.default.removeItem(at: transferCopy)
             return false
         }
