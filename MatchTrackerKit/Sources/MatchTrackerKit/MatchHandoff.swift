@@ -109,7 +109,10 @@ public struct DeletedMatchRecords: Sendable {
     /// before that brings it back.
     /// - Returns: whether the ids are on disk.
     @discardableResult
-    public func insert(_ ids: UUID...) -> Bool {
+    public func insert(_ ids: UUID...) -> Bool { insert(Set(ids)) }
+
+    @discardableResult
+    public func insert(_ ids: Set<UUID>) -> Bool {
         Self.lock.withLock {
             var known = load() ?? []
             if load() == nil, FileManager.default.fileExists(atPath: file.path) {
@@ -157,6 +160,50 @@ public struct DeletedMatches: Equatable, Sendable {
     ///   - firstID: the id the watch gave it at kickoff, when that is known.
     public func containsMatch(_ id: UUID, firstID: UUID?) -> Bool {
         contains(id) || firstID.map(hidden.contains) == true
+    }
+
+    /// A match in the list, for deciding what deleting one covers.
+    public struct Row: Sendable {
+        public let id: UUID
+        let recordFirstID: UUID?
+        let workoutFirstID: UUID?
+        let start: Date
+
+        /// The id the watch gave the match at kickoff, as its record and its workout have it. Nil when that isn't known.
+        public init(id: UUID, recordFirstID: UUID?, workoutFirstID: UUID?, start: Date) {
+            self.id = id
+            self.recordFirstID = recordFirstID
+            self.workoutFirstID = workoutFirstID
+            self.start = start
+        }
+    }
+
+    /// The id the list has a match under now, when it has moved to its workout's since the player chose to delete it.
+    /// Nil when it was deleted already, or when two rows could be it: a row beside it is never deleted in its place.
+    public func currentID(of chosen: UUID, in rows: [Row]) -> UUID? {
+        if rows.contains(where: { $0.id == chosen }) { return chosen }
+        let moved = contains(chosen) ? [] : rows.filter { $0.recordFirstID == chosen }
+        return moved.count == 1 ? moved[0].id : nil
+    }
+
+    /// The ids a deletion is written down under: the row's, and the one the watch sent the match with, so that it
+    /// doesn't come back when the watch sends it again. Not when another row has that one too: the player kept that row,
+    /// and what the watch still sends may be its record.
+    public static func ids(of id: UUID, firstIDs: [UUID?], others: [Row]) -> Set<UUID> {
+        Set(firstIDs.compactMap { $0 }.filter { firstID in
+            !others.contains { [$0.id, $0.recordFirstID, $0.workoutFirstID].contains(firstID) }
+        } + [id])
+    }
+
+    /// Whether every workout named after a match may be left out with it. Only when no other row can be one of them:
+    /// the player deleted the row they chose, not the ones beside it. A row whose first id isn't known counts when it
+    /// starts within an hour of the match, since a recording that was interrupted goes on soon after.
+    public static func coversEveryWorkout(of id: UUID, start: Date, end: Date, others: [Row]) -> Bool {
+        let around = start.addingTimeInterval(-3600)...max(start, end).addingTimeInterval(3600)
+        return !others.contains { other in
+            let firstIDs = [other.recordFirstID, other.workoutFirstID].compactMap { $0 }
+            return firstIDs.isEmpty ? around.contains(other.start) : firstIDs.contains(id)
+        }
     }
 }
 

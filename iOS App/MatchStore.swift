@@ -186,8 +186,8 @@ final class MatchStore: ObservableObject {
     var willAnnounceNewMatches: (([MatchSummary]) -> Void)?
     /// Called when a record moved to its workout's id, with the old id and the new one.
     var onMatchMoved: ((UUID, UUID) -> Void)?
-    /// Called once a match is deleted, with the match as it was.
-    var onMatchDeleted: ((MatchSummary) -> Void)?
+    /// Called once a match is deleted, with the ids it was written down under.
+    var onMatchDeleted: ((Set<UUID>) -> Void)?
     /// Invoked whenever the list has been read again.
     var onRefreshed: (() -> Void)?
 
@@ -359,8 +359,8 @@ final class MatchStore: ObservableObject {
             let records = adoptOrphanRecords(loadedRecords, workouts: workouts, workoutIDs: workoutIDs)
 
             // Footage filmed during a match is filed under the id the watch gave it at kickoff.
-            for workout in workouts {
-                if let matchID = (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:)) {
+            for workout in workouts where !isDeleted(workout) {
+                if let matchID = Self.watchID(of: workout) {
                     SidelineVideoStore.shared.move(from: matchID, to: workout.uuid)
                 }
             }
@@ -878,10 +878,9 @@ final class MatchStore: ObservableObject {
 
         // The watch writes the match's own id into the workout, so identity beats any guess.
         let workoutsByMatchID = Dictionary(
-            workouts.compactMap { workout in
-                (workout.metadata?[HKMetadataKeyExternalUUID] as? String)
-                    .flatMap(UUID.init(uuidString:)).map { ($0, workout) }
-            }, uniquingKeysWith: { first, second in isDeleted(first) ? second : first })
+            // Not a workout the player deleted: a record that is still here is a row they kept.
+            workouts.filter { !isDeleted($0) }.compactMap { workout in Self.watchID(of: workout).map { ($0, workout) } },
+            uniquingKeysWith: { first, _ in first })
 
         for var record in orphans {
             if let workout = workoutsByMatchID[record.id], let existing = records[workout.uuid] {
@@ -991,25 +990,43 @@ final class MatchStore: ObservableObject {
     /// Delete a match everywhere we can: its on-disk record, its HKWorkout (when HealthKit lets
     /// us), and every in-memory / persisted cache entry. Idempotent — deleting an already-gone
     /// match is a harmless no-op pass over the same steps.
-    func delete(_ summary: MatchSummary) async -> DeleteOutcome {
+    func delete(_ tapped: MatchSummary) async -> DeleteOutcome {
+        // The list may have found its workout since the player tapped it.
+        let rows = matches.map { match in
+            DeletedMatches.Row(id: match.id, recordFirstID: match.record?.originalID,
+                               workoutFirstID: match.workout.flatMap(Self.watchID(of:)), start: match.startDate)
+        }
+        let currentID = deletedMatches.currentID(of: tapped.id, in: rows)
+        let summary = matches.first { $0.id == currentID } ?? tapped
+        let workout = summary.workout ?? (summary.id == tapped.id ? tapped.workout : nil)
         MatchLog.info("deleting match \(summary.id)", category: "matchstore")
+        let others = rows.filter { $0.id != summary.id }
+        // Hiding a workout's own id hides that workout alone. The id the watch gave the match can hide several.
+        let isWorkoutID = workout != nil || summary.cached?.hasWorkout == true
+            || summary.record?.originalID.map { $0 != summary.id } == true
+        let mayHide = isWorkoutID || DeletedMatches.coversEveryWorkout(
+            of: summary.id, start: summary.startDate,
+            end: max(summary.recordedInterval.end, summary.startDate.addingTimeInterval(summary.duration)),
+            others: others)
         // First, and for good: the watch may still send this match, and it mustn't come back.
         // Under the id the watch sent it with as well, if the phone moved it to its workout's id.
-        writtenDownAsDeleted.formUnion([summary.id, summary.record?.originalID ?? summary.id])
-        let isRemembered = AppGroup.deletedMatchRecords.insert(summary.id, summary.record?.originalID ?? summary.id)
-        if !isRemembered {
-            // The list couldn't be written: the match stays hidden on this phone instead.
+        let deletedIDs = DeletedMatches.ids(
+            of: summary.id, firstIDs: [summary.record?.originalID, workout.flatMap(Self.watchID(of:))], others: others)
+        writtenDownAsDeleted.formUnion(deletedIDs)
+        let isRemembered = AppGroup.deletedMatchRecords.insert(deletedIDs)
+        if !isRemembered, mayHide {
+            // The list couldn't be written: the match is hidden on this phone instead.
             MatchLog.error("deleted match \(summary.id) not remembered, hiding it", category: "matchstore")
             hiddenMatchIDs.insert(summary.id)
             Self.writeHiddenMatchIDs(hiddenMatchIDs)
         }
-        onMatchDeleted?(summary)
+        onMatchDeleted?(deletedIDs)
         try? FileManager.default.removeItem(at: AppGroup.matchRecordURL(for: summary.id))
         changedDuringRefresh?[summary.id] = .some(nil)
         SidelineVideoStore.shared.removeAll(for: summary.id)
 
         var outcome = DeleteOutcome.deleted
-        if let workout = summary.workout {
+        if let workout {
             do {
                 try await healthKit.deleteWorkout(workout)
             } catch {
@@ -1019,10 +1036,10 @@ final class MatchStore: ObservableObject {
             }
         } else {
             // A cold-cache row whose HKWorkout hasn't reconciled yet, or one Health doesn't share — no handle to
-            // delete it with, so hide the id to keep the workout from resurfacing later.
+            // delete it with, so hide the id to keep the workout from resurfacing later, unless that could hide another row.
             outcome = .hiddenOnly
         }
-        if outcome == .hiddenOnly {
+        if outcome == .hiddenOnly, mayHide {
             hiddenMatchIDs.insert(summary.id)
             Self.writeHiddenMatchIDs(hiddenMatchIDs)
         }

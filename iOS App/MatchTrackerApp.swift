@@ -161,7 +161,7 @@ final class AppEnvironment: ObservableObject {
             uploads?.autoUpload(summaries)
         }
         matches.onMatchMoved = { [weak uploads] oldID, newID in uploads?.matchMoved(from: oldID, to: newID) }
-        matches.onMatchDeleted = { [weak uploads] summary in uploads?.discardUploads(of: summary) }
+        matches.onMatchDeleted = { [weak uploads] ids in uploads?.discardUploads(of: ids) }
         matches.onRefreshed = { [weak uploads] in uploads?.sendMatchesReadableAgain() }
         connectivity.onMatchRecordReceived = { [weak matches] record in
             LiveActivityController.shared.matchFinished(record)
