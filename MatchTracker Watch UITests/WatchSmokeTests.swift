@@ -329,19 +329,72 @@ final class WatchSmokeTests: XCTestCase {
         done.tap()
     }
 
-    /// The newest finished record in the app group. Simulators share one file system, and no paired
-    /// phone has collected it.
+    /// A match that can't be saved must not be written over by the next one.
+    func testAMatchThatCouldntBeSavedOutlivesTheNextOne() {
+        let app = watchAppAfterSetup()
+        app.launchArguments += ["-failFinishedSaves", "YES"]
+        app.launch()
+        _ = handleWatchHealthKitPrompt(timeout: 10)
+        handleWatchLocationPrompt(timeout: 5)
+        let startButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Start Match'")).firstMatch
+        let heartRate = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Heart rate'")).firstMatch
+        XCTAssertTrue(startButton.waitForExistence(timeout: 40))
+        let savedBefore = rescuedMatches()
+        startButton.tap()
+        XCTAssertTrue(heartRate.waitForExistence(timeout: 20))
+        sleep(35)
+        app.swipeDown()
+        endMatch(app)
+        tapDone(app)
+        XCTAssertTrue(startButton.waitForExistence(timeout: 20))
+        sleep(12)
+        XCTAssertEqual(rescuedMatches(), savedBefore, "Nothing could be saved")
+        startButton.tap()
+        XCTAssertTrue(heartRate.waitForExistence(timeout: 20))
+        sleep(35)
+
+        // Room again. The second match goes on where it was; the first comes back once none is being played.
+        app.terminate()
+        app.launchArguments.removeLast(2)
+        app.launch()
+        XCTAssertTrue(heartRate.waitForExistence(timeout: 45), "The second match goes on")
+        app.swipeDown()
+        endMatch(app)
+        tapDone(app)
+        XCTAssertTrue(startButton.waitForExistence(timeout: 20))
+        sleep(12)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(startButton.waitForExistence(timeout: 45))
+        sleep(8)
+        XCTAssertEqual(rescuedMatches().subtracting(savedBefore).count, 2, "Both matches are saved")
+    }
+
+    /// The starts of the finished records that were put together from what was on disk, not by the match's own save.
+    private func rescuedMatches() -> Set<String> {
+        Set(finishedRecords().compactMap { file in
+            guard let record = (try? Data(contentsOf: file)).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
+                  (record["reliability"] as? [String: Any])?["recoveryRan"] as? Bool == true else { return nil }
+            return record["startDate"].map { "\($0)" }
+        })
+    }
+
+    /// The newest finished record in the app group.
     private func newestRecord() -> [String: Any]? {
-        let groups = URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent("../../../Shared/AppGroup").standardizedFileURL
-        let records = FileManager.default.enumerator(at: groups, includingPropertiesForKeys: [.contentModificationDateKey])?
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "json" && $0.deletingLastPathComponent().lastPathComponent == "matches" } ?? []
         func modified(_ url: URL) -> Date {
             (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
         }
-        let newest = records.max { modified($0) < modified($1) }.flatMap { try? Data(contentsOf: $0) }
+        let newest = finishedRecords().max { modified($0) < modified($1) }.flatMap { try? Data(contentsOf: $0) }
         return newest.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    }
+
+    /// Simulators share one file system, and no paired phone has collected them.
+    private func finishedRecords() -> [URL] {
+        let groups = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("../../../Shared/AppGroup").standardizedFileURL
+        return FileManager.default.enumerator(at: groups, includingPropertiesForKeys: [.contentModificationDateKey])?
+            .compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "json" && $0.deletingLastPathComponent().lastPathComponent == "matches" } ?? []
     }
 
     private func assertSavedScore(us: Int, them: Int, line: UInt = #line) {

@@ -99,7 +99,7 @@ enum AppGroupStorage {
         return try? MatchTrackerJSON.decoder().decode(MatchRecord.self, from: data)
     }
 
-    /// Matches whose file couldn't be read, tried again at each launch.
+    /// Matches whose file couldn't be read, or that couldn't be saved, tried again at each launch.
     static let setAsideMatches = SetAsideMatches(directory: containerURL.appendingPathComponent("setAsideMatches", isDirectory: true))
 
     /// There is a match on disk, but not one that can be read.
@@ -150,6 +150,10 @@ enum AppGroupStorage {
     /// Writes the final record for a finished match, keyed by workout UUID. Nil if it didn't land.
     @discardableResult
     static func persistFinished(_ record: MatchRecord) -> URL? {
+        #if DEBUG
+        // `-failFinishedSaves YES`: a watch with no room for a finished match, for the UI tests.
+        guard !UserDefaults.standard.bool(forKey: "failFinishedSaves") else { return nil }
+        #endif
         finishedRecordsLock.lock()
         defer { finishedRecordsLock.unlock() }
         let directory = finishedMatchesDirectory
