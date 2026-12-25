@@ -123,6 +123,8 @@ final class MatchStore: ObservableObject {
     var deletedMatches: DeletedMatches { DeletedMatches(writtenDown: writtenDownAsDeleted, hidden: hiddenMatchIDs) }
     /// `AppGroup.deletedMatchRecords`, read at launch and at each refresh.
     private var writtenDownAsDeleted: Set<UUID>
+    private var deletionCleanup = DeletionCleanup(
+        isOn: DeletionCleanup.isOn(launchArguments: ProcessInfo.processInfo.arguments))
     @Published private(set) var isLoading = false
     @Published var loadError: String?
     /// True once a full HealthKit refresh has completed at least once this launch. The Matches list
@@ -289,6 +291,21 @@ final class MatchStore: ObservableObject {
         (workout.metadata?[HKMetadataKeyExternalUUID] as? String).flatMap(UUID.init(uuidString:))
     }
 
+    /// Finishes what the app was closed in the middle of. See `DeletionCleanup` for what counts.
+    private func finishDeletions(among workouts: [HKWorkout]) {
+        let toRemove = deletionCleanup.workoutsToRemove(
+            among: workouts.map { .init(id: $0.uuid, firstID: Self.watchID(of: $0), sourceIdentifier: $0.sourceIdentifier) },
+            deleted: deletedMatches, hasRecord: { FileManager.default.fileExists(atPath: AppGroup.matchRecordURL(for: $0).path) })
+        guard !toRemove.isEmpty else { return }
+        Task {
+            for workout in workouts where toRemove.contains(workout.uuid) {
+                do { try await healthKit.deleteWorkout(workout) } catch {
+                    MatchLog.error("a deleted match's workout is still in Health, trying again next launch", category: "matchstore")
+                }
+            }
+        }
+    }
+
     func refresh() async {
         guard !isLoading else {
             needsAnotherRefresh = true
@@ -352,6 +369,8 @@ final class MatchStore: ObservableObject {
                 loadedRecords[id] = record
                 if record == nil { workouts.removeAll { $0.uuid == id } }
             }
+
+            if mayUseHealth { finishDeletions(among: workouts) }
 
             let workoutIDs = Set(workouts.map(\.uuid))
             // Heal records whose id never matched their workout's uuid (failed finishWorkout(),
