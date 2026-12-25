@@ -17,6 +17,7 @@ WATCH = "00000000-0000-0000-0000-000000000002"
 XCRUN = f"""#!/bin/bash
 echo "$*" >>"$CALLS"
 if [ -n "${{HANG:-}}" ] && [[ "$*" == $HANG ]]; then
+    [ -z "${{STUBBORN:-}}" ] || trap '' TERM # What it starts ignores it too.
     if [ -z "${{HANG_ONCE:-}}" ] || mkdir "$CALLS.hung" 2>/dev/null; then exec sleep "${{HANG_FOR:-300}}"; fi
 fi
 case "$*" in
@@ -24,7 +25,14 @@ case "$*" in
     "simctl list pairs") printf 'pair\\n    Watch: w (%s)\\n    Phone: p (%s)\\n' {WATCH} {PHONE} ;;
 esac
 """
-TESTS = "#!/bin/bash\necho \"$*\" >>\"$CALLS\"\necho 'Executed 1 test, with 0 failures'\n"
+TESTS = """#!/bin/bash
+echo "$*" >>"$CALLS"
+if [ -n "${HANG_TESTS:-}" ] && [ "$1" = test ]; then
+    for i in 1 2 3 4 5; do ( sleep 300 & sleep 300 ) & done
+    wait
+fi
+echo 'Executed 1 test, with 0 failures'
+"""
 
 
 class HangingSimulator(unittest.TestCase):
@@ -66,13 +74,13 @@ class HangingSimulator(unittest.TestCase):
             pass
         run.stdout.close()
 
-    def called(self):
+    def called(self, start=""):
         calls = pathlib.Path(self.calls)
-        return calls.read_text().splitlines() if calls.exists() else []
+        return [call for call in calls.read_text().splitlines() if call.startswith(start)] if calls.exists() else []
 
     def wait_for(self, call):
         for _ in range(200):
-            if call in self.called():
+            if self.called(call):
                 return
             time.sleep(0.05)
         self.fail(f"never called: {call}")
@@ -131,6 +139,24 @@ class HangingSimulator(unittest.TestCase):
             self.assertLess(self.cancel(run), 7)
             self.assert_nothing_left(run)
             os.remove(self.calls)
+
+    def test_a_step_that_hangs_is_stopped_with_all_it_started(self):
+        run = self.start(HANG_TESTS="1", CI_LOCAL_STEP_LIMIT="1")
+        output, _ = run.communicate(timeout=30)
+        self.assertEqual(run.returncode, 1, output)
+        self.assertIn("FAIL  Kit tests", output)
+        self.assert_nothing_left(run)
+
+    def test_what_ignores_being_stopped_is_ended_by_force(self):
+        for hanging in ("simctl bootstatus *", "simctl privacy *", "simctl uninstall *", "simctl shutdown *"):
+            with self.subTest(hanging):
+                run = self.start(HANG=hanging, STUBBORN="1")
+                self.wait_for(hanging.split(" *")[0])
+                self.assertLess(self.cancel(run), 7.5)
+                for device in (PHONE, WATCH):
+                    self.assertTrue(self.called(f"simctl shutdown {device}"))
+                self.assert_nothing_left(run)
+                os.remove(self.calls)
 
     def test_cancelling_during_the_cleanup_still_shuts_both_down(self):
         uninstall = f"simctl uninstall {PHONE} com.nicemohawk.MatchTracker"

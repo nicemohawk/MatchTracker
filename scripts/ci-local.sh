@@ -50,11 +50,21 @@ SIMULATOR_LOCK=""
 CHILD=""
 WATCHDOG=""
 CANCELLED=false
-kill_tree() { # pid, signal: it and every process under it. The parent first, or it carries on with its next command.
-    local child children signal=${2:-TERM}
-    children=$(pgrep -P "$1" 2>/dev/null)
-    kill "-$signal" "$1" 2>/dev/null
-    for child in $children; do kill_tree "$child" "$signal"; done
+process_tree() { # pid: it, then every process under it.
+    ps -Ao pid=,ppid= | awk -v root="$1" '
+        { parent[$1] = $2 }
+        END { print root; for (pid in parent) { up = parent[pid]; while (up > 1 && up != root) up = parent[up]; if (up == root) print pid } }'
+}
+stop_tree() { # pid, seconds: ends it and every process under it, by force if they're still there after that long.
+    local tree tries
+    # All known before the first is stopped, and the parent first, or it carries on with its next command.
+    tree=$(process_tree "$1")
+    kill -TERM $tree 2>/dev/null
+    for ((tries = $2 * 10; tries > 0; tries--)); do
+        kill -0 $tree 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL $tree 2>/dev/null
 }
 stop_watchdog() {
     [ -n "$WATCHDOG" ] || return 0
@@ -63,6 +73,7 @@ stop_watchdog() {
     sleeper=$(pgrep -P "$WATCHDOG" 2>/dev/null)
     kill -TERM "$WATCHDOG" 2>/dev/null
     [ -n "$sleeper" ] && kill -TERM $sleeper 2>/dev/null
+    wait "$WATCHDOG" 2>/dev/null # If it's stopping a command, it finishes that first.
     WATCHDOG=""
 }
 limited() { # seconds, command...: stops it when the time is up. In the background, because a trap waits for a foreground command to end, and one that hangs never does.
@@ -70,12 +81,12 @@ limited() { # seconds, command...: stops it when the time is up. In the backgrou
     "$@" &
     CHILD=$!
     ( sleep "$limit"
-      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: ran past ${limit}s: ${*:1:4}" >&2; kill_tree "$CHILD"; fi
-      sleep 5; kill_tree "$CHILD" KILL ) &
+      trap '' TERM
+      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: ran past ${limit}s: ${*:1:4}" >&2; stop_tree "$CHILD" 5; fi ) &
     WATCHDOG=$!
     wait "$CHILD"; status=$?
     while kill -0 "$CHILD" 2>/dev/null; do # A signal during the cleanup ends the wait before the command.
-        ! $CANCELLED || kill_tree "$CHILD"
+        ! $CANCELLED || stop_tree "$CHILD" 1
         wait "$CHILD"; status=$?
     done
     stop_watchdog
@@ -100,7 +111,7 @@ cleanup() {
         xcrun simctl shutdown "$device" >/dev/null 2>&1 &
         shutdowns+=($!)
     done
-    [ -z "$CHILD" ] || kill_tree "$CHILD"
+    [ -z "$CHILD" ] || stop_tree "$CHILD" 1
     while [ ${#shutdowns[@]} != 0 ] && kill -0 "${shutdowns[@]}" 2>/dev/null; do # Again if a signal ends the wait.
         ! $CANCELLED || limit=5
         ( sleep "$limit"; kill -TERM "${shutdowns[@]}" 2>/dev/null; sleep 1; kill -KILL "${shutdowns[@]}" 2>/dev/null ) &
