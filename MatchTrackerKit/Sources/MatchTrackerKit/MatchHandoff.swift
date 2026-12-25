@@ -75,7 +75,8 @@ public enum MatchHandoff {
 
     /// A transfer that failed may have carried the only copy of a record (the file in the watch's
     /// record directory wasn't written, or has been removed). Moves the transfer's copy there, and
-    /// deletes it only when a record is there already. One that can't be moved gets a name
+    /// deletes it only when a record is there already. A score is given last and never taken back, so
+    /// a copy with one replaces a record without. One that can't be moved gets a name
     /// `keepUnsavedCopies` knows it by. Takes `lock` like any other writer of that directory.
     /// - Returns: whether the copy was kept as the record.
     @discardableResult
@@ -83,13 +84,18 @@ public enum MatchHandoff {
         lock.lock()
         defer { lock.unlock() }
         let destination = directory.appendingPathComponent("\(recordID.uuidString).json")
-        guard !FileManager.default.fileExists(atPath: destination.path) else {
+        let recordExists = FileManager.default.fileExists(atPath: destination.path)
+        if recordExists, hasScore(destination) != false || hasScore(transferCopy) != true {
             try? FileManager.default.removeItem(at: transferCopy)
             return false
         }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: transferCopy, to: destination)
+            if recordExists {
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: transferCopy)
+            } else {
+                try FileManager.default.moveItem(at: transferCopy, to: destination)
+            }
             return true
         } catch {
             if !transferCopy.lastPathComponent.hasPrefix(unsavedPrefix) {
@@ -98,6 +104,12 @@ public enum MatchHandoff {
             }
             return false
         }
+    }
+
+    /// Nil if the record can't be read.
+    private static func hasScore(_ record: URL) -> Bool? {
+        struct Score: Decodable { let finalScore: FinalScore? }
+        return (try? Data(contentsOf: record)).flatMap { try? MatchTrackerJSON.decoder().decode(Score.self, from: $0) }.map { $0.finalScore != nil }
     }
 
     private static let unsavedPrefix = "unsaved-"
