@@ -27,7 +27,8 @@ struct MatchDetailView: View {
     }
 
     var body: some View {
-        Group {
+        // Not a Group: that gives each state its own toolbar, and a menu open in one closes when the next replaces it.
+        ZStack {
             if let detail = model.detail {
                 switch detail.state {
                 case .loading where detail.analytics == nil:
