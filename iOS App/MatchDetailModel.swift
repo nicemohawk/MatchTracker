@@ -162,7 +162,8 @@ final class MatchDetailModel: ObservableObject {
     private func fetchAndAnalyze() async {
         #if DEBUG
         // `-holdMatchLoad <seconds>`: a match that takes long to read, for the UI tests.
-        try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "holdMatchLoad")))
+        let hold = UserDefaults.standard.double(forKey: "holdMatchLoad")
+        if hold > 0 { try? await Task.sleep(for: .seconds(hold)) }
         #endif
         do {
             let isReadable = isReadable?(self) == true

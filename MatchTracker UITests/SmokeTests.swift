@@ -33,7 +33,7 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '7 to 0'")).firstMatch.waitForExistence(timeout: 10),
                       "The result is on the match")
 
-        app.launchArguments += ["-holdMatchLoad", "4"]
+        app.launchArguments += ["-holdMatchLoad", "10"]
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         showOnlyDemoPark()
@@ -44,14 +44,16 @@ final class SmokeTests: XCTestCase {
         app.buttons["More"].tap()
         let delete = app.buttons["Delete Match"]
         XCTAssertTrue(delete.waitForExistence(timeout: 3))
-        XCTAssertFalse(delete.waitForNonExistence(timeout: 8), "The menu stays open when the match finishes loading")
-        XCTAssertTrue(app.buttons["Show on Map"].exists, "The match finished loading under it")
+        let showOnMap = app.buttons["Show on Map"]
+        XCTAssertFalse(showOnMap.exists, "The match is still loading")
+        XCTAssertTrue(showOnMap.waitForExistence(timeout: 30), "The menu stays open when the match finishes loading")
         delete.tap()
         let confirmation = app.sheets.firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Delete Match"].tap()
         XCTAssertTrue(app.navigationBars["Matches"].waitForExistence(timeout: 10))
 
+        app.launchArguments.removeLast(2)
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         showOnlyDemoPark()
