@@ -17,7 +17,7 @@ WATCH = "00000000-0000-0000-0000-000000000002"
 XCRUN = f"""#!/bin/bash
 echo "$*" >>"$CALLS"
 if [ -n "${{HANG:-}}" ] && [[ "$*" == $HANG ]]; then
-    if [ -z "${{HANG_ONCE:-}}" ] || mkdir "$CALLS.hung" 2>/dev/null; then exec sleep 300; fi
+    if [ -z "${{HANG_ONCE:-}}" ] || mkdir "$CALLS.hung" 2>/dev/null; then exec sleep "${{HANG_FOR:-300}}"; fi
 fi
 case "$*" in
     "simctl list devices"*) printf '    %s (%s) (Shutdown)\\n' MatchTracker-test {PHONE} MatchTracker-test-watch {WATCH} ;;
@@ -112,6 +112,43 @@ class HangingSimulator(unittest.TestCase):
             self.assertIn(f"simctl shutdown {device}", self.called())
         self.assert_nothing_left(run)
 
+    def test_cancelling_during_a_boot_that_hangs_starts_nothing_more(self):
+        boot = f"simctl bootstatus {WATCH} -b"
+        for _ in range(5): # What it could start depends on the timing.
+            run = self.start(HANG=boot)
+            self.wait_for(boot)
+            self.assertLess(self.cancel(run), 7)
+            self.assert_nothing_left(run)
+            self.assertEqual(self.called().count(boot), 1)
+            for device in (PHONE, WATCH):
+                self.assertEqual(self.called().count(f"simctl shutdown {device}"), 1)
+            os.remove(self.calls)
+
+    def test_cancelling_while_a_list_hangs_ends_in_time(self):
+        for listing in ("simctl list devices available", "simctl list pairs"):
+            run = self.start(HANG=listing)
+            self.wait_for(listing)
+            self.assertLess(self.cancel(run), 7)
+            self.assert_nothing_left(run)
+            os.remove(self.calls)
+
+    def test_cancelling_during_the_cleanup_still_shuts_both_down(self):
+        uninstall = f"simctl uninstall {PHONE} com.nicemohawk.MatchTracker"
+        run = self.start(HANG=uninstall)
+        self.wait_for(uninstall)
+        self.assertLess(self.cancel(run), 7)
+        for device in (PHONE, WATCH):
+            self.assertIn(f"simctl shutdown {device}", self.called())
+        self.assert_nothing_left(run)
+
+    def test_cancelling_during_a_slow_shutdown_waits_for_it(self):
+        run = self.start(HANG="simctl shutdown *", HANG_FOR="2")
+        self.wait_for(f"simctl shutdown {WATCH}")
+        elapsed = self.cancel(run)
+        self.assertGreater(elapsed, 1)
+        self.assertLess(elapsed, 4)
+        self.assert_nothing_left(run)
+
     def test_cancelling_when_even_the_shutdown_hangs_ends_in_time(self):
         run = self.start(HANG="simctl [ps][rh][iu]*")
         self.wait_for(f"simctl privacy {PHONE} reset location com.nicemohawk.MatchTracker")
@@ -133,6 +170,7 @@ class HangingSimulator(unittest.TestCase):
         calls = self.called()
         self.assertEqual(calls.count(boot), 2)
         self.assertEqual(calls[calls.index(boot) + 1], f"simctl shutdown {WATCH}")
+        self.assert_nothing_left(run)
 
     def test_a_boot_that_keeps_hanging_fails_with_no_app_built_or_tested(self):
         run = self.start(HANG=f"simctl bootstatus {WATCH} -b", CI_LOCAL_BOOT_LIMIT="1")
@@ -148,6 +186,7 @@ class HangingSimulator(unittest.TestCase):
         output, _ = run.communicate(timeout=30)
         self.assertEqual(run.returncode, 1, output)
         self.assertEqual([call for call in self.called() if "create" in call], [])
+        self.assert_nothing_left(run)
 
 
 if __name__ == "__main__":

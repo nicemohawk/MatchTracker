@@ -50,10 +50,11 @@ SIMULATOR_LOCK=""
 CHILD=""
 WATCHDOG=""
 CANCELLED=false
-kill_tree() { # Every process under a pid, deepest first, then the pid itself.
-    local child
-    for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
-    kill -TERM "$1" 2>/dev/null
+kill_tree() { # pid, signal: it and every process under it. The parent first, or it carries on with its next command.
+    local child children signal=${2:-TERM}
+    children=$(pgrep -P "$1" 2>/dev/null)
+    kill "-$signal" "$1" 2>/dev/null
+    for child in $children; do kill_tree "$child" "$signal"; done
 }
 stop_watchdog() {
     [ -n "$WATCHDOG" ] || return 0
@@ -69,13 +70,20 @@ limited() { # seconds, command...: stops it when the time is up. In the backgrou
     "$@" &
     CHILD=$!
     ( sleep "$limit"
-      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: ran past ${limit}s: ${*:1:4}" >&2; kill_tree "$CHILD"; fi ) &
+      if kill -0 "$CHILD" 2>/dev/null; then echo "ci-local: ran past ${limit}s: ${*:1:4}" >&2; kill_tree "$CHILD"; fi
+      sleep 5; kill_tree "$CHILD" KILL ) &
     WATCHDOG=$!
     wait "$CHILD"; status=$?
+    while kill -0 "$CHILD" 2>/dev/null; do # A signal during the cleanup ends the wait before the command.
+        ! $CANCELLED || kill_tree "$CHILD"
+        wait "$CHILD"; status=$?
+    done
     stop_watchdog
     CHILD=""
     return "$status"
 }
+# Never inside $(...): a trap waits for that to end too. Its answer goes to a file.
+ANSWER="$LOGS/simctl-answer.txt"
 simctl() { limited "$SIMULATOR_LIMIT" xcrun simctl "$@"; }
 cleanup() {
     # A second signal mustn't stop this halfway. Not ignored: what's started here would ignore it too, and couldn't be stopped.
@@ -93,13 +101,13 @@ cleanup() {
         shutdowns+=($!)
     done
     [ -z "$CHILD" ] || kill_tree "$CHILD"
-    if [ ${#shutdowns[@]} != 0 ]; then
+    while [ ${#shutdowns[@]} != 0 ] && kill -0 "${shutdowns[@]}" 2>/dev/null; do # Again if a signal ends the wait.
         ! $CANCELLED || limit=5
-        ( sleep "$limit"; kill -TERM "${shutdowns[@]}" 2>/dev/null ) &
+        ( sleep "$limit"; kill -TERM "${shutdowns[@]}" 2>/dev/null; sleep 1; kill -KILL "${shutdowns[@]}" 2>/dev/null ) &
         WATCHDOG=$!
         wait "${shutdowns[@]}"
         stop_watchdog
-    fi
+    done
     [ -n "$SIMULATOR_LOCK" ] && rm -rf "$SIMULATOR_LOCK"
 }
 app_ids() { # The app and its UI test runners, on either device.
@@ -141,13 +149,13 @@ ran_tests() { # step name: xcodebuild also succeeds when it finds no test to run
 left_out() { # step name, whether it was asked for: asked for and not run is a failure, never a silent pass
     if $2; then SUMMARY+=("FAIL  $1: should have run, but a build it needs failed"); FAILED=1; else SUMMARY+=("skip  $1: not asked for"); fi
 }
-simulator() { # name, device type: this repo's long-lived device, made only the first time.
-    local devices id
+simulator() { # name, device type: finds this repo's long-lived device, made only the first time, and puts its id in DEVICE_ID.
     # Without an answer it could exist already, and a second one of the same name would be made.
-    devices=$(simctl list devices available) || { echo "Couldn't list the simulators." >&2; exit 1; }
-    id=$(sed -nE "s/^ *$1 \(([0-9A-F-]{36})\).*/\1/p" <<<"$devices" | head -1)
-    [ -n "$id" ] || id=$(simctl create "$1" "$2") || { echo "Couldn't create the $1 simulator." >&2; exit 1; }
-    echo "$id"
+    simctl list devices available >"$ANSWER" || { echo "Couldn't list the simulators." >&2; exit 1; }
+    DEVICE_ID=$(sed -nE "s/^ *$1 \(([0-9A-F-]{36})\).*/\1/p" "$ANSWER" | head -1)
+    [ -z "$DEVICE_ID" ] || return 0
+    simctl create "$1" "$2" >"$ANSWER" || { echo "Couldn't create the $1 simulator." >&2; exit 1; }
+    DEVICE_ID=$(cat "$ANSWER")
 }
 lock_simulators() { # One run at a time: the first to finish would shut them down under the other.
     local lock="/tmp/$SIMULATOR.lock"
@@ -187,9 +195,9 @@ watch_tests() { # name, xcodebuild's test selection...
     ran_tests "$name"
 }
 pair_simulators() { # Together, even if the watch is still paired with a phone that's gone.
-    local pairs pair
-    pairs=$(simctl list pairs)
-    pair=$(grep -B1 -A1 "Watch: .*$WATCH_ID" <<<"$pairs")
+    local pair
+    simctl list pairs >"$ANSWER"
+    pair=$(grep -B1 -A1 "Watch: .*$WATCH_ID" "$ANSWER")
     case "$pair" in *"$PHONE_ID"*) return 0 ;; esac
     [ -z "$pair" ] || simctl unpair "$(head -1 <<<"$pair" | grep -Eo '[0-9A-F-]{36}')" >/dev/null
     simctl pair "$WATCH_ID" "$PHONE_ID" >/dev/null || { echo "Couldn't pair the simulators." >&2; exit 1; }
@@ -214,8 +222,8 @@ if [ -f MatchTrackerKit/Package.swift ]; then
     step "Kit tests" swift test --package-path MatchTrackerKit --jobs "$TEST_JOBS"
     if $RUN_BUILDS; then
         lock_simulators
-        PHONE_ID=$(simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro") || exit 1
-        WATCH_ID=$(simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm") || exit 1
+        simulator "$SIMULATOR" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"; PHONE_ID=$DEVICE_ID
+        simulator "$SIMULATOR-watch" "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm"; WATCH_ID=$DEVICE_ID
         pair_simulators
         if ! step "Boot simulators" boot_simulators; then
             SUMMARY+=("FAIL  Builds and app tests: not run, because a simulator didn't start")
