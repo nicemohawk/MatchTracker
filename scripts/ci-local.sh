@@ -99,7 +99,6 @@ simctl() { limited "$SIMULATOR_LIMIT" xcrun simctl "$@"; }
 cleanup() {
     # A second signal mustn't stop this halfway. Not ignored: what's started here would ignore it too, and couldn't be stopped.
     trap 'CANCELLED=true' INT TERM
-    stop_watchdog
     # Kept for the next run, because a new simulator's first boot is slow and heavy: take the app
     # off and shut it down, never erase or delete it. Only this repo's own devices.
     # A cancelled job has under eight seconds before the runner kills everything, so then it shuts them
@@ -111,9 +110,10 @@ cleanup() {
         xcrun simctl shutdown "$device" >/dev/null 2>&1 &
         shutdowns+=($!)
     done
+    stop_watchdog
     [ -z "$CHILD" ] || stop_tree "$CHILD" 1
     while [ ${#shutdowns[@]} != 0 ] && kill -0 "${shutdowns[@]}" 2>/dev/null; do # Again if a signal ends the wait.
-        ! $CANCELLED || limit=5
+        ! $CANCELLED || limit=4
         ( sleep "$limit"; kill -TERM "${shutdowns[@]}" 2>/dev/null; sleep 1; kill -KILL "${shutdowns[@]}" 2>/dev/null ) &
         WATCHDOG=$!
         wait "${shutdowns[@]}"
