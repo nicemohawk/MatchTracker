@@ -189,6 +189,10 @@ final class FieldStoreReadingTests: XCTestCase {
         try store.load()
         try store.replaceAll(saved)
         XCTAssertEqual(copies(in: folder).count, 1)
+        store.write = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        XCTAssertThrowsError(try store.replaceAll([saved[1]]))
+        XCTAssertEqual(copies(in: folder).count, 1, "nothing was replaced, so nothing goes")
+        store.write = { try $0.write(to: $1) }
         try store.replaceAll([saved[1]])
         XCTAssertTrue(copies(in: folder).isEmpty)
     }

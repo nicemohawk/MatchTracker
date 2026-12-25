@@ -51,6 +51,12 @@ final class SetAsideMatchesTests: XCTestCase {
         XCTAssertTrue(setAside.isEmpty, "it was too old")
     }
 
+    func testItIsNotEmptyWhenTheFolderCantBeListed() throws {
+        // A file where the folder should be: listing fails, whatever the reason in real life.
+        try Data().write(to: directory.appendingPathComponent("setAside"))
+        XCTAssertFalse(setAside.isEmpty)
+    }
+
     func testAnUnreadableFileIsKeptAndTriedAgain() throws {
         try putAside(record(), isReadable: false)
         XCTAssertTrue(setAside.readable(now: now).isEmpty)
