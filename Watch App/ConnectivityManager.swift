@@ -149,13 +149,19 @@ final class ConnectivityManager: NSObject {
         guard WCSession.default.activationState == .activated else { return }
         resendQueue.asyncAfter(deadline: .now() + delay) {
             let manager = FileManager.default
+            let transfers = WCSession.default.outstandingFileTransfers
+            // First, so that what is kept is sent below.
+            let kept = MatchHandoff.keepStrandedCopies(
+                from: manager.temporaryDirectory, prefix: "match-", queued: Set(transfers.map(\.file.fileURL.lastPathComponent)),
+                in: AppGroupStorage.finishedMatchesDirectory, lock: AppGroupStorage.finishedRecordsLock)
+            if kept > 0 { MatchLog.info("kept match record(s) from failed transfers", category: "connectivity") }
             guard let urls = try? manager.contentsOfDirectory(
                 at: AppGroupStorage.finishedMatchesDirectory,
                 includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
 
             // Already queued from an earlier launch: a second copy can arrive after the phone has
             // renamed the first, and come back as a duplicate match.
-            let queued = Set(WCSession.default.outstandingFileTransfers
+            let queued = Set(transfers
                 .compactMap { $0.file.metadata?[TransferType.recordID] as? String })
             let files = urls.filter { $0.pathExtension == "json" }
             self.handoffLedger.forgetAll(except: Set(files.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }))
@@ -313,15 +319,15 @@ extension ConnectivityManager: WCSessionDelegate {
 
     /// Clean up the temporary copy that backed a finished transfer. Only ever that copy: the record
     /// itself stays until the phone acknowledges it (see `session(_:didReceiveUserInfo:)`). A copy
-    /// whose transfer failed is kept as the record if it is the only one left.
+    /// whose transfer failed is kept as the record if it is the only one left, and never deleted then.
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         let file = fileTransfer.file.fileURL
         guard file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL else { return }
         if error != nil,
-           let recordID = (fileTransfer.file.metadata?[TransferType.recordID] as? String).flatMap(UUID.init(uuidString:)),
-           MatchHandoff.keepUnlessRecordExists(transferCopy: file, recordID: recordID,
-                                               in: AppGroupStorage.finishedMatchesDirectory,
-                                               lock: AppGroupStorage.finishedRecordsLock) {
+           let recordID = (fileTransfer.file.metadata?[TransferType.recordID] as? String).flatMap(UUID.init(uuidString:)) {
+            MatchHandoff.keepUnlessRecordExists(transferCopy: file, recordID: recordID,
+                                                in: AppGroupStorage.finishedMatchesDirectory,
+                                                lock: AppGroupStorage.finishedRecordsLock)
             return
         }
         try? FileManager.default.removeItem(at: file)

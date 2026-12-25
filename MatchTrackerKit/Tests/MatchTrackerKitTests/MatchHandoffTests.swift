@@ -453,6 +453,45 @@ final class MatchHandoffTests: XCTestCase {
         try Data("older copy".utf8).write(to: second)
         XCTAssertFalse(MatchHandoff.keepUnlessRecordExists(transferCopy: second, recordID: id, in: finished, lock: lock), "the record is there already")
         XCTAssertEqual(try Data(contentsOf: finished.appendingPathComponent("\(id.uuidString).json")), Data("only copy".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path), "nothing needs it")
+    }
+
+    func testAnOnlyCopyThatCantBeMovedStaysAndIsKeptLater() throws {
+        let id = UUID()
+        let copy = directory.appendingPathComponent("match-copy.json")
+        let bytes = Data(#"{"id":"\#(id.uuidString)"}"#.utf8)
+        try bytes.write(to: copy)
+        // A file where the folder should be: nothing can be moved into it.
+        let finished = directory.appendingPathComponent("finished")
+        try Data().write(to: finished)
+        XCTAssertFalse(MatchHandoff.keepUnlessRecordExists(transferCopy: copy, recordID: id, in: finished, lock: NSLock()))
+        XCTAssertEqual(try Data(contentsOf: copy), bytes)
+
+        let later = Date(timeIntervalSinceNow: 3600)
+        XCTAssertEqual(keepStranded(in: finished, now: later), 0)
+        XCTAssertEqual(try Data(contentsOf: copy), bytes, "still the only one")
+
+        try FileManager.default.removeItem(at: finished)
+        XCTAssertEqual(keepStranded(in: finished, now: later), 1)
+        XCTAssertEqual(try Data(contentsOf: finished.appendingPathComponent("\(id.uuidString).json")), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    func testACopyThatMayStillBeSentIsLeftAlone() throws {
+        let finished = directory.appendingPathComponent("finished")
+        let later = Date(timeIntervalSinceNow: 3600)
+        let copy = directory.appendingPathComponent("match-copy.json")
+        try Data(#"{"id":"\#(UUID().uuidString)"}"#.utf8).write(to: copy)
+        try Data(#"{"id":"\#(UUID().uuidString)"}"#.utf8).write(to: directory.appendingPathComponent("field-copy.json"))
+        try Data("damaged".utf8).write(to: directory.appendingPathComponent("match-damaged.json"))
+        XCTAssertEqual(keepStranded(in: finished, now: Date()), 0, "just written")
+        XCTAssertEqual(keepStranded(queued: ["match-copy.json"], in: finished, now: later), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertEqual(keepStranded(in: finished, now: later), 1, "only the match, once nothing will send it")
+    }
+
+    private func keepStranded(queued: Set<String> = [], in finished: URL, now: Date) -> Int {
+        MatchHandoff.keepStrandedCopies(from: directory, prefix: "match-", queued: queued, in: finished, lock: NSLock(), now: now)
     }
 
     func testTheLedgerSurvivesARelaunch() {

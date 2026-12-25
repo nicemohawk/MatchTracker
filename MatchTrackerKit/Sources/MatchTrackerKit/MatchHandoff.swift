@@ -63,15 +63,19 @@ public enum MatchHandoff {
     }
 
     /// A transfer that failed may have carried the only copy of a record (the file in the watch's
-    /// record directory wasn't written, or has been removed). Moves the transfer's copy there
-    /// instead of deleting it. Takes `lock` like any other writer of that directory.
+    /// record directory wasn't written, or has been removed). Moves the transfer's copy there, and
+    /// deletes it only when a record is there already: one that can't be moved now stays where it is,
+    /// for `keepStrandedCopies`. Takes `lock` like any other writer of that directory.
     /// - Returns: whether the copy was kept.
     @discardableResult
     public static func keepUnlessRecordExists(transferCopy: URL, recordID: UUID, in directory: URL, lock: NSLocking) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let destination = directory.appendingPathComponent("\(recordID.uuidString).json")
-        guard !FileManager.default.fileExists(atPath: destination.path) else { return false }
+        guard !FileManager.default.fileExists(atPath: destination.path) else {
+            try? FileManager.default.removeItem(at: transferCopy)
+            return false
+        }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: transferCopy, to: destination)
@@ -79,6 +83,27 @@ public enum MatchHandoff {
         } catch {
             return false
         }
+    }
+
+    /// Tries `keepUnlessRecordExists` again for the copies of failed transfers that couldn't be moved.
+    /// - Parameters:
+    ///   - queued: The names of the files whose transfer is still to come or going on.
+    ///   - minimumAge: A younger copy may be about to be sent.
+    /// - Returns: how many copies were kept as the record.
+    @discardableResult
+    public static func keepStrandedCopies(from temporaryDirectory: URL, prefix: String, queued: Set<String>, in directory: URL,
+                                          lock: NSLocking, now: Date = Date(), minimumAge: TimeInterval = 600) -> Int {
+        struct Identity: Decodable { let id: UUID }
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return files.filter { copy in
+            guard copy.pathExtension == "json", copy.lastPathComponent.hasPrefix(prefix), !queued.contains(copy.lastPathComponent),
+                  let written = try? copy.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  now.timeIntervalSince(written) >= minimumAge,
+                  let data = try? Data(contentsOf: copy),
+                  let identity = try? MatchTrackerJSON.decoder().decode(Identity.self, from: data) else { return false }
+            return keepUnlessRecordExists(transferCopy: copy, recordID: identity.id, in: directory, lock: lock)
+        }.count
     }
 }
 
