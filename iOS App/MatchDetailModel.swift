@@ -160,6 +160,10 @@ final class MatchDetailModel: ObservableObject {
     }
 
     private func fetchAndAnalyze() async {
+        #if DEBUG
+        // `-holdMatchLoad <seconds>`: a match that takes long to read, for the UI tests.
+        try? await Task.sleep(for: .seconds(UserDefaults.standard.double(forKey: "holdMatchLoad")))
+        #endif
         do {
             let isReadable = isReadable?(self) == true
             samples = try await healthKit.fetchSamples(for: workout, record: record,

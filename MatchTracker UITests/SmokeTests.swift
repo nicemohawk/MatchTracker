@@ -33,6 +33,7 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '7 to 0'")).firstMatch.waitForExistence(timeout: 10),
                       "The result is on the match")
 
+        app.launchArguments += ["-holdMatchLoad", "4"]
         relaunch()
         XCTAssertTrue(selectTab("Matches", expectingNavBar: "Matches", in: app))
         showOnlyDemoPark()
@@ -41,7 +42,11 @@ final class SmokeTests: XCTestCase {
 
         scored.tap()
         app.buttons["More"].tap()
-        app.buttons["Delete Match"].tap()
+        let delete = app.buttons["Delete Match"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 3))
+        XCTAssertFalse(delete.waitForNonExistence(timeout: 8), "The menu stays open when the match finishes loading")
+        XCTAssertTrue(app.buttons["Show on Map"].exists, "The match finished loading under it")
+        delete.tap()
         let confirmation = app.sheets.firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Delete Match"].tap()
