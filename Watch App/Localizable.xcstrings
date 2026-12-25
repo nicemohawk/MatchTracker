@@ -608,6 +608,28 @@
         }
       }
     },
+    "Goals and other events aren't saved yet. Your watch may be out of space. Free some up, then restart your watch and open Match Tracks." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Goals and other events aren't saved yet. Your watch may be out of space. Free some up, then restart your watch and open Match Tracks."
+          }
+        }
+      }
+    },
+    "Goals and other events weren't saved. Your watch may be out of space. Free some up before your next match." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Goals and other events weren't saved. Your watch may be out of space. Free some up before your next match."
+          }
+        }
+      }
+    },
     "GPS is weak. Slow down." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
@@ -1003,6 +1025,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Not Now"
+          }
+        }
+      }
+    },
+    "Not saved" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not saved"
+          }
+        }
+      }
+    },
+    "Not saved yet" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not saved yet"
           }
         }
       }
@@ -1878,6 +1922,28 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Your route"
+          }
+        }
+      }
+    },
+    "Your watch may be out of space. Free some up before your next match." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your watch may be out of space. Free some up before your next match."
+          }
+        }
+      }
+    },
+    "Your watch may be out of space. Free some up, then restart your watch and open Match Tracks." : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your watch may be out of space. Free some up, then restart your watch and open Match Tracks."
           }
         }
       }

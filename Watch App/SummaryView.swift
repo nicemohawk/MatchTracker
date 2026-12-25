@@ -41,6 +41,12 @@ struct SummaryView: View {
                         hasSkippedScore = true
                     }
                 }
+                // Below the score, which may be being tapped in when this appears.
+                if record != nil, let unsaved {
+                    Text(unsaved)
+                        .font(.footnote)
+                        .foregroundStyle(WatchTheme.sprint)
+                }
                 picture
                 stats
                 Button("Done") {
@@ -55,6 +61,11 @@ struct SummaryView: View {
             }
             .scenePadding(.horizontal)
             .animation(.snappy, value: asksForScore)
+        }
+        .onChange(of: workoutManager.finishedSaveResult) {
+            guard let unsaved else { return }
+            let status = workoutManager.finishedSaveResult == .lost ? String(localized: "Not saved") : String(localized: "Not saved yet")
+            AccessibilityNotification.Announcement(workoutManager.finishedWorkout == nil ? "\(status). \(unsaved)" : unsaved).post()
         }
         .onAppear {
             field = AppGroupStorage.fieldStore.resolve(recordFieldID: workoutManager.fieldID, track: track)
@@ -206,10 +217,21 @@ struct SummaryView: View {
                     ProgressView().frame(width: 18, height: 18)
                 }
                 .foregroundStyle(.secondary)
-            } else {
-                Label(workoutManager.finishedWorkout == nil ? "Saved to Match Tracks" : "Saved to Health",
-                      systemImage: "checkmark.circle.fill")
+            } else if workoutManager.finishedWorkout != nil {
+                Label("Saved to Health", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(WatchTheme.turf)
+            } else {
+                switch workoutManager.finishedSaveResult {
+                case .savedLater:
+                    Label("Not saved yet", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(WatchTheme.sprint)
+                case .lost:
+                    Label("Not saved", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(WatchTheme.sprint)
+                case .saved, nil:
+                    Label("Saved to Match Tracks", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(WatchTheme.turf)
+                }
             }
         }
         .font(.headline)
@@ -228,6 +250,22 @@ struct SummaryView: View {
             Label("No GPS was recorded", systemImage: "location.slash.fill")
                 .font(.footnote)
                 .foregroundStyle(WatchTheme.sprint)
+        }
+    }
+
+    /// What wasn't saved, and what the wearer can do about it.
+    private var unsaved: String? {
+        switch (workoutManager.finishedSaveResult, workoutManager.finishedWorkout != nil) {
+        case (.savedLater, false):
+            String(localized: "Your watch may be out of space. Free some up, then restart your watch and open Match Tracks.")
+        case (.lost, false):
+            String(localized: "Your watch may be out of space. Free some up before your next match.")
+        case (.savedLater, true):
+            String(localized: "Goals and other events aren't saved yet. Your watch may be out of space. Free some up, then restart your watch and open Match Tracks.")
+        case (.lost, true):
+            String(localized: "Goals and other events weren't saved. Your watch may be out of space. Free some up before your next match.")
+        case (.saved, _), (nil, _):
+            nil
         }
     }
 
