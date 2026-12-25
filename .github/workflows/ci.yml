@@ -42,6 +42,8 @@ jobs:
           python3 scripts/ci-changes.py --self-test
       - name: The Mac check script is there and runnable
         run: test -x scripts/ci-local.sh && bash -n scripts/ci-local.sh
+      - name: The Mac check script ends in time when a simulator hangs
+        run: python3 scripts/ci-local-test.py
       - name: What does this change need?
         id: changes
         env:
