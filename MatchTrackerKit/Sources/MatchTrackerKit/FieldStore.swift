@@ -169,6 +169,20 @@ public final class FieldStore {
         return try? JSONDecoder().decode(Set<UUID>.self, from: data)
     }
 
+    /// Whether the player deleted the field, or it was given another id. False when that can't be read.
+    public func isDeleted(id: UUID) -> Bool {
+        (try? deletedIDs())?.contains(id) == true
+    }
+
+    /// The field as it is here now, with the outline satellite imagery gave for `original`. Nil when there is nothing left
+    /// to correct: the field was deleted, given another id or moved while the imagery loaded.
+    public func corrected(_ original: FieldModel, to rectangle: OrientedRectangle) -> FieldModel? {
+        guard var field = fields.first(where: { $0.id == original.id }), field.rectangle == original.rectangle else { return nil }
+        field.rectangle = rectangle
+        field.source = .satellite
+        return field
+    }
+
     /// A damaged file is left alone: while it is there, nothing is added back.
     private func writeDown(deleted ids: some Sequence<UUID>) throws {
         guard let known = try deletedIDs() else { return }

@@ -51,6 +51,36 @@ final class FieldsFromWatchTests: XCTestCase {
         XCTAssertEqual(try opened().fields, fields)
     }
 
+    func testACorrectionThatComesLateChangesOnlyTheOutlineOfAFieldStillHere() throws {
+        let store = try opened(), original = field("From the watch")
+        let outline = makeOrientedRectangle(center: original.rectangle.center, lengthMeters: 105, widthMeters: 68, headingDegrees: 12)
+        XCTAssertNil(store.corrected(original, to: outline), "it isn't here")
+
+        var renamed = original
+        renamed.name = "Named since"
+        try store.save(renamed)
+        let corrected = try XCTUnwrap(store.corrected(original, to: outline))
+        XCTAssertEqual(corrected.name, "Named since")
+        XCTAssertEqual(corrected.rectangle, outline)
+        XCTAssertEqual(corrected.source, .satellite)
+
+        var moved = renamed
+        moved.rectangle = makeOrientedRectangle(center: Coordinate2D(latitude: 1, longitude: 1.001), lengthMeters: 90, widthMeters: 50, headingDegrees: 10)
+        try store.save(moved)
+        XCTAssertNil(store.corrected(original, to: outline), "the player's own outline stays")
+    }
+
+    func testAFieldDeletedOrGivenAnotherIdIsKnownByItsOldOne() throws {
+        let store = try opened(), kept = field("Kept"), deleted = field("Deleted"), moved = field("Moved")
+        for field in [kept, deleted, moved] { try store.save(field) }
+        try store.delete(id: deleted.id)
+        let newID = UUID()
+        _ = try store.reissue(id: moved.id, as: newID)
+        let reopened = try opened()
+        XCTAssertEqual([kept.id, deleted.id, moved.id, newID].map(reopened.isDeleted), [false, true, true, false])
+        XCTAssertNil(reopened.corrected(moved, to: moved.rectangle))
+    }
+
     func testAFieldDeletedBeforeTheDamageStaysDeleted() throws {
         let fields = [field("One"), field("Two"), field("Deleted")]
         let store = try damagedStore(fields) { try $0.delete(id: fields[2].id) }
