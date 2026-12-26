@@ -469,7 +469,7 @@ enum TeamService {
         let keyName = "teamStartAgainKey.\(code)"
         let key = AppGroup.defaults.string(forKey: keyName).flatMap(UUID.init) ?? UUID()
         AppGroup.defaults.set(key.uuidString, forKey: keyName)
-        let name = membership.name ?? String(localized: "Team \(code)")
+        let name = membership.title
         do {
             let started = try await TeamStartAgain.start(name: name, idempotencyKey: key, client: DeviceRegistration.registrar)
             let created = started.created
