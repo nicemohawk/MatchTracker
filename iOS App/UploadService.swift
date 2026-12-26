@@ -306,8 +306,8 @@ final class UploadService: ObservableObject {
     }
 
     /// One request at a time: while this is in flight only the newest update that arrives is kept, and
-    /// it goes next, so a slow connection never stacks tasks up or delivers an older state late. While the server is being
-    /// asked about the team, none is kept.
+    /// it goes next, so a slow connection never stacks tasks up or delivers an older state late. For the first 30
+    /// seconds of asking the server about the team, none is kept.
     private func sendLive(_ first: LiveMatchUpdate, client: DeviceRegistrar) async {
         var current: LiveMatchUpdate? = first
         while let update = current {
@@ -317,7 +317,7 @@ final class UploadService: ObservableObject {
             case .send: break
             case .wait: return liveRelay.cancel()
             case .ask:
-                liveUpdateGate.asked(about: teamCode, at: Date())
+                liveUpdateGate.asked(about: teamCode, at: Date(), answered: false)
                 let answered = await TeamService.askForFeatures?(teamCode) ?? false
                 liveUpdateGate.asked(about: teamCode, at: Date(), answered: answered)
                 // From the start: the player may have left the team or picked nobody meanwhile.

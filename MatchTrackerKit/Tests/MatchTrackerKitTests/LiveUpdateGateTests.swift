@@ -36,6 +36,17 @@ final class LiveUpdateGateTests: XCTestCase {
         XCTAssertEqual(step(LiveUpdateGate(), TeamFeatures(isActive: true, until: kickoff), after: 1), .ask)
     }
 
+    func testAClockThatIsAheadDoesntStopUpdatesToATeamWithTeam() {
+        var gate = LiveUpdateGate()
+        let overByThisClock = TeamFeatures(isActive: true, until: kickoff.addingTimeInterval(-3600))
+        gate.asked(about: "K7QM2P", at: kickoff, answered: false)
+        XCTAssertEqual(step(gate, overByThisClock, after: 1), .wait, "an older answer doesn't count")
+        gate.asked(about: "K7QM2P", at: kickoff)
+        XCTAssertEqual(step(gate, overByThisClock, after: 299), .send)
+        XCTAssertEqual(step(gate, overByThisClock, after: 300), .ask)
+        XCTAssertEqual(step(gate, TeamFeatures(isActive: false), after: 1), .wait, "refused since")
+    }
+
     func testUpdatesGoOutAsSoonAsTheTeamHasTeam() {
         var gate = LiveUpdateGate()
         gate.asked(about: "K7QM2P", at: kickoff)

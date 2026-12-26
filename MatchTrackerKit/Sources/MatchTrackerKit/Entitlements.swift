@@ -268,8 +268,9 @@ public struct LiveUpdateGate: Sendable {
 
     private struct Question: Sendable {
         let date: Date
+        let answered: Bool
         /// How long to wait before the next one: only a moment when it gave no usable answer.
-        let wait: TimeInterval
+        var wait: TimeInterval { answered ? 300 : 30 }
     }
 
     private var lastAsked: [String: Question] = [:]
@@ -277,16 +278,18 @@ public struct LiveUpdateGate: Sendable {
     public init() {}
 
     /// `known` is the last answer about the team, nil when there is none: then the update goes out and the server decides.
+    /// A team the server has just said has Team gets updates even if its time is over by this iPhone's clock, which may be
+    /// ahead.
     public func step(for teamCode: String, known: TeamFeatures?, now: Date) -> Step {
         guard let known, !known.isOn(at: now) else { return .send }
-        guard let last = lastAsked[teamCode] else { return .ask }
-        return abs(now.timeIntervalSince(last.date)) < last.wait ? .wait : .ask
+        guard let last = lastAsked[teamCode], abs(now.timeIntervalSince(last.date)) < last.wait else { return .ask }
+        return known.isActive && last.answered ? .send : .wait
     }
 
-    /// The server is being asked, has answered, or has just refused an update for this team. `answered` is false when the
-    /// question didn't get through.
+    /// The server is being asked, has answered, or has just refused an update for this team. `answered` is false until the
+    /// answer is in, and when the question didn't get through.
     public mutating func asked(about teamCode: String, at date: Date, answered: Bool = true) {
-        lastAsked[teamCode] = Question(date: date, wait: answered ? 300 : 30)
+        lastAsked[teamCode] = Question(date: date, answered: answered)
     }
 }
 
