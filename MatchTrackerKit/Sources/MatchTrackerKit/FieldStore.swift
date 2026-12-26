@@ -354,6 +354,12 @@ public final class FieldStore {
     /// observationCount. With no match, try inference and return a `.proposed` FieldModel
     /// (source: .inferred) for user confirmation — NOT auto-saved.
     public func recordObservation(track: [TrackPoint]) -> FieldObservationResult {
+        recordObservation(track: track, inferred: FieldGeometry.inferFieldRectangle(from: track))
+    }
+
+    /// - Parameter inferred: `FieldGeometry.inferFieldRectangle` of the track, which takes long enough on a watch to be
+    ///   worked out away from the main thread.
+    public func recordObservation(track: [TrackPoint], inferred: OrientedRectangle?) -> FieldObservationResult {
         let samples = track.map(\.coordinate)
         // A list that can't be changed now is not refined: what matched is still reported.
         let canChange = (try? prepareToChange()) != nil
@@ -361,7 +367,7 @@ public final class FieldStore {
         if let matched = bestMatch(for: samples),
            let index = fields.firstIndex(where: { $0.id == matched.id }) {
             guard canChange else { return .matched(fields[index]) }
-            if let observed = FieldGeometry.inferFieldRectangle(from: track) {
+            if let observed = inferred {
                 fields[index].rectangle = Self.weightedAverage(
                     existing: fields[index].rectangle,
                     existingWeight: Double(max(fields[index].observationCount, 1)),
@@ -373,7 +379,7 @@ public final class FieldStore {
             return .matched(fields[index])
         }
 
-        guard let rectangle = FieldGeometry.inferFieldRectangle(from: track) else {
+        guard let rectangle = inferred else {
             return .none
         }
 
