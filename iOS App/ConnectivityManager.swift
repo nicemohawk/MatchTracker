@@ -151,10 +151,11 @@ extension ConnectivityManager: WCSessionDelegate {
         guard let data else { return }
         guard let field = try? MatchTrackerJSON.decoder().decode(FieldModel.self, from: data) else { return }
         Task { @MainActor in
-            fields.save(field, pushToWatch: false)
-            onFieldReceived?()
+            let isKept = fields.saveFromWatch(field)
+            if isKept { onFieldReceived?() }
+            // Also when it isn't: the watch doesn't know yet that it was deleted.
             pushContext()
-            snapInferredField(field)
+            if isKept { snapInferredField(field) }
         }
     }
 
@@ -180,10 +181,7 @@ extension ConnectivityManager: WCSessionDelegate {
             guard let snapped = await SatelliteFieldDetector().snap(rectangle: field.rectangle) else { return }
             guard let self else { return }
             await MainActor.run {
-                var updated = field
-                updated.rectangle = snapped
-                updated.source = .satellite
-                self.fields.save(updated, pushToWatch: false)
+                guard self.fields.correct(field, to: snapped) else { return }
                 self.onFieldReceived?()
                 self.pushContext()
             }

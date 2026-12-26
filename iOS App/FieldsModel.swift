@@ -140,6 +140,22 @@ final class FieldsModel: ObservableObject {
     /// Whether the watch is to be asked for its list, because some of this one was lost.
     var needsWatchList: Bool { store.needsWatchList }
 
+    /// A field the watch sent. One deleted here stays deleted, and one that is here already stays as it is: the watch sends
+    /// a field once, when it is made, so a second copy is never newer.
+    /// - Returns: whether it may be used.
+    func saveFromWatch(_ field: FieldModel) -> Bool {
+        guard self.field(id: field.id) == nil, !store.isDeleted(id: field.id) else { return false }
+        save(field, pushToWatch: false)
+        return true
+    }
+
+    /// Satellite imagery's outline for a field the watch sent, if that field is still here as it was.
+    func correct(_ field: FieldModel, to rectangle: OrientedRectangle) -> Bool {
+        guard let corrected = store.corrected(field, to: rectangle) else { return false }
+        save(corrected, pushToWatch: false)
+        return true
+    }
+
     /// The watch's answer: what was lost here and not deleted comes back.
     func addBack(fromWatch watchFields: [FieldModel]) {
         do {
