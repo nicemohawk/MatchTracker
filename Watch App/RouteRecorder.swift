@@ -28,6 +28,8 @@ final class RouteRecorder: NSObject {
 
     /// Accepted fixes for the current match, oldest first.
     @ObservationIgnored private(set) var fixes: [RouteFix] = []
+    /// The match was picked up while its earlier fixes couldn't be read.
+    @ObservationIgnored private var isMissingEarlierFixes = false
     /// Newly accepted fixes, delivered after they've been written to disk.
     @ObservationIgnored var onFixes: (([RouteFix]) -> Void)?
 
@@ -109,16 +111,24 @@ final class RouteRecorder: NSObject {
         let journal = RouteJournal(directory: AppGroupStorage.containerURL, matchID: matchID)
         self.journal = journal
         recordingStart = start
-        fixes = resuming ? journal.load() : []
+        let earlier = resuming ? try? journal.read() : []
+        fixes = earlier ?? []
+        isMissingEarlierFixes = earlier == nil
         if resuming {
             MatchLog.info("gps: resumed with \(fixes.count) fixes from disk", category: "location")
         }
     }
 
-    /// Stop and hand back the route. The journal stays on disk until `removeJournal`.
-    func finish() -> [RouteFix] {
+    /// Stop and hand back the route, and whether it is all of it. The journal stays on disk until `removeJournal`.
+    func finish() -> (fixes: [RouteFix], isWhole: Bool) {
         logCoverage(end: Date())
-        let recorded = fixes
+        var recorded = fixes
+        if isMissingEarlierFixes, let journal, let earlier = try? journalQueue.sync(execute: { try journal.read() }) {
+            recorded = RouteJournal.join(earlier: earlier, recorded: recorded)
+            isMissingEarlierFixes = false
+        }
+        let isWhole = !isMissingEarlierFixes
+        isMissingEarlierFixes = false
         isArmed = false
         stopUpdates()
         manager.allowsBackgroundLocationUpdates = false
@@ -126,7 +136,7 @@ final class RouteRecorder: NSObject {
         journal = nil
         recordingStart = nil
         fixes = []
-        return recorded
+        return (recorded, isWhole)
     }
 
     /// Delete a match's on-disk route, behind any write still queued for it. Only call once the
