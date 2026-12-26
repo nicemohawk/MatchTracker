@@ -180,4 +180,33 @@ final class EntitlementsTests: XCTestCase {
         XCTAssertEqual(held.activeTeamSubscriptions(at: end).count, 1)
         XCTAssertTrue(held.activeTeamSubscriptions(at: end.addingTimeInterval(ServerEntitlements.expiryGrace + 1)).isEmpty)
     }
+
+    func testATeamWithTeamStaysOpenWhenThisClockIsAhead() {
+        let end = Date(timeIntervalSince1970: 1_000_000)
+        let answered = end.addingTimeInterval(3600)
+        let features = TeamFeatures(isActive: true, until: end, answeredAt: answered)
+        XCTAssertTrue(features.isOn(at: answered))
+        XCTAssertTrue(features.isOn(at: answered.addingTimeInterval(86_399)))
+        XCTAssertFalse(features.isOn(at: answered.addingTimeInterval(86_400)), "then it is asked about again")
+        XCTAssertTrue(features.needsAsking(at: answered.addingTimeInterval(86_400)))
+    }
+
+    func testATeamWhoseTeamRanOutIsLocked() {
+        let end = Date(timeIntervalSince1970: 1_000_000)
+        let beforeTheEnd = TeamFeatures(isActive: true, until: end, answeredAt: end.addingTimeInterval(-60))
+        XCTAssertTrue(beforeTheEnd.isOn(at: end.addingTimeInterval(-1)))
+        XCTAssertFalse(beforeTheEnd.isOn(at: end.addingTimeInterval(1)), "an answer from before the end says nothing about after it")
+        XCTAssertTrue(beforeTheEnd.needsAsking(at: end.addingTimeInterval(1)))
+        let refused = TeamFeatures(isActive: false, until: end, answeredAt: end.addingTimeInterval(60))
+        XCTAssertFalse(refused.isOn(at: end.addingTimeInterval(61)))
+        XCTAssertFalse(refused.needsAsking(at: end.addingTimeInterval(61)))
+    }
+
+    func testAnAnswerKeptByAnEarlierVersionIsStillRead() throws {
+        let kept = Data(#"{"isActive":true,"until":1000}"#.utf8)
+        let features = try JSONDecoder().decode(TeamFeatures.self, from: kept)
+        XCTAssertNil(features.answeredAt)
+        XCTAssertTrue(features.isOn(at: Date(timeIntervalSinceReferenceDate: 999)))
+        XCTAssertFalse(features.isOn(at: Date(timeIntervalSinceReferenceDate: 1001)))
+    }
 }

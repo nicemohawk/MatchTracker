@@ -248,17 +248,25 @@ public enum ReceiptProblem: String, Sendable {
 public struct TeamFeatures: Codable, Equatable, Sendable {
     public var isActive: Bool
     public var until: Date?
+    /// When the answer came, by this device's clock. Nil in answers kept by earlier versions.
+    public var answeredAt: Date?
 
-    public init(isActive: Bool, until: Date? = nil) {
+    public init(isActive: Bool, until: Date? = nil, answeredAt: Date? = nil) {
         self.isActive = isActive
         self.until = until
+        self.answeredAt = answeredAt
     }
 
     /// Whether the team has Team at `date`, going by this answer.
     public func isOn(at date: Date) -> Bool {
-        if let until, until < date { return false }
-        return isActive
+        guard isActive, let until, until < date else { return isActive }
+        // The server said "active" after the end by this device's clock, so that clock is ahead: for a day the answer counts.
+        guard let answeredAt, answeredAt > until else { return false }
+        return abs(date.timeIntervalSince(answeredAt)) < 86_400
     }
+
+    /// Whether the time in this answer is over although the server called it active: a renewal may have come since.
+    public func needsAsking(at date: Date) -> Bool { isActive && !isOn(at: date) }
 }
 
 /// Whether a live update goes out. On a team without Team nobody can watch, so nothing is sent there: the server is asked
@@ -268,9 +276,8 @@ public struct LiveUpdateGate: Sendable {
 
     private struct Question: Sendable {
         let date: Date
-        let answered: Bool
         /// How long to wait before the next one: only a moment when it gave no usable answer.
-        var wait: TimeInterval { answered ? 300 : 30 }
+        let wait: TimeInterval
     }
 
     private var lastAsked: [String: Question] = [:]
@@ -278,18 +285,16 @@ public struct LiveUpdateGate: Sendable {
     public init() {}
 
     /// `known` is the last answer about the team, nil when there is none: then the update goes out and the server decides.
-    /// A team the server has just said has Team gets updates even if its time is over by this iPhone's clock, which may be
-    /// ahead.
     public func step(for teamCode: String, known: TeamFeatures?, now: Date) -> Step {
         guard let known, !known.isOn(at: now) else { return .send }
         guard let last = lastAsked[teamCode], abs(now.timeIntervalSince(last.date)) < last.wait else { return .ask }
-        return known.isActive && last.answered ? .send : .wait
+        return .wait
     }
 
     /// The server is being asked, has answered, or has just refused an update for this team. `answered` is false until the
     /// answer is in, and when the question didn't get through.
     public mutating func asked(about teamCode: String, at date: Date, answered: Bool = true) {
-        lastAsked[teamCode] = Question(date: date, answered: answered)
+        lastAsked[teamCode] = Question(date: date, wait: answered ? 300 : 30)
     }
 }
 
