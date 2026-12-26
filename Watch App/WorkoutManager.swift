@@ -591,6 +591,7 @@ final class WorkoutManager: NSObject {
     @MainActor
     private func abandonMatch() {
         let abandonedID = matchID
+        AppGroupStorage.discardedMatchID = abandonedID
         let endingSession = session
         let endingBuilder = builder
         _ = routeRecorder.finish()
@@ -1495,8 +1496,14 @@ final class WorkoutManager: NSObject {
             if let recovered = answer.value { handleLateRecovery(recovered) }
             return
         }
-        if let recovered = answer.value, goOnUnread(recovered) { return }
-        if let recovered = answer.value {
+        var recovered = answer.value
+        if let session = recovered, session.asRecovered.isOf(discardedMatch: AppGroupStorage.discardedMatchID) {
+            MatchLog.info("recovery: a match thrown away, its workout goes too", category: "workout")
+            Self.discard(session, session.associatedWorkoutBuilder())
+            recovered = nil
+        }
+        if let recovered, goOnUnread(recovered) { return }
+        if let recovered {
             let interrupted = interruptedMatch().flatMap { $0.hasEnded || AppGroupStorage.recordingPermission.endsRecording ? nil : $0 }
             switch recovered.asRecovered.step(interrupted: interrupted.map { RecoveredWorkout.Match($0.record) },
                                               isRecent: interrupted.map(isResumable) ?? false,
@@ -1563,13 +1570,13 @@ final class WorkoutManager: NSObject {
     @MainActor
     private func settle(_ recovered: HKWorkoutSession, nextStart: Date? = nil) {
         let builder = recovered.associatedWorkoutBuilder()
-        // A field walk's throwaway session, or one that never collected: nothing to save.
+        // A field walk's throwaway session, one that never collected, or a match thrown away: nothing to save.
+        let workout = recovered.asRecovered
         guard recovered.workoutConfiguration.activityType != .walking, builder.startDate != nil,
-              recovered.state != .ended else {
+              recovered.state != .ended, !workout.isOf(discardedMatch: AppGroupStorage.discardedMatchID) else {
             Self.discard(recovered, builder)
             return
         }
-        let workout = recovered.asRecovered
         let healthStore = healthStore
         MatchLog.info("recovery: finishing the workout of a match that already ended", category: "workout")
         // Counted like any other save: the watch runs one session at a time, so a match starting now waits a moment for it.
@@ -1624,6 +1631,13 @@ final class WorkoutManager: NSObject {
     /// The match on disk that was never finished, with its route and when it was last known alive.
     private func interruptedMatch() -> InterruptedMatch? {
         guard let record = AppGroupStorage.loadInProgress(), !savingIDs.contains(record.id) else { return nil }
+        // Closed while it was being thrown away: it is neither resumed nor saved.
+        guard record.id != AppGroupStorage.discardedMatchID else {
+            routeRecorder.removeJournal(matchID: record.id)
+            removeCheckpoints(matchID: record.id)
+            clearInProgress(matchID: record.id)
+            return nil
+        }
         // Saved already, perhaps under its workout's id; only the cleanup was missed.
         guard !AppGroupStorage.hasFinished(id: record.id), !AppGroupStorage.setAsideMatches.isSaved(record.id) else {
             clearInProgress(matchID: record.id)
@@ -1653,6 +1667,8 @@ final class WorkoutManager: NSObject {
         resetForNewMatch(field: nil)
         recoveredThisMatch = true
         matchID = saved?.id ?? matchID
+        // A match that goes on is never one thrown away.
+        if AppGroupStorage.discardedMatchID == matchID { AppGroupStorage.discardedMatchID = nil }
         lowBatteryModeDeclined = AppGroupStorage.defaults.string(forKey: Self.lowBatteryDeclinedMatchKey) == matchID.uuidString
         isMissingEarlierEvents = saved?.isMissingEvents ?? false
         matchStartDate = saved?.startDate ?? sessionStart
