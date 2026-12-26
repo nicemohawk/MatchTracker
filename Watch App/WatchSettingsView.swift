@@ -55,9 +55,9 @@ struct WatchSettingsView: View {
             }
 
             // Under 13, the team isn't shown.
-            if !connectivity.recordingPermission.endsRecording, let teamCode = connectivity.teamCode, !teamCode.isEmpty {
+            if !connectivity.recordingPermission.endsRecording, let inviteCode = connectivity.inviteCode, !inviteCode.isEmpty {
                 Section {
-                    settingLabel(teamCode, systemImage: "person.3.fill", tint: WatchTheme.bench)
+                    settingLabel(inviteCode, systemImage: "person.3.fill", tint: WatchTheme.bench)
                 } footer: {
                     Text("Team")
                 }

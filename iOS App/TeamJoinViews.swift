@@ -211,7 +211,7 @@ struct PendingTeamView: View {
     @State private var isAskingAsCaptain = false
 
     private var hasCaptainRequestButton: Bool { CaptainRequest.isAvailable(for: membership) }
-    private var title: String { membership.name ?? String(localized: "Team \(membership.codeToShare)") }
+    private var title: String { membership.title }
 
     var body: some View {
         NavigationStack {

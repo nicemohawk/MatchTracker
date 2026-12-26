@@ -330,7 +330,7 @@ struct TeamView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("Switch team", systemImage: "arrow.left.arrow.right") {
                     Picker("Team", selection: Binding(get: { code }, set: { settings.viewedTeam = $0 })) {
-                        ForEach(settings.teamMemberships) { Text($0.name ?? $0.code).tag($0.code) }
+                        ForEach(settings.teamMemberships) { Text($0.title).tag($0.code) }
                     }
                 }
             }
@@ -796,4 +796,12 @@ extension AppEnvironment {
 extension TeamStats.Player {
     /// Identifies a row: two players can share a name, so the server's id wins.
     var rowID: String { memberID ?? "name|\(name)" }
+}
+
+extension TeamMembership {
+    /// What the player calls the team or, until it has a name, the code they share. Never the team's key.
+    var title: String {
+        if let name, !name.isEmpty { return name }
+        return String(localized: "Team \(codeToShare)")
+    }
 }
