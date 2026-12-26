@@ -3966,6 +3966,17 @@
         }
       }
     },
+    "Filter On" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Filter On"
+          }
+        }
+      }
+    },
     "Find this moment in the video and stop on it. The other clips follow." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
