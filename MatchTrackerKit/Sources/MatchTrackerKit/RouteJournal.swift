@@ -39,11 +39,20 @@ public final class RouteJournal {
         try openHandle().write(contentsOf: data)
     }
 
-    /// Every intact fix on disk, in recorded order. A torn line is skipped, not fatal.
-    public func load() -> [RouteFix] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
+    /// Every intact fix on disk, in recorded order. A torn line is skipped, not fatal. No file is no route; one that can't
+    /// be read right now throws.
+    public func read() throws -> [RouteFix] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let data = try Data(contentsOf: url)
         let decoder = JSONDecoder()
         return data.split(separator: 0x0A).compactMap { try? decoder.decode(RouteFix.self, from: $0) }
+    }
+
+    /// The fixes that couldn't be read when a match was picked up again, and those recorded since. Some of the later ones
+    /// may be on disk too, or not: appending needs to read the file.
+    public static func join(earlier: [RouteFix], recorded: [RouteFix]) -> [RouteFix] {
+        guard let first = recorded.first?.point.timestamp else { return earlier }
+        return earlier.filter { $0.point.timestamp < first } + recorded
     }
 
     public func remove() {
