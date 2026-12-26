@@ -5,6 +5,8 @@ public final class FieldStore {
     private let directory: URL
     private let fileURL: URL
     private let incompleteMarkerURL: URL
+    private let watchListMarkerURL: URL
+    private let deletedIDsURL: URL
     /// How long a copy of a damaged file is kept. It shows where the player's fields are.
     static let copiesKeptFor: TimeInterval = 30 * 86400
     public private(set) var fields: [FieldModel]
@@ -12,20 +14,34 @@ public final class FieldStore {
     public private(set) var unreadableFieldCount = 0
     private var couldNotRead = false
     private var isDamaged = false
+    /// A file cut off in the middle doesn't say how many fields it held.
+    private var isUnreadableCountKnown = true
+    /// The watch is to be asked, and that couldn't be written down.
+    private var couldNotAsk = false
 
     /// Whether `fields` is the player's whole list. It is not while the file can't be read right now, while it is damaged,
     /// and, after a damaged file was set aside, until the player changes a field on the phone (a save or a delete that worked)
     /// or the phone's list replaces it (`replaceAll`). The marker file keeps that across a relaunch. Anything that takes a
-    /// field missing from the list to mean "deleted" must not run while this is false, and the phone leaves the list out of
-    /// what it sends the watch, which then keeps its own: the watch follows the phone, as always, once it is complete.
+    /// field missing from the list to mean "deleted" must not run while this is false.
     public var isComplete: Bool {
         !couldNotRead && !isDamaged && !FileManager.default.fileExists(atPath: incompleteMarkerURL.path)
     }
+
+    /// On the phone, whether fields were lost to a damaged file and the watch hasn't said yet which ones it still has. A
+    /// change by the player doesn't end it, only `addBack` does. The marker file keeps it across a relaunch.
+    public var needsWatchList: Bool {
+        isDamaged || FileManager.default.fileExists(atPath: watchListMarkerURL.path)
+    }
+
+    /// Whether the watch may be sent this list, which replaces its own. Not while the watch may be the only one to have a field.
+    public var canReplaceWatchList: Bool { !couldNotRead && !couldNotAsk && !needsWatchList }
 
     public init(directory: URL) {
         self.directory = directory
         self.fileURL = directory.appendingPathComponent("fields.json")
         self.incompleteMarkerURL = directory.appendingPathComponent("fields.incomplete")
+        self.watchListMarkerURL = directory.appendingPathComponent("fields.needs-watch-list")
+        self.deletedIDsURL = directory.appendingPathComponent("fields-deleted.json")
         self.fields = []
     }
 
@@ -52,23 +68,45 @@ public final class FieldStore {
             throw error
         }
         couldNotRead = false
+        askForWhatAnEarlierVersionLost()
         if let decoded = try? Self.decoder().decode([FieldModel].self, from: data) {
             fields = decoded
             isDamaged = false
             unreadableFieldCount = 0
             return
         }
-        // Each field on its own; what doesn't decode is dropped.
-        // Only an object is passed on: anything else is unreadable, and handing it to JSONSerialization would raise.
-        let elements = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
-        fields = (elements ?? []).compactMap { element in
-            (element as? [String: Any])
-                .flatMap { try? JSONSerialization.data(withJSONObject: $0) }
-                .flatMap { try? Self.decoder().decode(FieldModel.self, from: $0) }
-        }
-        unreadableFieldCount = max(1, (elements?.count ?? 0) - fields.count)
+        let elementCount: Int?
+        (fields, elementCount) = Self.readableFields(in: data)
+        unreadableFieldCount = max(1, (elementCount ?? 0) - fields.count)
+        isUnreadableCountKnown = elementCount != nil
         isDamaged = true
         MatchLog.error("fields file damaged: \(unreadableFieldCount) unreadable, \(fields.count) kept, \(data.count) bytes", category: "fields")
+    }
+
+    /// Each field on its own; what doesn't decode is dropped.
+    /// - Returns: also how many elements there are, nil when the data isn't a list at all.
+    public static func readableFields(in data: Data) -> (fields: [FieldModel], elementCount: Int?) {
+        let elements = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
+        // Only an object is passed on: anything else is unreadable, and handing it to JSONSerialization would raise.
+        let fields = (elements ?? []).compactMap { element in
+            (element as? [String: Any])
+                .flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                .flatMap { try? decoder().decode(FieldModel.self, from: $0) }
+        }
+        return (fields, elements?.count)
+    }
+
+    /// An earlier version set a damaged file aside without asking the watch, and left the marker for that empty.
+    private func askForWhatAnEarlierVersionLost() {
+        guard (try? Data(contentsOf: incompleteMarkerURL))?.isEmpty == true else { return }
+        do {
+            try Self.unknownCount.write(to: watchListMarkerURL, options: .atomic)
+            try Self.incompleteMark.write(to: incompleteMarkerURL, options: .atomic)
+            couldNotAsk = false
+        } catch {
+            couldNotAsk = true
+            MatchLog.error("fields: the watch can't be asked now", category: "fields")
+        }
     }
 
     /// Before any change: a file that couldn't be read is read again (and the change doesn't go ahead if it still can't be),
@@ -76,13 +114,66 @@ public final class FieldStore {
     /// marker can't be written, nothing is overwritten.
     private func prepareToChange() throws {
         if couldNotRead { try load() }
+        askForWhatAnEarlierVersionLost()
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let data = try Data(contentsOf: fileURL)
         guard (try? Self.decoder().decode([FieldModel].self, from: data)) == nil else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let copyURL = directory.appendingPathComponent("fields.damaged-\(Self.fingerprint(of: data)).json")
-        if !FileManager.default.fileExists(atPath: copyURL.path) { try data.write(to: copyURL, options: .atomic) }
-        try Data().write(to: incompleteMarkerURL, options: .atomic)
+        let isNewDamage = !FileManager.default.fileExists(atPath: copyURL.path)
+        let isAsking = FileManager.default.fileExists(atPath: watchListMarkerURL.path)
+        // Counted once for each damage, and before the copy is made: a crash in between counts it twice, never not at all.
+        if isNewDamage || !isAsking {
+            // Damage since the list was loaded cost nothing: all of it is still in memory.
+            let lost = !isDamaged ? 0 : isUnreadableCountKnown ? unreadableFieldCount : nil
+            let earlier = isAsking ? lostCount : 0
+            let mark = lost.flatMap { lost in earlier.map { Data(String($0 + lost).utf8) } } ?? Self.unknownCount
+            try mark.write(to: watchListMarkerURL, options: .atomic)
+        }
+        if isNewDamage { try data.write(to: copyURL, options: .atomic) }
+        try Self.incompleteMark.write(to: incompleteMarkerURL, options: .atomic)
+    }
+
+    private static let unknownCount = Data("unknown".utf8), incompleteMark = Data("incomplete".utf8)
+
+    /// How many fields the damage cost, until the watch has answered. Nil when that isn't known.
+    private var lostCount: Int? {
+        (try? String(contentsOf: watchListMarkerURL, encoding: .utf8)).flatMap(Int.init)
+    }
+
+    /// Adds the fields the watch still has and this list lost, and none the player deleted. A field that is here stays as it
+    /// is. Does nothing unless `needsWatchList`: at any other time a field only the watch has is one that was deleted.
+    /// - Returns: whether as many came back as were lost, false when that isn't known. Nil when nothing was asked.
+    @discardableResult
+    public func addBack(fromWatch watchFields: [FieldModel]) throws -> Bool? {
+        guard needsWatchList else { return nil }
+        var addedCount = 0
+        // Without knowing what was deleted, nothing is added.
+        let deleted = try deletedIDs()
+        try change {
+            let known = Set(fields.map(\.id))
+            let missing = watchFields.filter { !known.contains($0.id) && deleted?.contains($0.id) == false }
+            missing.forEach(insert)
+            addedCount = missing.count
+        }
+        let cameBack = lostCount.map { addedCount >= $0 } ?? false
+        try? FileManager.default.removeItem(at: watchListMarkerURL)
+        return cameBack
+    }
+
+    /// The ids of deleted fields, and those fields had before they were given another. Nil when the file is damaged; one
+    /// that can't be read right now throws.
+    private func deletedIDs() throws -> Set<UUID>? {
+        guard FileManager.default.fileExists(atPath: deletedIDsURL.path) else { return [] }
+        let data = try Data(contentsOf: deletedIDsURL)
+        return try? JSONDecoder().decode(Set<UUID>.self, from: data)
+    }
+
+    /// A damaged file is left alone: while it is there, nothing is added back.
+    private func writeDown(deleted ids: some Sequence<UUID>) throws {
+        guard let known = try deletedIDs() else { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try write(JSONEncoder().encode(known.union(ids)), deletedIDsURL)
     }
 
     /// The copies of damaged files, from this version or an earlier one.
@@ -137,7 +228,7 @@ public final class FieldStore {
     }
 
     /// Gives a field the uuid `newID`, in step: the new one is saved first, and the old one is deleted only after
-    /// that has worked. A save that fails changes nothing, and the old field stays.
+    /// that has worked and its uuid is written down. A save that fails changes nothing, and the old field stays.
     /// - Returns: the renamed field, or nil when there is no field with `id`.
     public func reissue(id: UUID, as newID: UUID) throws -> FieldModel? {
         try prepareToChange()
@@ -145,6 +236,7 @@ public final class FieldStore {
         var renewed = fields[index]
         renewed.id = newID
         try change { fields.insert(renewed, at: index + 1) }
+        guard (try? writeDown(deleted: [id])) != nil else { return renewed }
         try? change { fields.removeAll { $0.id == id } }
         return renewed
     }
@@ -156,12 +248,21 @@ public final class FieldStore {
         let ids = Set(fields.map(\.id))
         let originals = reissues.filter { ids.contains($0.key) && ids.contains($0.value) }.keys
         guard !originals.isEmpty, isComplete else { return }
+        guard (try? writeDown(deleted: originals)) != nil else { return }
         try? change { fields.removeAll { originals.contains($0.id) } }
     }
 
-    /// Copies of damaged files go too: they may still hold the deleted field.
+    /// Copies of damaged files go too: they may still hold the deleted field. The id is written down first, or the field
+    /// isn't deleted: a watch that hasn't heard could otherwise bring it back. (A damaged file of ids doesn't stop it, since
+    /// nothing is brought back then.)
     public func delete(id: UUID) throws {
-        try change(completesTheList: true) { fields.removeAll { $0.id == id } }
+        let deletedBefore = try deletedIDs()
+        try writeDown(deleted: [id])
+        do { try change(completesTheList: true) { fields.removeAll { $0.id == id } } } catch {
+            // The field is still here, so it isn't a deleted one.
+            if let deletedBefore { try? write(JSONEncoder().encode(deletedBefore), deletedIDsURL) }
+            throw error
+        }
         removeCopies(copies)
     }
 
@@ -174,7 +275,7 @@ public final class FieldStore {
         removeCopies(earlierCopies)
     }
 
-    /// The one place the list is written, so a test can let a write fail.
+    /// How the list and the deleted ids are written, so a test can let a write fail.
     var write: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
 
     private func persist() throws {
