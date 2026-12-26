@@ -11,8 +11,8 @@ import MatchTrackerKit
 final class FieldsModel: ObservableObject {
     let store: FieldStore
     @Published private(set) var fields: [FieldModel] = []
-    /// Whether `fields` is the player's whole list (see `FieldStore.isComplete`). While it isn't, the watch isn't sent the list
-    /// and nothing may take a field that is missing to mean "deleted".
+    /// Whether `fields` is the player's whole list (see `FieldStore.isComplete`). While it isn't, nothing may take
+    /// a field that is missing to mean "deleted".
     @Published private(set) var isComplete = true
     /// The player has not yet been told that some saved fields couldn't be read.
     @Published private(set) var hasUnseenLoss = false
@@ -40,11 +40,13 @@ final class FieldsModel: ObservableObject {
         hasUnseenLoss = defaults.bool(forKey: Self.lossPendingKey)
     }
 
-    /// On becoming active, while the list isn't complete: it is read again, and the watch hears of it once it is.
+    /// On becoming active, while the list isn't complete: it is read again, and the watch hears of it once it is, once it
+    /// can be sent, or once the watch is to be asked for its own.
     func reloadWhileIncomplete() {
         guard !isComplete else { return }
+        let couldBeSent = store.canReplaceWatchList, wasAsking = store.needsWatchList
         reload()
-        if isComplete { onFieldsChanged?() }
+        if isComplete || store.canReplaceWatchList != couldBeSent || store.needsWatchList != wasAsking { onFieldsChanged?() }
     }
 
     /// The Fields list has been in front of the player.
@@ -135,10 +137,29 @@ final class FieldsModel: ObservableObject {
         onFieldsChanged?()
     }
 
+    /// Whether the watch is to be asked for its list, because some of this one was lost.
+    var needsWatchList: Bool { store.needsWatchList }
+
+    /// The watch's answer: what was lost here and not deleted comes back.
+    func addBack(fromWatch watchFields: [FieldModel]) {
+        do {
+            guard let cameBack = try store.addBack(fromWatch: watchFields) else { return }
+            MatchLog.info("fields after the watch's answer: \(store.fields.count)", category: "fields")
+            fields = store.fields
+            isComplete = store.isComplete
+            // Nothing left to tell the player, or, now that the watch has answered, that they can add the rest again.
+            AppGroup.defaults.set(!cameBack, forKey: Self.lossPendingKey)
+            AppGroup.defaults.set(false, forKey: Self.lossSeenKey)
+            hasUnseenLoss = !cameBack
+        } catch {
+            MatchLog.error("fields not added back: the fields file can't be changed now", category: "fields")
+        }
+    }
+
     /// Encoded field list for the WatchConnectivity application context.
-    /// Nil while the list isn't complete: the watch is then sent no list at all, and keeps its own.
+    /// Nil while the watch may have fields that were lost here: it is then sent no list at all, and keeps its own.
     func encodedFields() -> Data? {
-        guard isComplete else { return nil }
+        guard store.canReplaceWatchList else { return nil }
         return try? MatchTrackerJSON.encoder().encode(fields)
     }
 }

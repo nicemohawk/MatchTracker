@@ -16,11 +16,17 @@ struct FieldsList: View {
     @EnvironmentObject private var matches: MatchStore
     @EnvironmentObject private var settings: SettingsStore
 
+    private var isWaitingForWatch: Bool { AppEnvironment.current?.connectivity.isWaitingForFields == true }
+
     var body: some View {
         List {
             if fields.hasUnseenLoss {
                 Section {
-                    Text("Some of your saved fields couldn’t be read. You can add them again here.")
+                    if isWaitingForWatch {
+                        Text("Some of your saved fields couldn’t be read. Open Match Tracks on your Apple Watch to bring back the ones it still has.")
+                    } else {
+                        Text("Some of your saved fields couldn’t be read. You can add them again here.")
+                    }
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)

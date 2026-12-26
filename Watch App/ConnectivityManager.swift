@@ -31,6 +31,8 @@ final class ConnectivityManager: NSObject {
 
     enum ContextKey {
         static let fields = "fields"
+        /// The phone lost some of its fields and asks which ones are here.
+        static let needsFields = "needsFields"
         static let teamCode = "teamCode"
         static let playerName = "playerName"
         static let units = "units"
@@ -43,6 +45,7 @@ final class ConnectivityManager: NSObject {
     enum TransferType {
         static let key = "type"
         static let field = "field"
+        static let fieldList = "fieldList"
         static let matchRecord = "matchRecord"
         static let journal = "journal"
         /// Key for the watch's own build report (userInfo, not a file transfer).
@@ -124,6 +127,15 @@ final class ConnectivityManager: NSObject {
     func send(field: FieldModel) {
         guard let url = writeTemporaryJSON(field, prefix: "field") else { return }
         WCSession.default.transferFile(url, metadata: [TransferType.key: TransferType.field])
+    }
+
+    /// Every field here, for a phone that lost some. Not while the file here can't be read: an empty list would
+    /// end the phone's asking. Of a damaged one, what can still be read.
+    private func sendFieldList() {
+        let store = AppGroupStorage.fieldStore
+        guard !WCSession.default.outstandingFileTransfers.contains(where: { $0.file.metadata?[TransferType.key] as? String == TransferType.fieldList }),
+              (try? store.load()) != nil, let url = writeTemporaryJSON(store.fields, prefix: "fields") else { return }
+        WCSession.default.transferFile(url, metadata: [TransferType.key: TransferType.fieldList])
     }
 
     func send(matchRecord: MatchRecord) {
@@ -228,6 +240,7 @@ final class ConnectivityManager: NSObject {
     private func apply(context: [String: Any]) {
         let decodedFields = (context[ContextKey.fields] as? Data)
             .flatMap { try? MatchTrackerJSON.decoder().decode([FieldModel].self, from: $0) }
+        let needsFields = context[ContextKey.needsFields] as? Bool == true
         let teamCode = context[ContextKey.teamCode] as? String
         let playerName = context[ContextKey.playerName] as? String
         let kit = (context["kit"] as? String).flatMap(KitColors.init)
@@ -249,6 +262,7 @@ final class ConnectivityManager: NSObject {
             if let decodedFields {
                 self.replaceStoredFields(with: decodedFields)
             }
+            if needsFields { self.sendFieldList() }
             if let ageStatus {
                 let before = AppGroupStorage.ageStatus
                 AppGroupStorage.ageStatus = .kept(before, received: ageStatus)
@@ -313,6 +327,10 @@ extension ConnectivityManager: WCSessionDelegate {
         guard session.isReachable else { return }
         handoffLedger.phoneBecameReachable(whileRecording: AppGroupStorage.isMatchInProgress)
         resendPendingMatchRecords()
+        // Still asked: an earlier answer didn't arrive, or couldn't be saved.
+        if session.receivedApplicationContext[ContextKey.needsFields] as? Bool == true {
+            DispatchQueue.main.async { self.sendFieldList() }
+        }
     }
 
     /// Clean up the temporary copy that backed a finished transfer. Only ever that copy: the record
