@@ -48,6 +48,12 @@ final class ConnectivityManager: NSObject, ObservableObject {
         #endif
     }
 
+    /// Whether fields were lost here and the watch may still hand them back. A watch app of another build may not know how.
+    @MainActor var isWaitingForFields: Bool {
+        fields.needsWatchList && isWatchAppInstalled == true
+            && AppGroup.defaults.string(forKey: AppGroup.DefaultsKey.watchVersion) == AppVersion.current
+    }
+
     /// Push the current field list + team/player settings so the watch can auto-detect fields offline.
     ///
     /// Guarded on `isPaired && isWatchAppInstalled`: without a paired watch running the counterpart
@@ -76,6 +82,9 @@ final class ConnectivityManager: NSObject, ObservableObject {
             ]
             if let data = fields.encodedFields() {
                 context["fields"] = data
+            }
+            if fields.needsWatchList {
+                context["needsFields"] = true
             }
             do {
                 try session.updateApplicationContext(context)
@@ -118,6 +127,8 @@ extension ConnectivityManager: WCSessionDelegate {
         switch type {
         case "field":
             handleField(data: data)
+        case "fieldList":
+            handleFieldList(data: data)
         case "matchRecord":
             handleMatchRecord(data: data)
         case "journal":
@@ -142,6 +153,17 @@ extension ConnectivityManager: WCSessionDelegate {
             onFieldReceived?()
             pushContext()
             snapInferredField(field)
+        }
+    }
+
+    /// The fields the watch still has, asked for because some were lost here. One that can't be read is left out, and an
+    /// answer with none ends the asking too: the watch would only send the same again.
+    private func handleFieldList(data: Data?) {
+        guard let data else { return }
+        let watchFields = FieldStore.readableFields(in: data).fields
+        Task { @MainActor in
+            fields.addBack(fromWatch: watchFields)
+            pushContext()
         }
     }
 
