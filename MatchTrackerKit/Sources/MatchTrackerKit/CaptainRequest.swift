@@ -5,34 +5,28 @@ import Foundation
 public struct CaptainRequestLink: Hashable, Identifiable, Sendable {
     public static let host = "captain.recovery"
 
-    public let teamCode: String
+    /// The request the server is holding. The teammate's phone knows the team.
     public let memberID: String
     public var id: String { url.absoluteString }
 
-    public init?(teamCode: String, memberID: String) {
-        guard !teamCode.isEmpty, !memberID.isEmpty else { return nil }
-        self.teamCode = teamCode
+    public init?(memberID: String) {
+        guard !memberID.isEmpty else { return nil }
         self.memberID = memberID
     }
 
-    /// Values are percent-encoded down to letters, digits and `-._~`, so any character survives the trip.
+    /// The id is percent-encoded down to letters, digits and `-._~`, so any character survives the trip.
     public var url: URL {
-        let query = [("team_code", teamCode), ("member_id", memberID)].map { "\($0)=\(Self.encoded($1))" }.joined(separator: "&")
-        return URL(string: "\(TeamInvite.scheme)://\(Self.host)?\(query)")!
+        URL(string: "\(TeamInvite.scheme)://\(Self.host)?member_id=\(Self.encoded(memberID))")!
     }
 
+    /// Reads the member id and ignores anything else in the link.
     public init?(link: URL) {
         guard link.scheme?.lowercased() == TeamInvite.scheme, link.host()?.lowercased() == Self.host,
               let query = URLComponents(url: link, resolvingAgainstBaseURL: false)?.percentEncodedQuery else { return nil }
-        var values: [String: String] = [:]
-        for pair in query.split(separator: "&") {
-            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            guard parts.count == 2, let value = parts[1].removingPercentEncoding else { continue }
-            let key = String(parts[0])
-            if values[key] == nil { values[key] = value }
-        }
-        guard let teamCode = values["team_code"], let memberID = values["member_id"] else { return nil }
-        self.init(teamCode: teamCode, memberID: memberID)
+        let name = "member_id="
+        guard let memberID = query.split(separator: "&").first(where: { $0.hasPrefix(name) })?.dropFirst(name.count).removingPercentEncoding
+        else { return nil }
+        self.init(memberID: memberID)
     }
 
     /// Accepts the link, or the message it was sent in.
@@ -56,7 +50,7 @@ public enum CaptainRequest {
 
     public static func link(for membership: TeamMembership) -> CaptainRequestLink? {
         guard let memberID = membership.requestMemberID?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-        return CaptainRequestLink(teamCode: membership.code, memberID: memberID)
+        return CaptainRequestLink(memberID: memberID)
     }
 
     /// What goes with the link. The team's name only when it is known and safe to send; no player's name.

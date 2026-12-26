@@ -2479,6 +2479,17 @@
         }
       }
     },
+    "Choose Another Team" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Choose Another Team"
+          }
+        }
+      }
+    },
     "Choose from Photos" : {
       "extractionState" : "extracted_with_value",
       "localizations" : {

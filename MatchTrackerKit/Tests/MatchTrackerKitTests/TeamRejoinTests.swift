@@ -346,15 +346,18 @@ final class CaptainRequestTests: XCTestCase {
 
     func testTheLinkRoundTripsWithOddCharacters() throws {
         let odd = "a b&c=d+é/?#%\"'ü.😀"
-        let link = try XCTUnwrap(CaptainRequestLink(teamCode: odd, memberID: "m \(odd)"))
+        let link = try XCTUnwrap(CaptainRequestLink(memberID: odd))
         XCTAssertEqual(link.url.host(), "captain.recovery")
         XCTAssertEqual(CaptainRequestLink(link: link.url), link)
     }
 
     func testTheInviteParserNeverReadsTheLink() throws {
-        let link = try XCTUnwrap(CaptainRequestLink(teamCode: "KEY111", memberID: "member-7")).url
+        let link = try XCTUnwrap(CaptainRequestLink(memberID: "member-7")).url
         XCTAssertNil(TeamInvite(link: link))
         XCTAssertNil(TeamInvite(pasted: link.absoluteString))
+        let fromAnEarlierBuild = "matchtracker-join://captain.recovery?team_code=KEY111&member_id=member-7"
+        XCTAssertNil(TeamInvite(link: URL(string: fromAnEarlierBuild)!))
+        XCTAssertNil(TeamInvite(pasted: fromAnEarlierBuild))
         XCTAssertEqual(MatchTrackerLink(link), .confirmCaptain(try XCTUnwrap(CaptainRequestLink(link: link))))
         let message = try XCTUnwrap(CaptainRequest.shareText(for: waiting, among: [waiting]))
         XCTAssertNil(TeamInvite(pasted: message))
@@ -365,14 +368,13 @@ final class CaptainRequestTests: XCTestCase {
     func testAnInviteIsNotReadAsTheLink() throws {
         let invite = try XCTUnwrap(TeamInvite(code: "KEY111", name: "Reds", captain: "Sam").link)
         XCTAssertNil(CaptainRequestLink(link: invite))
-        XCTAssertNil(CaptainRequestLink(link: URL(string: "matchtracker://captain.recovery?team_code=A&member_id=B")!))
+        XCTAssertNil(CaptainRequestLink(link: URL(string: "matchtracker://captain.recovery?member_id=B")!))
     }
 
     func testMissingOrEmptyValuesGiveNothing() {
-        XCTAssertNil(CaptainRequestLink(teamCode: "", memberID: "m"))
-        XCTAssertNil(CaptainRequestLink(teamCode: "A", memberID: ""))
+        XCTAssertNil(CaptainRequestLink(memberID: ""))
         for text in ["matchtracker-join://captain.recovery", "matchtracker-join://captain.recovery?team_code=A",
-                     "matchtracker-join://captain.recovery?team_code=A&member_id=", "matchtracker-join://captain.recovery?member_id=B&team_code="] {
+                     "matchtracker-join://captain.recovery?team_code=A&member_id="] {
             XCTAssertNil(CaptainRequestLink(link: URL(string: text)!), text)
         }
     }
