@@ -260,7 +260,7 @@ public struct TeamFeatures: Codable, Equatable, Sendable {
     /// Whether the team has Team at `date`, going by this answer.
     public func isOn(at date: Date) -> Bool {
         guard isActive, let until, until < date else { return isActive }
-        // The server said "active" after the end by this device's clock, so that clock is ahead: for a day the answer counts.
+        // The server said "active" after the end by this device's clock, so that clock is probably ahead: the answer counts for a day.
         guard let answeredAt, answeredAt > until else { return false }
         return abs(date.timeIntervalSince(answeredAt)) < 86_400
     }

@@ -189,6 +189,8 @@ final class EntitlementsTests: XCTestCase {
         XCTAssertTrue(features.isOn(at: answered.addingTimeInterval(86_399)))
         XCTAssertFalse(features.isOn(at: answered.addingTimeInterval(86_400)), "then it is asked about again")
         XCTAssertTrue(features.needsAsking(at: answered.addingTimeInterval(86_400)))
+        let fromTheFuture = TeamFeatures(isActive: true, until: end, answeredAt: end.addingTimeInterval(7 * 86_400))
+        XCTAssertFalse(fromTheFuture.isOn(at: end.addingTimeInterval(60)), "the clock was set back since")
     }
 
     func testATeamWhoseTeamRanOutIsLocked() {

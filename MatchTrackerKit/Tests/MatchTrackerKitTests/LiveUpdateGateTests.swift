@@ -43,6 +43,7 @@ final class LiveUpdateGateTests: XCTestCase {
         gate.asked(about: "K7QM2P", at: kickoff, answered: false)
         XCTAssertEqual(step(gate, overByThisClock, after: 1), .wait, "an older answer doesn't count")
         gate.asked(about: "K7QM2P", at: kickoff)
+        XCTAssertEqual(step(gate, overByThisClock, after: 1), .wait, "it goes by when the answer came")
         overByThisClock.answeredAt = kickoff
         XCTAssertEqual(step(gate, overByThisClock, after: 1), .send)
         XCTAssertEqual(step(gate, TeamFeatures(isActive: false), after: 1), .wait, "refused since")
