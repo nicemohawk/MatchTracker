@@ -1732,13 +1732,13 @@
         }
       }
     },
-    "This request isn't waiting any more. Ask them for a new link." : {
+    "This request isn't waiting for this team. Check which team it's for, or ask them for a new link." : {
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "This request isn't waiting any more. Ask them for a new link."
+            "value" : "This request isn't waiting for this team. Check which team it's for, or ask them for a new link."
           }
         }
       }

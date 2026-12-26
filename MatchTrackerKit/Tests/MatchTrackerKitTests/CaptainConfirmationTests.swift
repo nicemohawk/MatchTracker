@@ -16,7 +16,7 @@ final class CaptainConfirmationTests: XCTestCase {
     private let english = Locale(identifier: "en_US")
     private let london = TimeZone(identifier: "Europe/London")!
     private let christmas = Date(timeIntervalSince1970: 1_798_156_800) // 2026-12-25 00:00 UTC
-    private let link = CaptainRequestLink(teamCode: "KEY111", memberID: "member-7")!
+    private let link = CaptainRequestLink(memberID: "member-7")!
     private let active = TeamMembership(code: "KEY111", joinCode: "JOIN22", name: "Maple Rovers", status: .active)
 
     private func json(_ body: String) throws -> [String: Any] {
@@ -60,7 +60,7 @@ final class CaptainConfirmationTests: XCTestCase {
             (400, "cannot_confirm_self", "You can't confirm your own request."),
             (403, "not_a_member", "Only someone on this team can confirm this."),
             (403, "joined_after_request", "Only someone who was on the team before this request can confirm it."),
-            (404, "unknown_request", "This request isn't waiting any more. Ask them for a new link."),
+            (404, "unknown_request", "This request isn't waiting for this team. Check which team it's for, or ask them for a new link."),
             (409, "captain_objected", "The team's captain said this isn't them."),
             (409, "recovery_already_open", "Another request is already open for this team."),
             (429, "recovery_limit", "That phone's request can't be confirmed again yet. Ask them to contact us."),
@@ -87,31 +87,33 @@ final class CaptainConfirmationTests: XCTestCase {
     func testOnlyAnActiveMemberWhoIsNotTheCaptainMayConfirm() {
         let player = TeamInfo(myMemberID: "me", members: [.init(memberID: "me", role: "player"), .init(memberID: "boss", role: "captain")])
         let captain = TeamInfo(myMemberID: "me", members: [.init(memberID: "me", role: "captain")])
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [active], team: player), .mayConfirm(teamName: "Maple Rovers"))
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [active], team: captain), .captain)
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [active], team: nil), .unknown)
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [], team: player), .notOnTeam)
+        XCTAssertEqual(CaptainConfirmation.standing(in: active, team: player), .mayConfirm(teamName: "Maple Rovers"))
+        XCTAssertEqual(CaptainConfirmation.standing(in: active, team: captain), .captain)
+        XCTAssertEqual(CaptainConfirmation.standing(in: active, team: nil), .unknown)
+        XCTAssertEqual(CaptainConfirmation.standing(in: nil, team: player), .notOnTeam)
         var waiting = active
         waiting.status = .pending
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [waiting], team: player), .notOnTeam)
-        var other = active
-        other.code = "OTHER1"
-        other.joinCode = "OTHER2"
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [other], team: player), .notOnTeam)
+        XCTAssertEqual(CaptainConfirmation.standing(in: waiting, team: player), .notOnTeam)
+        var second = active
+        second.code = "OTHER1"
+        XCTAssertEqual(CaptainConfirmation.teams(among: [waiting, active, second]).map(\.code), ["KEY111", "OTHER1"])
+        XCTAssertEqual(CaptainConfirmation.team(among: [waiting, active], pickedCode: nil), active, "the only one")
+        XCTAssertNil(CaptainConfirmation.team(among: [active, second], pickedCode: nil), "they have to pick")
+        XCTAssertEqual(CaptainConfirmation.team(among: [active, second], pickedCode: "OTHER1"), second)
+        XCTAssertNil(CaptainConfirmation.team(among: [waiting], pickedCode: "KEY111"))
     }
 
-    func testTheLinkMatchesTheTeamByEitherCodeAndNeverNamesIt() throws {
-        let byJoinCode = try XCTUnwrap(CaptainRequestLink(teamCode: "join22", memberID: "member-7"))
+    func testTheTeamIsNamedByThisPhoneOrTheServer() {
         let team = TeamInfo(myMemberID: "me", members: [.init(memberID: "me", role: "player")])
         var unnamed = active
         unnamed.name = "  "
-        XCTAssertEqual(CaptainConfirmation.standing(for: byJoinCode, among: [active], team: team), .mayConfirm(teamName: "Maple Rovers"))
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [unnamed], team: team), .mayConfirm(teamName: nil))
-        // This phone has no name for the team: the server's roster has one, and the link never does.
+        XCTAssertEqual(CaptainConfirmation.standing(in: active, team: team), .mayConfirm(teamName: "Maple Rovers"))
+        XCTAssertEqual(CaptainConfirmation.standing(in: unnamed, team: team), .mayConfirm(teamName: nil))
+        // This phone has no name for the team: the server's roster has one.
         let named = TeamInfo(name: " Red Dragons ", myMemberID: "me", members: [.init(memberID: "me", role: "player")])
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [unnamed], team: named), .mayConfirm(teamName: "Red Dragons"))
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [active], team: named), .mayConfirm(teamName: "Maple Rovers"), "this phone's own name comes first")
-        XCTAssertEqual(CaptainConfirmation.standing(for: link, among: [unnamed], team: TeamInfo(name: "  ", myMemberID: "me", members: [.init(memberID: "me", role: "player")])), .mayConfirm(teamName: nil))
+        XCTAssertEqual(CaptainConfirmation.standing(in: unnamed, team: named), .mayConfirm(teamName: "Red Dragons"))
+        XCTAssertEqual(CaptainConfirmation.standing(in: active, team: named), .mayConfirm(teamName: "Maple Rovers"), "this phone's own name comes first")
+        XCTAssertEqual(CaptainConfirmation.standing(in: unnamed, team: TeamInfo(name: "  ", myMemberID: "me", members: [.init(memberID: "me", role: "player")])), .mayConfirm(teamName: nil))
     }
 
     func testTheWarningAndTheThanks() {
@@ -150,10 +152,28 @@ final class CaptainConfirmationTests: XCTestCase {
         XCTAssertEqual(CaptainRequestLink(pasted: message), link)
     }
 
+    func testTheLinkCarriesOnlyTheMemberID() throws {
+        XCTAssertEqual(link.url.absoluteString, "matchtracker-join://captain.recovery?member_id=member-7")
+        let waiting = TeamMembership(code: "KEY111", joinCode: "JOIN22", name: "Maple Rovers", status: .pending, requestMemberID: "member-7")
+        let message = try XCTUnwrap(CaptainRequest.shareText(for: waiting, among: [waiting]))
+        XCTAssertFalse(message.contains("KEY111") || message.contains("JOIN22"), message)
+    }
+
+    func testALinkFromAnEarlierBuildConfirmsForTheTeamThisPhoneIsOn() async throws {
+        let earlier = try XCTUnwrap(CaptainRequestLink(link: URL(string: "matchtracker-join://captain.recovery?team_code=OTHER1&member_id=member-7")!))
+        XCTAssertEqual(earlier, link)
+        XCTAssertEqual(earlier.url, link.url)
+        let team = try XCTUnwrap(CaptainConfirmation.team(among: [active], pickedCode: nil))
+        RoutedURLProtocol.reset { _, _ in .init(status: 201, body: "{}") }
+        _ = try await makeClient().confirmCaptain(memberID: earlier.memberID, teamCode: team.code)
+        let body = try json(String(decoding: XCTUnwrap(RoutedURLProtocol.requests.last?.body), as: UTF8.self))
+        XCTAssertEqual(body as? [String: String], ["target_type": "captain_recovery", "target_id": "member-7", "team_code": "KEY111"])
+    }
+
     func testAPastedMessageOrLinkOpensTheSameRequest() throws {
         XCTAssertEqual(CaptainRequestLink(pasted: link.url.absoluteString), link)
         XCTAssertEqual(CaptainRequestLink(pasted: "  Hi!\n\(link.url.absoluteString)\nthanks"), link)
-        let odd = try XCTUnwrap(CaptainRequestLink(teamCode: "a b&c=d+é", memberID: "m 😀"))
+        let odd = try XCTUnwrap(CaptainRequestLink(memberID: "a b&c=d+é 😀"))
         XCTAssertEqual(CaptainRequestLink(pasted: "Please: \(odd.url.absoluteString)"), odd)
         for text in ["", "KEY111", "matchtracker-join://KEY111", "Join Reds on Match Tracks.\nmatchtracker-join://KEY111?team=Reds\nTeam code: KEY111"] {
             XCTAssertNil(CaptainRequestLink(pasted: text), text)

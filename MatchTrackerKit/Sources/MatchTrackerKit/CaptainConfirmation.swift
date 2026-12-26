@@ -16,7 +16,7 @@ public struct CaptainConfirmationReceipt: Decodable, Equatable, Sendable {
 /// A teammate confirming that a new phone is the team's captain.
 public enum CaptainConfirmation {
     public enum Standing: Equatable, Sendable {
-        /// This phone isn't an active member of the link's team.
+        /// This phone isn't an active member of a team.
         case notOnTeam
         /// The team's roster has this phone as captain.
         case captain
@@ -26,9 +26,18 @@ public enum CaptainConfirmation {
         case mayConfirm(teamName: String?)
     }
 
-    /// `team` is the team's roster as read from the server, nil when it couldn't be.
-    public static func standing(for link: CaptainRequestLink, among memberships: [TeamMembership], team: TeamInfo?) -> Standing {
-        guard let membership = TeamMembership.matching(link.teamCode, in: memberships), !membership.isPending else { return .notOnTeam }
+    /// The teams the request can be for. The link doesn't say which: with more than one, the teammate does.
+    public static func teams(among memberships: [TeamMembership]) -> [TeamMembership] { memberships.filter { !$0.isPending } }
+
+    /// The only one, or the one the teammate picked. Nil until they pick.
+    public static func team(among memberships: [TeamMembership], pickedCode: String?) -> TeamMembership? {
+        let teams = teams(among: memberships)
+        return teams.count > 1 ? teams.first { $0.code == pickedCode } : teams.first
+    }
+
+    /// `membership` is the team the request is taken to be for, and `team` its roster as read from the server, nil when it couldn't be.
+    public static func standing(in membership: TeamMembership?, team: TeamInfo?) -> Standing {
+        guard let membership, !membership.isPending else { return .notOnTeam }
         guard let team else { return .unknown }
         if team.isCaptain { return .captain }
         // The name this phone has, else the one the server's roster has. Never anything from the link.
@@ -73,7 +82,7 @@ public enum CaptainConfirmation {
         case APIError.rejected(403, "joined_after_request"):
             String(localized: "Only someone who was on the team before this request can confirm it.", bundle: .module)
         case APIError.rejected(404, "unknown_request"):
-            String(localized: "This request isn't waiting any more. Ask them for a new link.", bundle: .module)
+            String(localized: "This request isn't waiting for this team. Check which team it's for, or ask them for a new link.", bundle: .module)
         case APIError.rejected(409, "captain_objected"): String(localized: "The team's captain said this isn't them.", bundle: .module)
         case APIError.rejected(409, "recovery_already_open"): String(localized: "Another request is already open for this team.", bundle: .module)
         case APIError.rejected(429, "recovery_limit"):
