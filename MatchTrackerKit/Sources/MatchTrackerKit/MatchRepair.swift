@@ -413,6 +413,12 @@ public struct RecoveredWorkout: Sendable {
         matchID != nil && isRunning && !isSaved
     }
 
+    /// Whether its match was thrown away. Only by the id written at kickoff: without one it could be of a match started
+    /// right after.
+    public func isOf(discardedMatch id: UUID?) -> Bool {
+        matchID != nil && matchID == id
+    }
+
     /// When it ended: with its match, unless that isn't after its own start. HealthKit refuses such an end, and the
     /// whole workout would be lost.
     /// - Parameter nextStart: kickoff of the match being played instead. With no end of its own it stops there, or it
