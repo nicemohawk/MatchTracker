@@ -409,6 +409,15 @@ final class MatchRepairTests: XCTestCase {
         XCTAssertFalse(RecoveredWorkout(matchID: nil, start: at(10)).goesOnUnread(isSaved: false, isRunning: true), "without an id it could be another's")
     }
 
+    func testOnlyTheWorkoutOfTheDiscardedMatchIsDiscarded() {
+        let id = UUID()
+        let workout = RecoveredWorkout(matchID: id, start: at(10))
+        XCTAssertTrue(workout.isOf(discardedMatch: id))
+        XCTAssertFalse(workout.isOf(discardedMatch: UUID()))
+        XCTAssertFalse(workout.isOf(discardedMatch: nil))
+        XCTAssertFalse(RecoveredWorkout(matchID: nil, start: at(10)).isOf(discardedMatch: nil), "without an id it could be another's")
+    }
+
     func testGoalsLoggedAfterOthersWentMissingAreNotTheResult() {
         var record = MatchRecord(id: UUID(), startDate: at(10), endDate: nil, fieldID: nil, events: [MatchEvent(kind: .goalForUs, date: at(20))], teamCode: nil)
         XCTAssertEqual(record.score, FinalScore(us: 1, them: 0))

@@ -145,6 +145,12 @@ enum AppGroupStorage {
         return matches.first { $0.match == match }.flatMap { load($0.url) }
     }
 
+    /// The match thrown away last. If the app is closed before its workout is gone too, the next launch must not save it.
+    static var discardedMatchID: UUID? {
+        get { defaults.string(forKey: "discardedMatchID").flatMap(UUID.init(uuidString:)) }
+        set { defaults.set(newValue?.uuidString, forKey: "discardedMatchID") }
+    }
+
     static func clearInProgress() {
         try? FileManager.default.removeItem(at: inProgressMatchURL)
     }
