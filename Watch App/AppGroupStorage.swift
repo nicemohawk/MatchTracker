@@ -53,6 +53,7 @@ enum AppGroupStorage {
 
     enum DefaultsKey {
         static let teamCode = "teamCode"
+        static let inviteCode = "inviteCode"
         static let playerName = "playerName"
         static let ageStatus = "ageStatus"
     }
@@ -60,6 +61,11 @@ enum AppGroupStorage {
     static var teamCode: String? {
         get { defaults.string(forKey: DefaultsKey.teamCode) }
         set { defaults.set(newValue, forKey: DefaultsKey.teamCode) }
+    }
+
+    static var inviteCode: String? {
+        get { defaults.string(forKey: DefaultsKey.inviteCode) }
+        set { defaults.set(newValue, forKey: DefaultsKey.inviteCode) }
     }
 
     static var playerName: String? {

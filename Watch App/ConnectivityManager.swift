@@ -24,7 +24,8 @@ final class ConnectivityManager: NSObject {
     var fieldsRevision = 0
     /// The team color last heard from the phone.
     var kitID = KitColors.current.id
-    var teamCode: String? = AppGroupStorage.teamCode
+    /// The code players share to join the team. Matches are saved with `AppGroupStorage.teamCode`, which isn't shown.
+    var inviteCode: String? = AppGroupStorage.inviteCode
     var playerName: String? = AppGroupStorage.playerName
     /// Whether this watch may record, from what the phone said about the player's age.
     var recordingPermission = AppGroupStorage.recordingPermission
@@ -34,6 +35,7 @@ final class ConnectivityManager: NSObject {
         /// The phone lost some of its fields and asks which ones are here.
         static let needsFields = "needsFields"
         static let teamCode = "teamCode"
+        static let inviteCode = "inviteCode"
         static let playerName = "playerName"
         static let units = "units"
         static let formatsWithoutScore = "formatsWithoutScore"
@@ -242,6 +244,7 @@ final class ConnectivityManager: NSObject {
             .flatMap { try? MatchTrackerJSON.decoder().decode([FieldModel].self, from: $0) }
         let needsFields = context[ContextKey.needsFields] as? Bool == true
         let teamCode = context[ContextKey.teamCode] as? String
+        let inviteCode = context[ContextKey.inviteCode] as? String
         let playerName = context[ContextKey.playerName] as? String
         let kit = (context["kit"] as? String).flatMap(KitColors.init)
         let units = context[ContextKey.units] as? String
@@ -276,9 +279,10 @@ final class ConnectivityManager: NSObject {
                     Task { await WorkoutManager.shared.endMatch() }
                 }
             }
-            if let teamCode {
-                AppGroupStorage.teamCode = teamCode
-                self.teamCode = teamCode
+            if let teamCode { AppGroupStorage.teamCode = teamCode }
+            if let inviteCode {
+                AppGroupStorage.inviteCode = inviteCode
+                self.inviteCode = inviteCode
             }
             if let playerName {
                 AppGroupStorage.playerName = playerName

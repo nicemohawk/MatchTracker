@@ -70,6 +70,8 @@ final class ConnectivityManager: NSObject, ObservableObject {
         Task { @MainActor in
             var context: [String: Any] = [
                 "teamCode": settings.teamCode,
+                // What the watch shows: the code players share, never the team's key.
+                "inviteCode": settings.inviteCode(settings.teamCode),
                 "playerName": settings.playerName,
                 // "automatic", "imperial" or "metric".
                 "units": settings.units.rawValue,
