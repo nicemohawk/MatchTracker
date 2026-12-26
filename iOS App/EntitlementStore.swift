@@ -96,6 +96,8 @@ final class EntitlementStore {
             MainActor.assumeIsolated { self?.forgetServerAnswers() }
         }
         TeamService.onTeamLocked = { [weak self] code in self?.setTeamFeatures(TeamFeatures(isActive: false), for: code) }
+        TeamService.knownFeatures = { [weak self] code in self?.teamFeatures[code] }
+        TeamService.askForFeatures = { [weak self] code in await self?.refreshTeamCoverage(teamCode: code) ?? false }
         TeamService.noteMatches = { [weak self] change in self?.updateTeamsWithMatches(change) }
         // A team held under a new code keeps what this phone holds for it.
         NotificationCenter.default.addObserver(forName: .teamCodeMigrated, object: nil, queue: .main) { [weak self] note in
@@ -154,8 +156,7 @@ final class EntitlementStore {
         if Self.debugTier == .team { return true }
         #endif
         guard let known = teamFeatures[teamCode] else { return tier == .team }
-        if let until = known.until, until < Date() { return false }
-        return known.isActive
+        return known.isOn(at: Date())
     }
 
     // MARK: Products
@@ -252,13 +253,15 @@ final class EntitlementStore {
     // MARK: Teams with Team
 
     /// Asks the server whether a team has Team. A failed ask changes nothing: a lost signal never takes it away.
-    func refreshTeamCoverage(teamCode: String) async {
+    /// Returns whether the server answered.
+    @discardableResult
+    func refreshTeamCoverage(teamCode: String) async -> Bool {
         #if DEBUG
-        if TeamService.usesNoNetwork { return }
+        if TeamService.usesNoNetwork { return false }
         #endif
-        if let features = try? await teamCoverage.teamFeatures(teamCode: teamCode) {
-            setTeamFeatures(features, for: teamCode)
-        }
+        guard let features = try? await teamCoverage.teamFeatures(teamCode: teamCode) else { return false }
+        setTeamFeatures(features, for: teamCode)
+        return true
     }
 
     /// What `GET /teams/{code}` already said, for callers that asked it for another reason.

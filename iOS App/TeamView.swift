@@ -71,10 +71,10 @@ struct TeamView: View {
             team.onRoster = { [approvals] in approvals.noteRoster($0, code: $1) }
             // A team that hasn't let this player in shows nothing, so there's nothing to read from it.
             guard !isPending else { return await TeamService.refreshWaitingTeams() }
-            async let coverage: Void = entitlements.refreshTeamCoverage(teamCode: code)
+            async let coverage = entitlements.refreshTeamCoverage(teamCode: code)
             await team.load(code: code)
             await approvals.refresh(learningCaptaincy: true)
-            await coverage
+            _ = await coverage
         }
         .task(id: LiveWatch(code: code, isActive: scenePhase == .active, isPending: isPending)) {
             while scenePhase == .active, !Task.isCancelled {
