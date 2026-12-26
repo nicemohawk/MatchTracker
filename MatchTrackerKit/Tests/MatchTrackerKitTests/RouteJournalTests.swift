@@ -30,7 +30,7 @@ final class RouteJournalTests: XCTestCase {
         // A relaunch opens the same file with a fresh instance.
         let relaunched = RouteJournal(directory: directory, matchID: matchID)
         try relaunched.append([fix(90)])
-        XCTAssertEqual(relaunched.load(), [fix(0), fix(1.25), fix(90)])
+        XCTAssertEqual(try relaunched.read(), [fix(0), fix(1.25), fix(90)])
     }
 
     func testTornLastLineCostsOnlyItself() throws {
@@ -42,19 +42,40 @@ final class RouteJournalTests: XCTestCase {
 
         let relaunched = RouteJournal(directory: directory, matchID: matchID)
         try relaunched.append([fix(2)])
-        XCTAssertEqual(relaunched.load(), [fix(0), fix(2)])
+        XCTAssertEqual(try relaunched.read(), [fix(0), fix(2)])
     }
 
     func testMatchesDoNotShareAJournal() throws {
         try RouteJournal(directory: directory, matchID: UUID()).append([fix(0)])
-        XCTAssertTrue(RouteJournal(directory: directory, matchID: UUID()).load().isEmpty)
+        XCTAssertTrue(try RouteJournal(directory: directory, matchID: UUID()).read().isEmpty)
     }
 
     func testRemoveDeletesTheFile() throws {
         let journal = RouteJournal(directory: directory, matchID: UUID())
         try journal.append([fix(0)])
         journal.remove()
-        XCTAssertTrue(journal.load().isEmpty)
+        XCTAssertTrue(try journal.read().isEmpty)
+    }
+
+    func testARouteThatCannotBeReadIsNotTakenForNoRoute() throws {
+        let matchID = UUID()
+        let journal = RouteJournal(directory: directory, matchID: matchID)
+        XCTAssertEqual(try journal.read(), [], "there is no route")
+        try journal.append([fix(0)])
+
+        let path = directory.appendingPathComponent("route-\(matchID.uuidString).jsonl").path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        XCTAssertThrowsError(try journal.read())
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        XCTAssertEqual(try journal.read(), [fix(0)])
+    }
+
+    func testFixesReadLateJoinTheOnesRecordedSince() {
+        let earlier = [fix(0), fix(1)], since = [fix(5), fix(6), fix(7)]
+        XCTAssertEqual(RouteJournal.join(earlier: earlier, recorded: since), earlier + since, "none of the later ones reached the disk")
+        XCTAssertEqual(RouteJournal.join(earlier: earlier + [fix(6), fix(7)], recorded: since), earlier + since, "some did")
+        XCTAssertEqual(RouteJournal.join(earlier: earlier, recorded: []), earlier)
+        XCTAssertEqual(RouteJournal.join(earlier: [], recorded: since), since)
     }
 
     // MARK: Filter

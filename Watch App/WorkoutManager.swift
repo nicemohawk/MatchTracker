@@ -900,6 +900,8 @@ final class WorkoutManager: NSObject {
         let fieldID: UUID?
         let events: [MatchEvent]
         let fixes: [RouteFix]
+        /// False when the fixes from before a relaunch couldn't be read: they are only in the journal.
+        let isRouteWhole: Bool
         let motion: MotionTrace?
         let context: MatchContext
         let session: HKWorkoutSession?
@@ -979,7 +981,8 @@ final class WorkoutManager: NSObject {
         if let indoorSubDetector { WatchSettings.indoorMotion = indoorSubDetector.motion }
         indoorSubDetector = nil
         if let runningLevel = autoSubDetector?.motion.runningLevel { WatchSettings.motionRunningLevel = runningLevel }
-        let fixes = isIndoor ? [] : routeRecorder.finish().filter { $0.point.timestamp <= end }
+        let route: (fixes: [RouteFix], isWhole: Bool) = isIndoor ? ([], true) : routeRecorder.finish()
+        let fixes = route.fixes.filter { $0.point.timestamp <= end }
         let reliability = MatchReliability(
             durationMinutes: Int((end.timeIntervalSince(matchStartDate) / 60).rounded()),
             watchModel: WatchDeviceInfo.model, watchOSVersion: WatchDeviceInfo.osVersion,
@@ -990,7 +993,7 @@ final class WorkoutManager: NSObject {
             recoveryRan: recoveredThisMatch)
         let match = FinishingMatch(
             id: matchID, start: matchStartDate, end: end, format: matchFormat, fieldID: fieldID,
-            events: events, fixes: fixes,
+            events: events, fixes: fixes, isRouteWhole: route.isWhole,
             motion: motionRecorder.trace, context: matchContext,
             session: session, builder: builder, elapsed: elapsed,
             distanceMeters: distanceMeters, score: isMissingEarlierEvents ? (0, 0) : score,
@@ -1071,7 +1074,8 @@ final class WorkoutManager: NSObject {
 
         if recordSaved || provisionalSaved {
             clearInProgress(matchID: match.id)
-            routeRecorder.removeJournal(matchID: match.id)
+            // Not one with fixes that aren't in the record. `MatchLeftovers` removes it in the end.
+            if match.isRouteWhole { routeRecorder.removeJournal(matchID: match.id) }
             removeCheckpoints(matchID: match.id)
             savingIDs.remove(match.id)
         }
@@ -1465,7 +1469,7 @@ final class WorkoutManager: NSObject {
         let recovering = Task { try? await store.recoverActiveWorkoutSession() }
         // A file that can't be read yet may be readable in a moment.
         var tries = 0
-        while tries < 4, AppGroupStorage.isInProgressUnreadable {
+        while tries < 4, AppGroupStorage.isInProgressUnreadable || interruptedMatch()?.isRouteUnread == true {
             tries += 1
             try? await Task.sleep(for: .milliseconds(500))
         }
@@ -1570,9 +1574,12 @@ final class WorkoutManager: NSObject {
         MatchLog.info("recovery: finishing the workout of a match that already ended", category: "workout")
         // Counted like any other save: the watch runs one session at a time, so a match starting now waits a moment for it.
         healthSavesInFlight += 1
+        // Its match may still wait for its route, and then there is no finished record to say when it ended.
+        let waitingMatch = phase == .idle ? interruptedMatch().flatMap { workout.belongs(to: .init($0.record)) ? $0 : nil } : nil
+        let waitingEnd = waitingMatch?.end
         let finishing = Task.detached(priority: .userInitiated) { () -> Void? in
             let record = AppGroupStorage.finishedRecord(of: workout)
-            let end = workout.end(matchEnd: record?.endDate, workoutEnd: recovered.endDate, nextStart: nextStart, now: Date())
+            let end = workout.end(matchEnd: record?.endDate ?? waitingEnd, workoutEnd: recovered.endDate, nextStart: nextStart, now: Date())
             recovered.stopActivity(with: end)
             try? await Task.sleep(for: .seconds(2))
             do {
@@ -1602,9 +1609,12 @@ final class WorkoutManager: NSObject {
     private struct InterruptedMatch {
         let record: MatchRecord
         let track: [TrackPoint]
+        /// There is a route, and it can't be read right now.
+        let isRouteUnread: Bool
         let lastSeen: Date
         /// End was tapped, but the app died before the save got going.
         var hasEnded: Bool { record.events.contains { $0.kind == .matchEnd } }
+        var end: Date { record.events.last { $0.kind == .matchEnd }?.date ?? lastSeen }
     }
 
     private func isResumable(_ match: InterruptedMatch) -> Bool {
@@ -1623,10 +1633,11 @@ final class WorkoutManager: NSObject {
     }
 
     private func interruptedMatch(_ record: MatchRecord, touched: Date?) -> InterruptedMatch {
-        let track = RouteJournal(directory: AppGroupStorage.containerURL, matchID: record.id).load().map(\.point)
+        let route = try? RouteJournal(directory: AppGroupStorage.containerURL, matchID: record.id).read()
+        let track = (route ?? []).map(\.point)
         let lastSeen = [track.last?.timestamp, record.events.map(\.date).max(), touched]
             .compactMap { $0 }.max()
-        return InterruptedMatch(record: record, track: track, lastSeen: lastSeen ?? record.startDate)
+        return InterruptedMatch(record: record, track: track, isRouteUnread: route == nil, lastSeen: lastSeen ?? record.startDate)
     }
 
     /// Reattach delegates/metrics to a recovered session and pick the match back up from disk —
@@ -1793,8 +1804,13 @@ final class WorkoutManager: NSObject {
         var record = interrupted.record
         let track = interrupted.track
         let lastSeen = interrupted.lastSeen
+        // Tried again at the next launch, for a day. Then the match is worth more without its route than waiting for it.
+        if interrupted.isRouteUnread, abs(Date().timeIntervalSince(record.startDate)) < 86400 {
+            MatchLog.error("recovery: the route can't be read, the match waits", category: "workout")
+            return false
+        }
         if lastSeen.timeIntervalSince(record.startDate) >= minimumMatchDuration {
-            let end = record.events.last { $0.kind == .matchEnd }?.date ?? lastSeen
+            let end = interrupted.end
             record.endDate = end
             record.track = track.isEmpty ? nil : track
             // No session to ask: the checkpoints are all there is of the heart, the energy and the wrist.
@@ -1815,7 +1831,7 @@ final class WorkoutManager: NSObject {
                           category: "workout")
             ConnectivityManager.shared.send(matchRecord: record)
         }
-        routeRecorder.removeJournal(matchID: record.id)
+        if !interrupted.isRouteUnread { routeRecorder.removeJournal(matchID: record.id) }
         removeCheckpoints(matchID: record.id)
         return true
     }
