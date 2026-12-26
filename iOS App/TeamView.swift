@@ -78,6 +78,7 @@ struct TeamView: View {
         }
         .task(id: LiveWatch(code: code, isActive: scenePhase == .active, isPending: isPending)) {
             while scenePhase == .active, !Task.isCancelled {
+                if !isPending { await entitlements.refreshTeamCoverageIfOver(teamCode: code) }
                 try? await Task.sleep(for: .seconds(30))
                 guard !Task.isCancelled else { return }
                 if isPending {

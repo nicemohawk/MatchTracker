@@ -259,14 +259,22 @@ final class EntitlementStore {
         #if DEBUG
         if TeamService.usesNoNetwork { return false }
         #endif
-        guard let features = try? await teamCoverage.teamFeatures(teamCode: teamCode) else { return false }
+        guard var features = try? await teamCoverage.teamFeatures(teamCode: teamCode) else { return false }
+        features.answeredAt = Date()
         setTeamFeatures(features, for: teamCode)
         return true
     }
 
+    /// Asks again when the last answer's time is over: Team may have been renewed since.
+    func refreshTeamCoverageIfOver(teamCode: String) async {
+        guard teamFeatures[teamCode]?.needsAsking(at: Date()) == true else { return }
+        await refreshTeamCoverage(teamCode: teamCode)
+    }
+
     /// What `GET /teams/{code}` already said, for callers that asked it for another reason.
     func record(_ info: TeamInfo, for teamCode: String) {
-        setTeamFeatures(TeamFeatures(isActive: info.teamFeatures ?? true, until: info.teamFeaturesUntil), for: teamCode)
+        setTeamFeatures(TeamFeatures(isActive: info.teamFeatures ?? true, until: info.teamFeaturesUntil, answeredAt: Date()),
+                        for: teamCode)
     }
 
     private func setTeamFeatures(_ features: TeamFeatures, for teamCode: String) {
