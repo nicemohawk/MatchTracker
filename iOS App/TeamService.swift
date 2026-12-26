@@ -90,6 +90,9 @@ enum TeamService {
 
     /// Hears that a team's Team features are off, so its screens show the lock rather than an error.
     @MainActor static var onTeamLocked: ((String) -> Void)?
+    /// What the server last said about a team having Team, and asking it again: true when it answered.
+    @MainActor static var knownFeatures: ((String) -> TeamFeatures?)?
+    @MainActor static var askForFeatures: ((String) async -> Bool)?
     /// Takes what an answer says about which teams have matches.
     static var noteMatches: (((inout TeamsWithMatches) -> Void) -> Void)?
 
