@@ -38,12 +38,14 @@ final class LiveUpdateGateTests: XCTestCase {
 
     func testAClockThatIsAheadDoesntStopUpdatesToATeamWithTeam() {
         var gate = LiveUpdateGate()
-        let overByThisClock = TeamFeatures(isActive: true, until: kickoff.addingTimeInterval(-3600))
+        var overByThisClock = TeamFeatures(isActive: true, until: kickoff.addingTimeInterval(-3600),
+                                           answeredAt: kickoff.addingTimeInterval(-7200))
         gate.asked(about: "K7QM2P", at: kickoff, answered: false)
         XCTAssertEqual(step(gate, overByThisClock, after: 1), .wait, "an older answer doesn't count")
         gate.asked(about: "K7QM2P", at: kickoff)
-        XCTAssertEqual(step(gate, overByThisClock, after: 299), .send)
-        XCTAssertEqual(step(gate, overByThisClock, after: 300), .ask)
+        XCTAssertEqual(step(gate, overByThisClock, after: 1), .wait, "it goes by when the answer came")
+        overByThisClock.answeredAt = kickoff
+        XCTAssertEqual(step(gate, overByThisClock, after: 1), .send)
         XCTAssertEqual(step(gate, TeamFeatures(isActive: false), after: 1), .wait, "refused since")
     }
 
