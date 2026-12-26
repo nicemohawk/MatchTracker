@@ -288,10 +288,10 @@ private struct FilterMenu: View {
                 Button("Show All Matches", systemImage: "xmark") { filter = MatchFilter() }
             }
         } label: {
-            Label("Filter", systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill"
-                                                         : "line.3.horizontal.decrease")
+            // In the name: the UI tests found no accessibility value on this toolbar menu.
+            Label(filter.isActive ? "Filter On" : "Filter",
+                  systemImage: filter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
-        .accessibilityValue(filter.isActive ? "On" : "Off")
     }
 
     private var terms: [SeasonSummary.Term] {
