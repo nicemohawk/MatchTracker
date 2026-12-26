@@ -273,11 +273,19 @@ public actor DeviceRegistrar: APIPerforming {
                 return try await ensureRegistered(isServerDeletion: true, sameDevice: sameDevice, ignoringBackoff: ignoringBackoff)
             }
         }
+        let mustStayTheSameDevice = sameDevice || isServerDeletion
+        // Another call is registering already: one registration at a time. When it was for something else, this call then registers for itself.
+        if let mending {
+            do { try await mending.task.value }
+            catch DeviceRegistrationError.notPermitted where isServerDeletion {}
+            catch DeviceRegistrationError.identityChanged {}
+            guard !mustStayTheSameDevice || store.deviceID == device else { throw DeviceRegistrationError.identityChanged }
+            return try await ensureRegistered(isServerDeletion: isServerDeletion, sameDevice: sameDevice, ignoringBackoff: ignoringBackoff)
+        }
         if !ignoringBackoff, let backoff = store.backoff, backoff.nextAttempt > now() {
             throw DeviceRegistrationError.backingOff(until: backoff.nextAttempt)
         }
         guard canAttest else { throw DeviceRegistrationError.unsupported }
-        let mustStayTheSameDevice = sameDevice || isServerDeletion
         let task = Task {
             // Cleared by the task itself, so whoever waited for it never finds it again.
             defer { self.registration = nil }
