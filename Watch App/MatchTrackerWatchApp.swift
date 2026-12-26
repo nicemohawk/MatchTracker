@@ -19,6 +19,9 @@ struct MatchTrackerWatchApp: App {
         // later made the start screen forget the last-used format.
         WatchSettings.prime()
         #if DEBUG
+        // A test's `-ageStatus` is kept: watchOS may open the app again by itself in the middle of a match, without the
+        // test's arguments, and what an earlier test left stored could end that match.
+        if let answer = AppGroupStorage.ageStatus { AppGroupStorage.ageStatus = answer }
         // A test of the phone's answer arriving while the app is open starts from a watch it hasn't answered for.
         if ConnectivityManager.simulatedPhoneAnswer != nil { AppGroupStorage.ageStatus = .unanswered }
         #endif
