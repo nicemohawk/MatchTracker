@@ -62,6 +62,17 @@ public enum MatchHandoff {
         return (try? FileManager.default.removeItem(at: file)) != nil
     }
 
+    /// Whether a record the phone has saved stays on the watch a while longer: a match saved without a workout may still
+    /// get one, when HealthKit hands it back late. That workout takes its end and its route from this record.
+    /// - Parameter savedAt: when the record was written, which for an interrupted match can be long after its end.
+    public static func mayStillGetWorkout(_ data: Data, savedAt: Date, now: Date = Date()) -> Bool {
+        struct Match: Decodable { let id: UUID, originalID: UUID? }
+        // Under its workout's id, a record says which id the match began with.
+        guard abs(now.timeIntervalSince(savedAt)) < 86400,
+              let match = try? MatchTrackerJSON.decoder().decode(Match.self, from: data) else { return false }
+        return match.originalID == nil
+    }
+
     /// What becomes of the temporary copy behind a transfer that has ended: it goes, unless the
     /// transfer failed and it may be the last one of its record.
     /// - Parameter recordID: Nil for anything but a match record.
