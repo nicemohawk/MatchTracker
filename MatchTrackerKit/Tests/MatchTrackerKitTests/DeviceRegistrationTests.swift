@@ -619,6 +619,67 @@ final class DeviceRegistrationTests: XCTestCase {
         XCTAssertEqual(registrations.value, 1)
     }
 
+    func testACallThatFindsNoSecretWhileAnotherRegistersWaitsForThatRegistration() async throws {
+        let issued = Counter()
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            if path == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
+            if path.hasSuffix("/secret") {
+                if path.contains("11111111") { return .init(status: 409, body: #"{"reason":"secret_already_issued"}"#) }
+                return .init(status: 201, body: #"{"secret":"n\#(issued.next())"}"#)
+            }
+            return request.value(forHTTPHeaderField: "X-Device-Secret") == "refused"
+                ? .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#) : .init(status: 200, body: "{}")
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "refused"
+        // The other call comes while the first is still registering.
+        let (moments, moment) = AsyncStream.makeStream(of: Task<String, Error>.self)
+        let box = RegistrarBox()
+        let registrar = makeRegistrar(store: store, deviceIDChanged: { moment.yield(Task { try await box.registrar!.ensureRegistered() }) })
+        box.registrar = registrar
+
+        _ = try await registrar.perform { try await $0.requestDeletion() }
+        moment.finish()
+        var iterator = moments.makeAsyncIterator()
+        let other = await iterator.next()
+        let secret = try await XCTUnwrap(other).value
+
+        XCTAssertEqual(issued.value, 1)
+        XCTAssertEqual(secret, store.secret)
+    }
+
+    func testACallAfterStartingAgainIsNotRefusedForTheRegistrationItWaitedFor() async throws {
+        let (arrivals, arrival) = AsyncStream.makeStream(of: Void.self)
+        let answer = DispatchSemaphore(value: 0)
+        RoutedURLProtocol.reset { request, _ in
+            let path = request.url?.path ?? ""
+            if path == "/devices/challenge" { return .init(status: 200, body: #"{"challenge":"c","expires_at":"x"}"#) }
+            if path.hasSuffix("/secret") {
+                guard path.contains("11111111") else { return .init(status: 201, body: #"{"secret":"second"}"#) }
+                arrival.yield()
+                _ = answer.wait(timeout: .now() + 10)
+                return .init(status: 201, body: #"{"secret":"first"}"#)
+            }
+            return .init(status: 403, body: #"{"reason":"device_secret_invalid"}"#)
+        }
+        let store = MemoryCredentialStore()
+        store.secret = "refused"
+        let registrar = makeRegistrar(store: store)
+        let first = Task { try? await registrar.perform { try await $0.requestDeletion() } }
+        var iterator = arrivals.makeAsyncIterator()
+        await iterator.next()
+
+        await registrar.startAsNewDevice(insteadOf: try XCTUnwrap(store.deviceID))
+        let other = Task { try await registrar.ensureRegistered() }
+        try await Task.sleep(for: .milliseconds(200)) // for the other call to be waiting
+        answer.signal()
+
+        let secret = try await other.value
+        XCTAssertEqual(secret, "second")
+        _ = await first.value
+    }
+
     func testAServerThatKeepsRefusingIsNotRegisteredWithAgainForEveryCall() async throws {
         let registrations = Counter()
         RoutedURLProtocol.reset { request, _ in
@@ -1358,6 +1419,8 @@ final class DeviceRegistrationTests: XCTestCase {
         return URLSession(configuration: config)
     }
 }
+
+private final class RegistrarBox: @unchecked Sendable { var registrar: DeviceRegistrar? }
 
 final class Counter: @unchecked Sendable {
     private let lock = NSLock()
