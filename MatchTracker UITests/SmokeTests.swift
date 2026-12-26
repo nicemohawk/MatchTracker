@@ -190,6 +190,7 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(demoPark.exists, "The filter offers the field of the made-up matches")
         demoPark.tap()
         XCTAssertTrue(demoPark.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Filter On"].waitForExistence(timeout: 5), "VoiceOver says that not every match is listed")
         let row = app.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Demo Park'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "The list shows the made-up matches")
     }
