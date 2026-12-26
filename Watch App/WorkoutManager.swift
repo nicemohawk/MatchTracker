@@ -1105,10 +1105,12 @@ final class WorkoutManager: NSObject {
         }
         writeLastMatchSnapshot(match, record: record, distanceMeters: distance, sprintCount: runCounts.sprints)
 
-        // Field learning sweeps the whole track through the fitter, so nothing waits on it.
-        if match.format != .indoor,
-           case .proposed(let field) = AppGroupStorage.fieldStore.recordObservation(track: track) {
-            publish { proposedField = field }
+        // Field learning sweeps the whole track through the fitter, so nothing waits on it, the screen least of all.
+        if match.format != .indoor {
+            let inferred = await Task.detached(priority: .utility) { FieldGeometry.inferFieldRectangle(from: track) }.value
+            if case .proposed(let field) = AppGroupStorage.fieldStore.recordObservation(track: track, inferred: inferred) {
+                publish { proposedField = field }
+            }
         }
         return .finished(workout: workout, record: record)
     }
