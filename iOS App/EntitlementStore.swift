@@ -334,7 +334,7 @@ final class EntitlementStore {
             guard let info = try? await TeamService.teamInfo(code: membership.code), info.isCaptain else { continue }
             record(info, for: membership.code)
             if info.teamFeatures == true { continue }
-            teams.append(.init(code: membership.code, name: settings.teamName(membership.code, sharedName: info.name) ?? membership.code))
+            teams.append(.init(code: membership.code, name: settings.teamName(membership.code, sharedName: info.name) ?? membership.title))
         }
         return teams
     }

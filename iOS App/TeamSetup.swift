@@ -395,7 +395,7 @@ private struct TeamSharingSection: View {
             NavigationLink("Who Sees What") { TeamPrivacyView() }
         } footer: {
             if let current = settings.team(settings.teamCode) {
-                Text("New matches keep going to \(current.name ?? current.code). You can change that in Manage Team.")
+                Text("New matches keep going to \(current.title). You can change that in Manage Team.")
             } else {
                 Text("Matches you record from now on are shared with this team. Ones you've already played stay yours.")
             }
@@ -712,8 +712,8 @@ struct TeamManageSheet: View {
     }
 
     private func title(_ membership: TeamMembership) -> String {
-        if let name = membership.name, !name.isEmpty { return name }
-        return (membership.code == code ? sharedName : nil) ?? String(localized: "Team \(membership.codeToShare)")
+        if membership.name?.isEmpty ?? true, membership.code == code, let sharedName { return sharedName }
+        return membership.title
     }
 
     private func leavingMessage(_ membership: TeamMembership) -> String {

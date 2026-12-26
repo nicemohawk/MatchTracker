@@ -218,6 +218,7 @@ final class SettingsStore: ObservableObject {
             return saved + [TeamMembership(code: teamCode)]
         }
         set {
+            let inviteCodeOnWatch = inviteCode(teamCode)
             if let data = try? MatchTrackerJSON.encoder().encode(newValue) {
                 defaults.set(data, forKey: Key.teamMemberships)
             }
@@ -225,6 +226,9 @@ final class SettingsStore: ObservableObject {
             storedTeamCode.followMemberships(newValue.map(\.code), aliases: teamAliases)
             if openTeamChoice != nil, RemovedPlayerChoice.afterTeamsChanged(teams: newValue.count, open: openTeamChoice) == nil {
                 openTeamChoice = nil
+            }
+            if inviteCode(teamCode) != inviteCodeOnWatch {
+                Task { @MainActor in AppEnvironment.current?.teamCodeChanged() }
             }
             bump()
         }

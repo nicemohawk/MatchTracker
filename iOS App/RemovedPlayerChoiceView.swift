@@ -45,7 +45,7 @@ struct RemovedPlayerChoiceSection: View {
     @ViewBuilder
     private var choices: some View {
         ForEach(settings.teamsToChoose) { team in
-            answer(Text(title(team)), code: team.code)
+            answer(Text(team.title), code: team.code)
         }
         answer(Text("Nobody"), code: "")
     }
@@ -70,10 +70,5 @@ struct RemovedPlayerChoiceSection: View {
             return String(localized: "You're no longer on \(name). Choose a team for your next matches.")
         }
         return String(localized: "You're no longer on that team. Choose a team for your next matches.")
-    }
-
-    private func title(_ membership: TeamMembership) -> String {
-        if let name = membership.name, !name.isEmpty { return name }
-        return String(localized: "Team \(membership.codeToShare)")
     }
 }
