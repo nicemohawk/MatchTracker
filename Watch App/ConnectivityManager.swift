@@ -187,6 +187,7 @@ final class ConnectivityManager: NSObject {
                 }())
                 switch decision {
                 case .delete:
+                    if let data, MatchHandoff.mayStillGetWorkout(data, savedAt: self.modified(url)) { continue }
                     // Checked again under the writer's lock: the file may have been replaced since.
                     if let acknowledged = data.map(MatchHandoff.digest(of:)),
                        MatchHandoff.removeIfUnchanged(url, digest: acknowledged, lock: AppGroupStorage.finishedRecordsLock) {

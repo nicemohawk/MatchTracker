@@ -440,6 +440,19 @@ final class MatchHandoffTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    func testAMatchSavedWithoutItsWorkoutStaysOnTheWatchForADay() throws {
+        let saved = Date(timeIntervalSince1970: 1_700_000_000), end = saved.addingTimeInterval(-2 * 86_400)
+        var record = MatchRecord(id: UUID(), startDate: end.addingTimeInterval(-3600), endDate: end, fieldID: nil, events: [], teamCode: nil)
+        func stays(after seconds: TimeInterval) throws -> Bool {
+            MatchHandoff.mayStillGetWorkout(try MatchTrackerJSON.encoder().encode(record), savedAt: saved, now: saved.addingTimeInterval(seconds))
+        }
+        XCTAssertTrue(try stays(after: 60), "though it ended two days before it could be saved")
+        XCTAssertFalse(try stays(after: 86_400), "it doesn't stay for good")
+        record.originalID = UUID()
+        XCTAssertFalse(try stays(after: 60), "it has its workout")
+        XCTAssertFalse(MatchHandoff.mayStillGetWorkout(Data("not a record".utf8), savedAt: saved, now: saved))
+    }
+
     func testAFailedTransferKeepsItsCopyWhenItIsTheOnlyOne() throws {
         let finished = directory.appendingPathComponent("finished")
         let lock = NSLock()
